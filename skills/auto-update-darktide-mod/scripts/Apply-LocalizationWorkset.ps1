@@ -315,7 +315,10 @@ function Assert-ApplyCoverage {
         ($ids | ConvertTo-Json -Compress) -cne ($reviewIds | ConvertTo-Json -Compress)) { throw 'Localization source coverage unit inventory mismatch.' }
     if ($null -ne $OutputBytes) {
         $output = Get-LuaLocalizationDocument -Bytes $OutputBytes -SourceId $Workset.sourceId -HeartbeatAction $HeartbeatAction
-        Assert-LocalizationZhTwSurvival $old.units $inputDocument.units $output.units -Recorded $Workset.new.zhTwSurvival -ReviewSimplifiedChanges:($Workset['positionalLabelReview'] -ceq 'zh-cn-changes') -ReviewedTerminologyEdit $ReviewedTerminologyEdit
+        $outputCoverage = Get-LocalizationSourceCoverage $output $null $inputDocument
+        Assert-LocalizationSourceCoverage $outputCoverage $output 'OUTPUT' $inputDocument
+        $newCoverage = Get-LocalizationSourceCoverage $inputDocument $null $old
+        Assert-LocalizationZhTwSurvival $old.units $inputDocument.units $output.units -Recorded $Workset.new.zhTwSurvival -ReviewSimplifiedChanges:($Workset['positionalLabelReview'] -ceq 'zh-cn-changes') -ReviewedTerminologyEdit $ReviewedTerminologyEdit -NewCoverage $newCoverage
     }
 }
 
@@ -432,7 +435,7 @@ if ($hasApplyReceipt) {
                 $workset.status = 'applied'
                 Write-AtomicJson -Path $worksetFull -Value $workset
             }
-            Write-Result -Value ([ordered]@{ result = 'passed'; status = 'applied'; idempotent = $true; path = $stagedPath; sha256 = $currentSha; editCount = @($workset.apply.edits).Count; worksetSha256 = Get-FileSha256 -Path $worksetFull })
+            Write-Result -Value ([ordered]@{ result = 'passed'; coverageAssurance = if ($workset.new.Contains('coverage')) { 'document-proof-v2' } else { 'legacy-no-document-proof' }; status = 'applied'; idempotent = $true; path = $stagedPath; sha256 = $currentSha; editCount = @($workset.apply.edits).Count; worksetSha256 = Get-FileSha256 -Path $worksetFull })
             return
         }
     }
@@ -613,6 +616,6 @@ if ($workset.apply.status -ceq 'pending') {
     Assert-NoReparsePath -Path $worksetFull -Root $worksetRunRoot
     Write-AtomicJson -Path $worksetFull -Value $workset
 }
-$result = [ordered]@{ result = 'passed'; status = 'applied'; idempotent = $alreadyWritten; path = $stagedPath; sha256 = $workset.apply.outputSha256; editCount = $serializedEdits.Count; worksetSha256 = Get-FileSha256 -Path $worksetFull }
+$result = [ordered]@{ result = 'passed'; coverageAssurance = if ($workset.new.Contains('coverage')) { 'document-proof-v2' } else { 'legacy-no-document-proof' }; status = 'applied'; idempotent = $alreadyWritten; path = $stagedPath; sha256 = $workset.apply.outputSha256; editCount = $serializedEdits.Count; worksetSha256 = Get-FileSha256 -Path $worksetFull }
 if ($terminologyRequested) { $result.terminologyCorrection = $pendingApply.terminologyCorrection }
 Write-Result -Value $result

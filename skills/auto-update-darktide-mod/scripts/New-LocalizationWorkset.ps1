@@ -285,6 +285,9 @@ if ($existingWorkset) {
         }
     }
 }
+if ($existingWorkset -and $existingWorkset.new.Contains('coverage') -and $existingWorkset.new.coverage.version -ne 2) {
+    throw 'Legacy localization coverage: regenerate the workset for document proof v2.'
+}
 if ($existingWorkset -and [string]$existingWorkset.status -in @('applying', 'applied')) {
     if ([string]$existingWorkset.baseOid -cne $resolvedBaseOid -or [string]$existingWorkset.sourceId -cne $sourceIdentity -or
         [string]$existingWorkset.modRelativePath -cne $normalizedModPath) {
@@ -320,7 +323,20 @@ if ($existingWorkset -and [string]$existingWorkset.status -in @('applying', 'app
         ($existingNewSha -ceq [string]$existingWorkset.apply.outputSha256 -and $existingNewBytes.LongLength -ne [int64]$existingWorkset.apply.outputSize)) {
         throw 'Existing applying or applied localization workset output changed.'
     }
-    Write-Result -Value ([ordered]@{ result = 'passed'; status = [string]$existingWorkset.status; idempotent = $true; path = $outputFull; sha256 = Get-FileSha256 -Path $outputFull; unitCount = @($existingWorkset.units).Count })
+    if ($existingWorkset.new.Contains('coverage')) {
+        $proofOldBytes = Get-LocalizationGitBlobBytes -WorkingDirectory $repository -Object ($resolvedBaseOid + ':' + $existingWorkset.old.path) -HeartbeatAction $HeartbeatAction
+        $proofNewBytes = [Convert]::FromBase64String($existingWorkset.new.coverageInputBase64)
+        if ((Get-Sha256Bytes $proofOldBytes) -cne $existingWorkset.old.sha256 -or
+            (Get-Sha256Bytes $proofNewBytes) -cne $existingWorkset.new.sha256) { throw 'Localization coverage source snapshot hash mismatch.' }
+        $proofOld = Get-LuaLocalizationDocument -Bytes $proofOldBytes -SourceId $sourceIdentity
+        $proofNew = Get-LuaLocalizationDocument -Bytes $proofNewBytes -SourceId $sourceIdentity
+        $proofOutput = Get-LuaLocalizationDocument -Bytes $existingNewBytes -SourceId $sourceIdentity
+        Assert-LocalizationSourceCoverage $existingWorkset.old.coverage $proofOld 'OLD'
+        Assert-LocalizationSourceCoverage $existingWorkset.new.coverage $proofNew 'NEW' $proofOld
+        $proofCoverage = Get-LocalizationSourceCoverage $proofOutput $null $proofNew
+        Assert-LocalizationSourceCoverage $proofCoverage $proofOutput 'OUTPUT' $proofNew
+    }
+    Write-Result -Value ([ordered]@{ result = 'passed'; coverageAssurance = if ($existingWorkset.new.Contains('coverage')) { 'document-proof-v2' } else { 'legacy-no-document-proof' }; status = [string]$existingWorkset.status; idempotent = $true; path = $outputFull; sha256 = Get-FileSha256 -Path $outputFull; unitCount = @($existingWorkset.units).Count })
     return
 }
 
@@ -458,7 +474,7 @@ if ($null -eq $existingWorkset -or $existingWorkset.new.Contains('coverage')) {
     $workset.new.coverage = Get-LocalizationSourceCoverage $newDocument $dynamicList $oldDocument
     $workset.old.repositoryRoot = $repository
     $workset.new.coverageInputBase64 = [Convert]::ToBase64String($newBytes)
-    $workset.new.zhTwSurvival = @(Get-LocalizationZhTwSurvival $oldDocument.units $newDocument.units -ReviewSimplifiedChanges:$reviewSimplified)
+    $workset.new.zhTwSurvival = @(Get-LocalizationZhTwSurvival $oldDocument.units $newDocument.units -ReviewSimplifiedChanges:$reviewSimplified -NewCoverage $workset.new.coverage)
     if ($workset.old.coverage.blockedReasons.Count -or $workset.new.coverage.blockedReasons.Count) { $workset.status = 'blocked' }
 }
 if ($workset.generatorVersion -eq 2) {
@@ -480,6 +496,9 @@ $blockedExplanation = if ($workset.status -ceq 'blocked') {
 
 if ($existingWorkset) {
     $existing = $existingWorkset
+    if ($workset.status -ceq 'blocked' -and $existing.status -cne 'blocked') {
+        throw "Localization source coverage BLOCKED: $blockedExplanation"
+    }
     if ($existing.baseOid -cne $workset.baseOid -or $existing.sourceId -cne $workset.sourceId -or
         $existing.old.sha256 -cne $workset.old.sha256 -or $existing.new.sha256 -cne $workset.new.sha256) {
         throw 'Existing localization workset belongs to a different immutable input tuple.'
@@ -489,10 +508,10 @@ if ($existingWorkset) {
         [string]$existing.immutableContractSha256 -cne [string]$workset.immutableContractSha256) {
         throw 'Existing localization workset immutable contract changed.'
     }
-    Write-Result -Value ([ordered]@{ result = 'passed'; status = $existing.status; reason = $blockedExplanation; idempotent = $true; path = $outputFull; sha256 = Get-FileSha256 -Path $outputFull; unitCount = @($existing.units).Count })
+    Write-Result -Value ([ordered]@{ result = 'passed'; coverageAssurance = if ($existing.new.Contains('coverage') -and $existing.new.coverage.version -eq 2) { 'document-proof-v2' } else { 'legacy-no-document-proof' }; status = $existing.status; reason = $blockedExplanation; idempotent = $true; path = $outputFull; sha256 = Get-FileSha256 -Path $outputFull; unitCount = @($existing.units).Count })
     return
 }
 Assert-NoReparsePath -Path $outputParent -Root $repository
 Assert-NoReparsePath -Path $outputFull -Root $repository -AllowMissing
 Write-AtomicJson -Path $outputFull -Value $workset
-Write-Result -Value ([ordered]@{ result = 'passed'; status = $workset.status; reason = $blockedExplanation; idempotent = $false; path = $outputFull; sha256 = Get-FileSha256 -Path $outputFull; unitCount = $records.Count; counts = $counts })
+Write-Result -Value ([ordered]@{ result = 'passed'; coverageAssurance = if ($workset.new.Contains('coverage') -and $workset.new.coverage.version -eq 2) { 'document-proof-v2' } else { 'legacy-no-document-proof' }; status = $workset.status; reason = $blockedExplanation; idempotent = $false; path = $outputFull; sha256 = Get-FileSha256 -Path $outputFull; unitCount = $records.Count; counts = $counts })

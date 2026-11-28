@@ -477,22 +477,25 @@ $Extra}
         @{ label = 'concatenated source'; fixtureArgs = @{ OldSource = 'Trauma" .. " Staff Effect?' }; expectedMessage = '*quoted Lua literal*' }
         @{ label = 'concatenated translation'; fixtureArgs = @{ PriorText = '震盪杖" .. "特效？' }; expectedMessage = '*quoted Lua literal*' }
         @{ label = 'non-UTF-8 escape'; fixtureArgs = @{ PriorText = '震盪杖\xFF特效？' }; expectedMessage = '*decodes as UTF-8*' }
-        @{ label = 'duplicate unit'; fixtureArgs = @{ Extra = 'staff_circle_enabled = { en = "Trauma Staff Effect?", ["zh-tw"] = "震盪杖特效？" },' }; expectedMessage = '*ambiguous*' }
-        @{ label = 'duplicate scalar key'; fixtureArgs = @{ Extra = '["staff_circle_enabled"] = false,' }; expectedMessage = '*ambiguous*' }
+        @{ label = 'duplicate unit'; fixtureArgs = @{ Extra = 'staff_circle_enabled = { en = "Trauma Staff Effect?", ["zh-tw"] = "震盪杖特效？" },' }; expectedMessage = '*Blocked localization workset*' }
+        @{ label = 'duplicate scalar key'; fixtureArgs = @{ Extra = '["staff_circle_enabled"] = false,' }; expectedMessage = '*Blocked localization workset*' }
         @{ label = 'computed key'; fixtureArgs = @{ Extra = '[unknownKey] = false,' }; expectedMessage = '*Blocked localization workset*' }
     ) {
         # Given
         $fixture = New-ReviewedTerminologyFixture @fixtureArgs
         $parameters = $fixture.Parameters
-        if ($label -ceq 'computed key') {
-            # Source coverage now rejects opaque keys before terminology locator resolution.
+        $beforeHash = (Get-FileHash -LiteralPath $fixture.StageFile).Hash
+        if ($label -cin @('computed key', 'duplicate unit', 'duplicate scalar key')) {
+            # Document proof rejects ambiguous keys before terminology locator resolution.
             $workset = Get-Content -LiteralPath $parameters.WorksetPath -Raw | ConvertFrom-Json -AsHashtable
             $workset.status | Should -BeExactly 'blocked'
-            @($workset.new.coverage.unprovenFields).reason | Should -Contain 'unproven_source_field'
+            $reason = if ($label -ceq 'computed key') { 'unproven_computed_key' } else { 'duplicate_static_key' }
+            @($workset.new.coverage.unprovenFields).reason | Should -Contain $reason
         }
 
         # When / Then
         { & $applyScript @parameters } | Should -Throw $expectedMessage
+        (Get-FileHash -LiteralPath $fixture.StageFile).Hash | Should -BeExactly $beforeHash
     }
 
     # Scenario: InterT06 presents an explicit translation that changes existing protected structure.

@@ -588,6 +588,66 @@ function New-ExpressionRecord {
     }
 }
 
+function Test-LuaLanguageExpression {
+    param([object[]] $Tokens, [int] $Start, [int] $End, $GeneratedBinding, [int] $Depth = 0)
+    if ($Start -gt $End -or $Depth -gt 128) { return $false }
+    $position = $Start
+    while ($position -le $End) {
+        $token = $Tokens[$position]
+        if ($token.type -ceq 'string') { $position++ }
+        elseif ($token.text -ceq '(') {
+            $close = Get-MatchingTokenIndex $Tokens $position '(' ')'
+            if ($close -gt $End -or -not (Test-LuaLanguageExpression $Tokens ($position + 1) ($close - 1) $GeneratedBinding ($Depth + 1))) { return $false }
+            $position = $close + 1
+        }
+        elseif ($token.type -ceq 'identifier' -and $token.text -cnotin @('nil', 'true', 'false', 'function')) {
+            $call = $position + 1
+            while (($call + 1) -le $End -and $Tokens[$call].text -ceq '.' -and $Tokens[$call + 1].type -ceq 'identifier') { $call += 2 }
+            if ($call -gt $End -or $Tokens[$call].text -cne '(') { return $false }
+            $close = Get-MatchingTokenIndex $Tokens $call '(' ')'
+            if ($close -gt $End) { return $false }
+            $name = Get-CanonicalTokenText $Tokens $position ($call - 1)
+            if ($name -ceq 'Localize') {
+                if (($close - $position) -ne 3 -or $Tokens[$position + 2].type -cne 'string' -or
+                    (ConvertFrom-LuaKeyString $Tokens[$position + 2].text) -cnotmatch '^loc_' -or
+                    -not (Test-LuaIdentifierIsOnlyCalled $Tokens 'Localize')) { return $false }
+            }
+            elseif ($name -ceq 'tostring') {
+                if ($null -eq $GeneratedBinding -or $GeneratedBinding.kind -cne 'numeric-loop' -or
+                    $GeneratedBinding['tostringBindingProven'] -ne $true -or ($close - $call) -ne 2 -or
+                    $Tokens[$call + 1].text -cne $GeneratedBinding.parameter) { return $false }
+            }
+            else {
+                if ($name -ceq 'string.format') {
+                    for ($j = 0; $j -lt ($Tokens.Count - 1); $j++) {
+                        if ($Tokens[$j].type -ceq 'identifier' -and $Tokens[$j].text -ceq 'string' -and
+                            (($j -gt 0 -and $Tokens[$j - 1].text -cin @('local', 'function', ',')) -or
+                                $Tokens[$j + 1].text -ceq '=' -or
+                                (($j + 3) -lt $Tokens.Count -and $Tokens[$j + 3].text -ceq '='))) { return $false }
+                    }
+                }
+                # Opaque helper calls retain the InterT35 syntax contract only.
+                # Every argument must be a scalar/reference or another supported
+                # string expression; constructors, operators and closures cannot hide writes.
+                $arg = $call + 1
+                while ($arg -lt $close) {
+                    $argEnd = Get-LuaTableElementEnd $Tokens $arg $close
+                    $scalar = $arg -eq $argEnd -and ($Tokens[$arg].type -cin @('string', 'number', 'identifier')) -and
+                        $Tokens[$arg].text -cnotin @('function', 'return', 'end')
+                    if (-not $scalar -and -not (Test-LuaLanguageExpression $Tokens $arg $argEnd $GeneratedBinding ($Depth + 1))) { return $false }
+                    $arg = $argEnd + 2
+                }
+            }
+            $position = $close + 1
+        }
+        else { return $false }
+        if ($position -gt $End) { return $true }
+        if ($Tokens[$position].text -cne '..') { return $false }
+        $position++
+    }
+    $false
+}
+
 function Test-LuaExpressionNeedsPreludeReview {
     param([object[]] $Tokens, [int] $Start, [int] $End, $GeneratedBinding)
     # Literals, concatenation and unshadowed built-ins have no opaque callee.
@@ -684,6 +744,7 @@ function Test-ProvenLuaSourceFieldValue {
     if ($first.text -ceq '{') {
         if ((Get-MatchingTokenIndex -Tokens $Tokens -StartIndex $StartIndex -Open '{' -Close '}') -ne $EndIndex) { return $false }
         $position = $StartIndex + 1
+        $keys = [Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
         while ($position -lt $EndIndex) {
             Invoke-LuaScannerProgressHeartbeat
             $key = $null
@@ -691,7 +752,7 @@ function Test-ProvenLuaSourceFieldValue {
             if ($Tokens[$position].text -ceq '[') {
                 $keyEnd = Get-MatchingTokenIndex -Tokens $Tokens -StartIndex $position -Open '[' -Close ']'
                 if (($keyEnd + 1) -ge $EndIndex -or $Tokens[$keyEnd + 1].text -cne '=' -or
-                    -not (Test-ProvenLuaSourceFieldValue -Tokens $Tokens -StartIndex ($position + 1) -EndIndex ($keyEnd - 1) -GeneratedBinding $GeneratedBinding -Depth ($Depth + 1))) { return $false }
+                    $keyEnd -ne ($position + 2) -or $Tokens[$position + 1].type -cne 'string') { return $false }
                 $key = Get-LuaKey -Tokens $Tokens -StartIndex $position -EndIndex $keyEnd
                 $named = $true
                 $position = $keyEnd + 2
@@ -702,6 +763,7 @@ function Test-ProvenLuaSourceFieldValue {
                 $position += 2
             }
             $valueEnd = Get-LuaTableElementEnd -Tokens $Tokens -StartIndex $position -CloseIndex $EndIndex
+            if ($named -and -not $keys.Add($key)) { return $false }
             if ($valueEnd -lt $position -or $valueEnd -ge $EndIndex) { return $false }
             # Only named language fields already visited by Read-LuaTable use
             # the localization-expression contract. Positional values and all
@@ -757,6 +819,7 @@ function Read-LuaTable {
     )
     $closeIndex = Get-MatchingTokenIndex -Tokens $Tokens -StartIndex $OpenIndex -Open '{' -Close '}'
     $fields = [Collections.Generic.List[object]]::new()
+    $staticKeys = [Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
     $tablePath = if ([string]::IsNullOrWhiteSpace($AssignedKey)) { $ContainerPath } else { Join-LuaContainerPath -ContainerPath $ContainerPath -Key $AssignedKey }
     $reviewedKeys = if ($ReviewedPath -and (Test-LuaLocatorAncestor -Path $tablePath -Locator $ReviewedPath)) {
         ,([Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal))
@@ -793,9 +856,9 @@ function Read-LuaTable {
             continue
         }
         if ($null -ne $SourceGaps -and $Tokens[$fieldStart].text -ceq '[' -and
-            -not (Test-ProvenLuaSourceFieldValue -Tokens $Tokens -StartIndex ($fieldStart + 1) -EndIndex ($keyEnd - 1) -GeneratedBinding $GeneratedBinding)) {
+            ($keyEnd -ne ($fieldStart + 2) -or $Tokens[$fieldStart + 1].type -cne 'string')) {
             $SourceGaps.Add([ordered]@{
-                key = $AssignedKey; containerPath = $tablePath; reason = 'unproven_source_field'
+                key = $AssignedKey; containerPath = $tablePath; reason = 'unproven_computed_key'
                 startByte = ConvertTo-Utf8ByteOffset $Text $Tokens[$fieldStart].start $BomLength
             })
         }
@@ -804,6 +867,12 @@ function Read-LuaTable {
             throw 'Reviewed terminology locator has an ambiguous computed Lua key.'
         }
         $key = Get-LuaKey -Tokens $Tokens -StartIndex $fieldStart -EndIndex $keyEnd
+        if (-not $staticKeys.Add($key) -and $null -ne $SourceGaps) {
+            $SourceGaps.Add([ordered]@{
+                key = $key; containerPath = $tablePath; reason = 'duplicate_static_key'
+                startByte = ConvertTo-Utf8ByteOffset $Text $Tokens[$fieldStart].start $BomLength
+            })
+        }
         if ([string]::IsNullOrWhiteSpace($key)) { $position = [int]$equalsIndex + 1; continue }
         if ($null -ne $reviewedKeys -and
             (Test-LuaLocatorAncestor -Path (Join-LuaContainerPath -ContainerPath $tablePath -Key $key) -Locator $ReviewedPath) -and
@@ -874,10 +943,7 @@ function Read-LuaTable {
             # Language expressions are accounted for by the unit scanner. Other
             # children still need proof, even when this table is itself a unit.
             if ($field.key -cin @('en', 'zh-tw')) {
-                $unsafe = @($Tokens[$field.valueStartIndex..$field.valueEndIndex] | Where-Object {
-                    $_.type -cne 'string' -and $_.text -cin @('function', '{')
-                })
-                if ($unsafe.Count) {
+                if (-not (Test-LuaLanguageExpression $Tokens $field.valueStartIndex $field.valueEndIndex $GeneratedBinding)) {
                     $SourceGaps.Add([ordered]@{
                         key = $field.key; containerPath = $tablePath; reason = 'unproven_language_expression'
                         startByte = ConvertTo-Utf8ByteOffset $Text $Tokens[$field.fieldStartIndex].start $BomLength

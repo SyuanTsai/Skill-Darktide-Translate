@@ -1342,6 +1342,8 @@ return {
         & git -C $repository config user.email 'direct-localize-workset@example.invalid'
         $oldPath = Join-Path $oldModRoot 'ExampleMod_localization.lua'
         @'
+local mod = get_mod("uptime"); if not mod then return end
+local Localize = Localize
 return {
     existing_localized = { en = Localize("loc_social_menu_leave_party") },
     existing_translated = { en = Localize("loc_social_menu_leave_party"), ["zh-tw"] = "保留既有翻譯" },

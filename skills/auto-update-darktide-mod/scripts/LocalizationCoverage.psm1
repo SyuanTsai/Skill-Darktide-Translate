@@ -62,9 +62,10 @@ function Get-LocalizationSourceCoverage {
         $oldById = [Collections.Generic.Dictionary[string, object]]::new([StringComparer]::Ordinal)
         foreach ($unit in $PreviousDocument.units) { $oldById[$unit.unitId] = $unit }
         foreach ($unit in $Document.units) {
-            if (-not $oldById.ContainsKey($unit.unitId)) { continue } # New keys already require AI review (InterT35).
-            $expressions = @($unit.sourceExpression, $unit.zhTwExpression,
-                $oldById[$unit.unitId].sourceExpression, $oldById[$unit.unitId].zhTwExpression)
+            $expressions = @($unit.sourceExpression, $unit.zhTwExpression)
+            if ($oldById.ContainsKey($unit.unitId)) {
+                $expressions += @($oldById[$unit.unitId].sourceExpression, $oldById[$unit.unitId].zhTwExpression)
+            }
             if (@($expressions | Where-Object { $null -ne $_ -and $_['requiresPreludeReview'] }).Count) {
                 $reasons.Add('opaque_expression_prelude_changed: ' + $unit.key)
             }
@@ -87,7 +88,7 @@ function Get-LocalizationSourceCoverage {
         }
     }
     [ordered]@{
-        version = 1; unitCount = $Document.units.Count
+        version = 2; unitCount = $Document.units.Count
         categories = @(
             foreach ($category in @('named-language-table', 'positional-array', 'dynamic-assignment', 'numeric-loop', 'literal-helper', 'literal-list-loop')) {
                 [ordered]@{ method = $category; unitCount = @($methods | Where-Object method -CEQ $category).Count }
@@ -105,6 +106,7 @@ function Assert-LocalizationSourceCoverage {
     param([Collections.IDictionary] $Recorded, [Collections.IDictionary] $Document, [string] $Side,
         [Collections.IDictionary] $PreviousDocument)
     if ($null -eq $Recorded) { return } # Existing pre-coverage worksets remain readable.
+    if ($Recorded['version'] -ne 2) { throw 'Legacy localization coverage: regenerate the workset for document proof v2.' }
     $list = if ($null -ne $Recorded['dynamicList']) { Get-LocalizationDynamicListEvidence $Recorded.dynamicList.path }
     $actual = Get-LocalizationSourceCoverage $Document $list $PreviousDocument
     if (($Recorded | ConvertTo-Json -Depth 40 -Compress) -cne ($actual | ConvertTo-Json -Depth 40 -Compress)) {
@@ -114,13 +116,17 @@ function Assert-LocalizationSourceCoverage {
 }
 
 function Get-LocalizationZhTwSurvival {
-    param([object[]] $OldUnits, [object[]] $NewUnits, [switch] $ReviewSimplifiedChanges)
+    param([object[]] $OldUnits, [object[]] $NewUnits, [switch] $ReviewSimplifiedChanges,
+        [Collections.IDictionary] $NewCoverage)
     $newById = [Collections.Generic.Dictionary[string, object]]::new([StringComparer]::Ordinal)
     foreach ($unit in $NewUnits) { $newById.Add($unit.unitId, $unit) }
     @(foreach ($old in $OldUnits) {
         if ($null -eq $old.zhTwExpression) { continue }
         $new = if ($newById.ContainsKey($old.unitId)) { $newById[$old.unitId] }
-        $reason = if ($null -eq $new) { 'deleted_in_new_source' }
+        $reason = if ($null -eq $new) {
+                if ($null -ne $NewCoverage -and $NewCoverage.version -eq 2 -and $NewCoverage.blockedReasons.Count -eq 0) { 'deleted_in_new_source' }
+                else { 'new_key_set_unproven' }
+            }
             elseif ($null -eq $old.sourceExpression -or $null -eq $new.sourceExpression -or
                 $old.sourceExpression.canonical -cne $new.sourceExpression.canonical) { 'source_changed_requires_review' }
             elseif ($ReviewSimplifiedChanges -and $old['positionalLocale'] -and $new['positionalLocale'] -and
@@ -133,8 +139,8 @@ function Get-LocalizationZhTwSurvival {
 
 function Assert-LocalizationZhTwSurvival {
     param([object[]] $OldUnits, [object[]] $NewUnits, [object[]] $OutputUnits, [object[]] $Recorded, [switch] $ReviewSimplifiedChanges,
-        [Collections.IDictionary] $ReviewedTerminologyEdit)
-    $actual = @(Get-LocalizationZhTwSurvival $OldUnits $NewUnits -ReviewSimplifiedChanges:$ReviewSimplifiedChanges)
+        [Collections.IDictionary] $ReviewedTerminologyEdit, [Collections.IDictionary] $NewCoverage)
+    $actual = @(Get-LocalizationZhTwSurvival $OldUnits $NewUnits -ReviewSimplifiedChanges:$ReviewSimplifiedChanges -NewCoverage $NewCoverage)
     if ($PSBoundParameters.ContainsKey('Recorded') -and
         (ConvertTo-Json -InputObject @($Recorded) -Depth 20 -Compress) -cne (ConvertTo-Json -InputObject $actual -Depth 20 -Compress)) {
         throw 'OLD zh-tw survival inventory differs from independently scanned sources.'
@@ -144,6 +150,7 @@ function Assert-LocalizationZhTwSurvival {
     $originals = [Collections.Generic.Dictionary[string, object]]::new([StringComparer]::Ordinal)
     foreach ($unit in $OldUnits) { $originals[$unit.unitId] = $unit }
     foreach ($entry in $actual) {
+        if ($entry.reason -ceq 'new_key_set_unproven') { throw 'OLD zh-tw survival BLOCKED: NEW key set unproven.' }
         if ($entry.reason -ceq 'deleted_in_new_source') { continue }
         $output = if ($outputs.ContainsKey($entry.unitId)) { $outputs[$entry.unitId] }
         if ($null -eq $output -or $output.blockedReason -or $null -eq $output.zhTwExpression) {

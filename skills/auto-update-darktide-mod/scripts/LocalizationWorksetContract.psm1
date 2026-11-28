@@ -270,7 +270,7 @@ function Get-ImmutableWorksetContractSha256 {
         $Workset.new.Contains('coverageInputBase64') -or $Workset.new.Contains('zhTwSurvival')) {
         if ($Workset.old['coverage'] -isnot [Collections.IDictionary] -or
             $Workset.new['coverage'] -isnot [Collections.IDictionary] -or
-            $Workset.old.coverage['version'] -ne 1 -or $Workset.new.coverage['version'] -ne 1 -or
+            $Workset.old.coverage['version'] -notin @(1, 2) -or $Workset.new.coverage['version'] -ne $Workset.old.coverage['version'] -or
             $Workset.new['coverageInputBase64'] -isnot [string] -or
             $Workset.new['zhTwSurvival'] -isnot [array] -or
             [string]::IsNullOrWhiteSpace([string]$Workset.old['repositoryRoot'])) {

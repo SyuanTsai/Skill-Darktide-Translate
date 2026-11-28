@@ -422,7 +422,10 @@ if ($workset.new.Contains('coverage')) {
     Assert-LocalizationSourceCoverage $workset.old.coverage $oldDocument 'OLD'
     Assert-LocalizationSourceCoverage $workset.new.coverage $before 'NEW' $oldDocument
     $survivalOutput = Get-LuaLocalizationDocument -Bytes $mergedBytes -SourceId $workset.sourceId -HeartbeatAction $HeartbeatAction
-    Assert-LocalizationZhTwSurvival $oldDocument.units $before.units $survivalOutput.units -Recorded $workset.new.zhTwSurvival -ReviewSimplifiedChanges:($workset['positionalLabelReview'] -ceq 'zh-cn-changes') -ReviewedTerminologyEdit $termEdit
+    $outputCoverage = Get-LocalizationSourceCoverage $survivalOutput $null $before
+    Assert-LocalizationSourceCoverage $outputCoverage $survivalOutput 'OUTPUT' $before
+    $newCoverage = Get-LocalizationSourceCoverage $before $null $oldDocument
+    Assert-LocalizationZhTwSurvival $oldDocument.units $before.units $survivalOutput.units -Recorded $workset.new.zhTwSurvival -ReviewSimplifiedChanges:($workset['positionalLabelReview'] -ceq 'zh-cn-changes') -ReviewedTerminologyEdit $termEdit -NewCoverage $newCoverage
 }
 $oldUnits = if ($null -ne $oldDocument) { $oldDocument.units }
 Assert-LocalizationWorksetPassthroughCoverage -Prefixes (@($oldPrefixes) + @($before['gameLocalizedPassthroughPrefixes'])) `
@@ -628,6 +631,7 @@ if ($generatedZhTw.Count -gt 0) {
 
 $result = [ordered]@{
     result = 'passed'
+    coverageAssurance = if ($workset.new.Contains('coverage')) { 'document-proof-v2' } else { 'legacy-no-document-proof' }
     worksetPath = $worksetFull
     inputSha256 = Get-Sha256Bytes -Bytes $newBytes
     outputSha256 = $expectedMergedSha
