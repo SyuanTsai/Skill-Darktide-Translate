@@ -814,6 +814,7 @@ function Read-LuaTable {
         [int] $BomLength,
         [string] $RootKey,
         [Collections.Generic.List[object]] $SourceGaps,
+        [Collections.Generic.List[string]] $KeyPaths,
         [string] $ReviewedPath,
         $GeneratedBinding
     )
@@ -867,6 +868,15 @@ function Read-LuaTable {
             throw 'Reviewed terminology locator has an ambiguous computed Lua key.'
         }
         $key = Get-LuaKey -Tokens $Tokens -StartIndex $fieldStart -EndIndex $keyEnd
+        # v2 retains the existing locator format only for unambiguous segments.
+        # Reject decoded punctuation used by paths and unit identity separators.
+        if ($null -ne $SourceGaps -and ($key -match '[.\[\]:\x00-\x1f]' -or [string]::IsNullOrWhiteSpace($key))) {
+            $SourceGaps.Add([ordered]@{
+                key = $key; containerPath = $tablePath; reason = 'ambiguous_key_path'
+                startByte = ConvertTo-Utf8ByteOffset $Text $Tokens[$fieldStart].start $BomLength
+            })
+        }
+        if ($null -ne $KeyPaths) { $KeyPaths.Add((Join-LuaContainerPath $tablePath $key)) }
         if (-not $staticKeys.Add($key) -and $null -ne $SourceGaps) {
             $SourceGaps.Add([ordered]@{
                 key = $key; containerPath = $tablePath; reason = 'duplicate_static_key'
@@ -925,7 +935,7 @@ function Read-LuaTable {
 
         if ($Tokens[$valueStart].text -ceq '{') {
             $childRootKey = if ($AssignedKey) { $RootKey } else { $key }
-            $null = Read-LuaTable -Text $Text -Tokens $Tokens -OpenIndex $valueStart -ContainerPath $tablePath -AssignedKey $key -SourceId $SourceId -Units $Units -BomLength $BomLength -RootKey $childRootKey -SourceGaps $SourceGaps -ReviewedPath $ReviewedPath -GeneratedBinding $GeneratedBinding
+            $null = Read-LuaTable -Text $Text -Tokens $Tokens -OpenIndex $valueStart -ContainerPath $tablePath -AssignedKey $key -SourceId $SourceId -Units $Units -BomLength $BomLength -RootKey $childRootKey -SourceGaps $SourceGaps -KeyPaths $KeyPaths -ReviewedPath $ReviewedPath -GeneratedBinding $GeneratedBinding
         }
         $position = if ($null -ne $separatorIndex) { [int]$separatorIndex + 1 } else { $valueEnd + 1 }
     }
@@ -1044,12 +1054,18 @@ function Add-LuaGeneratedTable {
     $templatePath = '$.' + $templateKey
     if (-not $Context.tableCache.ContainsKey($TableIndex)) {
         $tableUnits = [Collections.Generic.List[object]]::new()
-        $null = Read-LuaTable -Text $Context.text -Tokens $Context.tokens -OpenIndex $TableIndex -ContainerPath '$' -AssignedKey $templateKey -SourceId $Context.sourceId -Units $tableUnits -BomLength $Context.bomLength -SourceGaps $Context.sourceGaps -GeneratedBinding $Binding
+        $tablePaths = [Collections.Generic.List[string]]::new()
+        $null = Read-LuaTable -Text $Context.text -Tokens $Context.tokens -OpenIndex $TableIndex -ContainerPath '$' -AssignedKey $templateKey -SourceId $Context.sourceId -Units $tableUnits -BomLength $Context.bomLength -SourceGaps $Context.sourceGaps -KeyPaths $tablePaths -GeneratedBinding $Binding
         $Context.tableCache.Add($TableIndex, $tableUnits)
+        $Context.tableKeyPaths.Add($TableIndex, $tablePaths)
     }
     Set-LuaOverwrittenDescendants $Context $Key
     $descendants = [Collections.Generic.List[object]]::new()
     $destination = Join-LuaContainerPath '$' $Key
+    $Context.keyPaths.Add($destination)
+    foreach ($path in $Context.tableKeyPaths[$TableIndex]) {
+        $Context.keyPaths.Add($destination + $path.Substring($templatePath.Length))
+    }
     $hasRoot = $false
     foreach ($unit in $Context.tableCache[$TableIndex]) {
         $root = $unit.containerPath -ceq '$'
@@ -1506,7 +1522,7 @@ function Add-LuaAccumulatorRootTable {
     param($Context, [int] $Open)
     $firstUnit = $Context.units.Count
     $null = Read-LuaTable -Text $Context.text -Tokens $Context.tokens -OpenIndex $Open -ContainerPath '$' -AssignedKey $null `
-        -SourceId $Context.sourceId -Units $Context.units -BomLength $Context.bomLength -SourceGaps $Context.sourceGaps -ReviewedPath $Context.reviewedPath
+        -SourceId $Context.sourceId -Units $Context.units -BomLength $Context.bomLength -SourceGaps $Context.sourceGaps -KeyPaths $Context.keyPaths -ReviewedPath $Context.reviewedPath
     for ($index = $firstUnit; $index -lt $Context.units.Count; $index++) {
         Invoke-LuaScannerProgressHeartbeat
         $unit = $Context.units[$index]
@@ -2340,6 +2356,8 @@ function Get-LuaLocalizationDocument {
             layout = $null; references = $null; sidecarPath = $null; namedAccumulator = $false
             reviewedPath = $reviewedPath
             tableCache = [Collections.Generic.Dictionary[int, object]]::new()
+            tableKeyPaths = [Collections.Generic.Dictionary[int, object]]::new()
+            keyPaths = [Collections.Generic.List[string]]::new()
             descendantsByRoot = [Collections.Generic.Dictionary[string, object]]::new([StringComparer]::Ordinal)
             gameLocalizedPassthroughPrefixes = [Collections.Generic.List[string]]::new()
             sourceGaps = [Collections.Generic.List[object]]::new()
@@ -2358,10 +2376,20 @@ function Get-LuaLocalizationDocument {
             $preludeCanonical = $shape.prefix
             if ($shape.reason -and -not (Test-IoDofileOnlyLoaderTokens $tokens)) { $documentReasons.Add($shape.reason) }
             if ($shape.open -ge 0) {
-                $null = Read-LuaTable -Text $text -Tokens $tokens -OpenIndex $shape.open -ContainerPath '$' -AssignedKey $null -SourceId $SourceId -Units $units -BomLength $bomLength -SourceGaps $context.sourceGaps -ReviewedPath $reviewedPath
+                $null = Read-LuaTable -Text $text -Tokens $tokens -OpenIndex $shape.open -ContainerPath '$' -AssignedKey $null -SourceId $SourceId -Units $units -BomLength $bomLength -SourceGaps $context.sourceGaps -KeyPaths $context.keyPaths -ReviewedPath $reviewedPath
             }
         }
         Set-LuaGeneratedDuplicateReasons $units
+        foreach ($unit in $units) {
+            if ($unit.key -match '[.\[\]:\x00-\x1f]' -or [string]::IsNullOrWhiteSpace($unit.key)) {
+                $documentReasons.Add('ambiguous_key_path: ' + $unit.key)
+            }
+            # Generated positional rows have no literal output constructor.
+            $path = Join-LuaContainerPath $unit.containerPath $unit.key
+            $context.keyPaths.Add($path)
+            if ($null -ne $unit.sourceExpression) { $context.keyPaths.Add($path + '.en') }
+            if ($null -ne $unit.zhTwExpression) { $context.keyPaths.Add($path + '.zh-tw') }
+        }
 
         $occurrences = [Collections.Generic.Dictionary[string, int]]::new([StringComparer]::Ordinal)
         $unitIndex = 0
@@ -2492,7 +2520,10 @@ function Get-LuaLocalizationDocument {
                 $tokens[$index + 1].text -ceq '.' -and $tokens[$index + 2].text -ceq 'mood_types') { $hasMoodList = $true }
             if ($tokens[$index].type -ceq 'string' -and (ConvertFrom-LuaKeyString $tokens[$index].text) -ceq 'hide_mood_vfx_') { $hasMoodPrefix = $true }
         }
+        [string[]]$keyPaths = @([Collections.Generic.HashSet[string]]::new([string[]]$context.keyPaths, [StringComparer]::Ordinal))
+        [Array]::Sort($keyPaths, [StringComparer]::Ordinal)
         $document.sourceInventory = [ordered]@{
+            keyPaths = @($keyPaths)
             languageFieldsOutsideUnits = @($uncovered); methods = $methods; unprovenFields = @($context.sourceGaps)
             dynamicSources = @(if ($hasMoodList -and $hasMoodPrefix) { 'MoodSettings.mood_types' })
         }

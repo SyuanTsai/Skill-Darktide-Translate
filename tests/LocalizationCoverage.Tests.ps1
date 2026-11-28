@@ -164,6 +164,117 @@ Describe 'Localization source coverage and OLD zh-tw survival' {
             -RepositoryRoot $a.fixture.RepositoryRoot -ExpectedBaseOid $a.fixture.BaseOid -ExpectedModRelativePath 'mods/Example' -PassThru } | Should -Throw $reason
     }
 
+    # Scenario: A translated path still exists, but no longer emits a localization unit.
+    # Purpose: All three consumers must distinguish field presence from unit recognition.
+    It 'InterT78_BlocksExistingPathsThatStopBeingUnits: <Form> / <Value>' -ForEach @(
+        foreach ($form in @('return', 'nested', 'generated')) {
+            foreach ($value in @('{fr="H"}', '{}', 'false', '42', '"H"')) {
+                @{ Form = $form; Value = $value }
+            }
+        }
+    ) {
+        $oldValue = '{en="H",["zh-tw"]="TW"}'
+        $wrap = switch ($Form) {
+            'return' { 'return {keep={en="K"},hidden=VALUE}' }
+            'nested' { 'return {keep={en="K"},group={hidden=VALUE}}' }
+            'generated' { 'local output={}; for i=1,2 do output[string.format("group_%s",i)]={en="G",hidden=VALUE} end; return output' }
+        }
+        $f = New-CoverageFixture ($wrap.Replace('VALUE', $oldValue)) ($wrap.Replace('VALUE', $Value))
+        (& (Join-Path $scripts 'New-LocalizationWorkset.ps1') @f -PassThru).status | Should -BeExactly 'blocked'
+        $w = Get-Content $f.OutputPath -Raw | ConvertFrom-Json -AsHashtable
+        $paths = switch ($Form) { 'return' { '$.hidden' }; 'nested' { '$.group.hidden' }; 'generated' { '$.group_1.hidden'; '$.group_2.hidden' } }
+        foreach ($path in $paths) { $w.new.coverage.keyPaths | Should -Contain $path }
+        @($w.units | Where-Object key -CEQ 'hidden').action | Select-Object -Unique | Should -BeExactly 'BLOCKED'
+        @($w.new.zhTwSurvival | Where-Object key -CEQ 'hidden').reason | Select-Object -Unique | Should -BeExactly 'localization_key_no_longer_unit'
+        $w.new.coverage.keyPathsProven | Should -BeFalse
+        Assert-CoverageConsumersBlocked $f 'localization_key_no_longer_unit'
+    }
+
+    # Scenario: Literal dotted keys and nested paths formerly shared occurrence-based identities.
+    # Purpose: Neither removal of a literal sibling nor a literal-to-nested rewrite can restore the wrong translation.
+    It 'InterT79_BlocksAmbiguousPathSegments: <Case>' -ForEach @(
+        @{ Case = 'remove literal sibling'; Old = 'return {["a.b"]={x={en="X",["zh-tw"]="LITERAL_TW"}},a={b={x={en="X",["zh-tw"]="NESTED_TW"}}}}'; New = 'return {a={b={x={en="X"}}}}' }
+        @{ Case = 'literal to nested'; Old = 'return {["a.b"]={x={en="X",["zh-tw"]="TW"}}}'; New = 'return {a={b={x={en="X",["zh-tw"]="TW"}}}}' }
+        @{ Case = 'escaped dot'; Old = 'return {["a\046b"]={x={en="X",["zh-tw"]="TW"}}}'; New = 'return {a={b={x={en="X",["zh-tw"]="TW"}}}}' }
+        @{ Case = 'bracket segment'; Old = 'return {["a[b]"]={en="X",["zh-tw"]="TW"}}'; New = 'return {keep={en="K"}}' }
+        @{ Case = 'generated dotted key'; Old = 'local output={}; output["a.b"]={en="X",["zh-tw"]="TW"}; return output'; New = 'return {keep={en="K"}}' }
+    ) {
+        $f = New-CoverageFixture $Old $New
+        (& (Join-Path $scripts 'New-LocalizationWorkset.ps1') @f -PassThru).status | Should -BeExactly 'blocked'
+        $w = Get-Content $f.OutputPath -Raw | ConvertFrom-Json -AsHashtable
+        ($w.old.coverage.blockedReasons -join ';') | Should -BeLike '*ambiguous_key_path*'
+        $before = [IO.File]::ReadAllBytes((Join-Path $f.StagingModPath 'Example_localization.lua'))
+        Assert-CoverageConsumersBlocked $f 'ambiguous_key_path'
+        [Convert]::ToBase64String([IO.File]::ReadAllBytes((Join-Path $f.StagingModPath 'Example_localization.lua'))) | Should -BeExactly ([Convert]::ToBase64String($before))
+    }
+
+    # Scenario: Rehashed applied/pending output silently loses or replaces an unchanged translation.
+    # Purpose: Repeated New must run the same survival assertion as Apply and Receipt.
+    It 'InterT80_RevalidatesSurvivalOnRepeatedNew: <Status> / <Output>' -ForEach @(
+        foreach ($status in @('applied', 'applying')) {
+            foreach ($output in @('return {keep={en="K"}}', 'return {keep={en="K",["zh-tw"]="BROKEN"}}')) {
+                @{ Status = $status; Output = $output }
+            }
+        }
+    ) {
+        $lua = 'return {keep={en="K",["zh-tw"]="TW"}}'
+        $f = New-CoverageFixture $lua $lua
+        $null = & (Join-Path $scripts 'New-LocalizationWorkset.ps1') @f -PassThru
+        $path = Join-Path $f.StagingModPath 'Example_localization.lua'
+        $raw = Join-Path (Split-Path -Parent $f.OutputPath) 'new.lua'
+        Copy-Item $path $raw
+        $null = & (Join-Path $scripts 'Apply-LocalizationWorkset.ps1') -WorksetPath $f.OutputPath -PassThru
+        (& (Join-Path $scripts 'New-LocalizationWorkset.ps1') @f -PassThru).status | Should -BeExactly 'applied'
+        [IO.File]::WriteAllText($path, $Output)
+        $w = Get-Content $f.OutputPath -Raw | ConvertFrom-Json -AsHashtable
+        $w.status = $Status
+        $w.apply.status = if ($Status -ceq 'applied') { 'applied' } else { 'pending' }
+        $w.apply.outputSha256 = (Get-FileHash $path).Hash.ToLowerInvariant()
+        $w.apply.outputSize = ([IO.File]::ReadAllBytes($path)).Length
+        Save-CoverageWorkset $w $f.OutputPath
+        $worksetBefore = [IO.File]::ReadAllText($f.OutputPath)
+        { & (Join-Path $scripts 'New-LocalizationWorkset.ps1') @f -PassThru } | Should -Throw '*OLD zh-tw survival failed: keep*'
+        { & (Join-Path $scripts 'Apply-LocalizationWorkset.ps1') -WorksetPath $f.OutputPath -PassThru } | Should -Throw '*OLD zh-tw survival failed: keep*'
+        $receiptReason = if ($Status -ceq 'applied') { '*OLD zh-tw survival failed: keep*' } else { '*not an applied Schema 15 artifact*' }
+        { & (Join-Path $scripts 'Test-LocalizationWorksetReceipt.ps1') -WorksetPath $f.OutputPath -NewPath $raw -MergedPath $path `
+            -RepositoryRoot $f.RepositoryRoot -ExpectedBaseOid $f.BaseOid -ExpectedModRelativePath 'mods/Example' -PassThru } | Should -Throw $receiptReason
+        [IO.File]::ReadAllText($f.OutputPath) | Should -BeExactly $worksetBefore
+        [IO.File]::ReadAllText($path) | Should -BeExactly $Output
+    }
+
+    # Scenario: Ordinary, empty and scalar fields must appear independently of localization units.
+    # Purpose: Genuine deletion remains valid only with a complete independently scanned path inventory.
+    It 'UnitT81_RecordsFullPathsAndRequiresProofForDeletion' {
+        $old = Read-CoverageLua 'return {keep={en="K"},gone={en="H",["zh-tw"]="TW"}}'
+        $new = Read-CoverageLua 'return {keep={en="K"},metadata={empty={},flag=false,count=42,label="H",fr="F"}}'
+        $coverage = Get-LocalizationSourceCoverage $new $null $old
+        $coverage.keyPaths | Should -Be @('$.keep', '$.keep.en', '$.metadata', '$.metadata.count', '$.metadata.empty', '$.metadata.flag', '$.metadata.fr', '$.metadata.label')
+        $coverage.keyPathsProven | Should -BeTrue
+        @(Get-LocalizationZhTwSurvival $old.units $new.units -NewCoverage $coverage)[0].reason | Should -BeExactly 'deleted_in_new_source'
+        $coverage.Remove('keyPaths')
+        @(Get-LocalizationZhTwSurvival $old.units $new.units -NewCoverage $coverage)[0].reason | Should -BeExactly 'new_key_set_unproven'
+    }
+
+    # Scenario: A translated nested path is genuinely removed; an ordinal-distinct sibling remains.
+    # Purpose: The complete path inventory must still authorize legitimate deletion in New, Apply and Receipt.
+    It 'InterT82_AllowsProvenDeletionWithoutConfusingCaseDistinctPaths' {
+        $old = 'return {keep={en="K",["zh-tw"]="TW"},group={hidden={en="H",["zh-tw"]="REMOVED"}}}'
+        $new = 'return {keep={en="K",["zh-tw"]="TW"},group={Hidden=false,metadata={}}}'
+        $f = New-CoverageFixture $old $new
+        (& (Join-Path $scripts 'New-LocalizationWorkset.ps1') @f -PassThru).status | Should -BeExactly 'ready'
+        $w = Get-Content $f.OutputPath -Raw | ConvertFrom-Json -AsHashtable
+        @($w.units | Where-Object key -CEQ 'hidden').action | Should -BeExactly 'ACCEPT_REMOVAL'
+        @($w.new.zhTwSurvival | Where-Object key -CEQ 'hidden').reason | Should -BeExactly 'deleted_in_new_source'
+        $path = Join-Path $f.StagingModPath 'Example_localization.lua'
+        $raw = Join-Path (Split-Path -Parent $f.OutputPath) 'new.lua'
+        Copy-Item $path $raw
+        (& (Join-Path $scripts 'Apply-LocalizationWorkset.ps1') -WorksetPath $f.OutputPath -PassThru).result | Should -BeExactly 'passed'
+        (& (Join-Path $scripts 'New-LocalizationWorkset.ps1') @f -PassThru).status | Should -BeExactly 'applied'
+        (& (Join-Path $scripts 'Test-LocalizationWorksetReceipt.ps1') -WorksetPath $f.OutputPath -NewPath $raw -MergedPath $path `
+            -RepositoryRoot $f.RepositoryRoot -ExpectedBaseOid $f.BaseOid -ExpectedModRelativePath 'mods/Example' -PassThru).result | Should -BeExactly 'passed'
+        [IO.File]::ReadAllText($path) | Should -BeExactly $new
+    }
+
     # Scenario: A named return table parses but another source cannot be safely attributed.
     # Purpose: Block partial coverage, even when at least one ordinary unit is recognized.
     It 'InterT40_BlocksPartiallyUncoveredSources: <Case>' -ForEach @(

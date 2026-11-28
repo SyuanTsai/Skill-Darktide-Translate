@@ -251,6 +251,49 @@ $Extra}
         $report.worksetDeletion.status | Should -BeExactly 'deleted'
     }
 
+    # Scenario: New is retried after a reviewed terminology replacement.
+    # Purpose: Require fresh authorization, preserve approved output, and reject rehashed translation loss in all consumers.
+    It 'InterT81_RepeatedNewChecksReviewedTerminologySurvival: <Mutation>' -ForEach @(
+        @{ Mutation = 'missing' }, @{ Mutation = 'wrong' }
+    ) {
+        $f = New-ReviewedTerminologyFixture -PriorText 'OLD_TW' -Translation 'REVIEWED_TW' -NoDrift
+        $p = $f.Parameters
+        (& $applyScript @p).result | Should -BeExactly 'passed'
+        $newParameters = @{
+            RepositoryRoot = $p.RepositoryRoot; BaseOid = $p.ExpectedBaseOid; ModRelativePath = $p.ExpectedModRelativePath
+            StagingModPath = Split-Path -Parent $f.StageFile; OutputPath = $p.WorksetPath; SourceId = 'nexus-592'; PassThru = $true
+        }
+        $generator = Join-Path $scriptRoot 'New-LocalizationWorkset.ps1'
+        { & $generator @newParameters } | Should -Throw '*same reviewed terminology request*'
+        foreach ($name in @('TerminologyRequestPath', 'ExpectedNexusId', 'ExpectedMainFileId')) { $newParameters[$name] = $p[$name] }
+        (& $generator @newParameters).status | Should -BeExactly 'applied'
+        (& $applyScript @p).idempotent | Should -BeTrue
+        $receiptParameters = $p.Clone()
+        Copy-Item $f.StageFile $f.MergedPath
+        $receiptParameters.MergedPath = $f.MergedPath
+        $receiptParameters.RunRoot = $f.RunRoot
+        (& $receiptScript @receiptParameters).result | Should -BeExactly 'passed'
+        $newParameters.ExpectedMainFileId = 9999
+        { & $generator @newParameters } | Should -Throw '*trusted context*'
+        $newParameters.ExpectedMainFileId = $p.ExpectedMainFileId
+        $text = [IO.File]::ReadAllText($f.StageFile)
+        $changed = if ($Mutation -ceq 'missing') { $text.Replace('["zh-tw"] = "REVIEWED_TW",', '') }
+            else { $text.Replace('"REVIEWED_TW"', '"BROKEN"') }
+        $changed | Should -Not -BeExactly $text
+        [IO.File]::WriteAllText($f.StageFile, $changed)
+        Copy-Item $f.StageFile $f.MergedPath
+        $w = Get-Content $p.WorksetPath -Raw | ConvertFrom-Json -AsHashtable
+        $w.apply.outputSha256 = (Get-FileHash $f.StageFile).Hash.ToLowerInvariant()
+        $w.apply.outputSize = ([IO.File]::ReadAllBytes($f.StageFile)).Length
+        $w | ConvertTo-Json -Depth 40 | Set-Content $p.WorksetPath
+        $before = [IO.File]::ReadAllText($p.WorksetPath)
+        { & $generator @newParameters } | Should -Throw '*OLD zh-tw survival failed: staff_circle_enabled*'
+        { & $applyScript @p } | Should -Throw '*OLD zh-tw survival failed: staff_circle_enabled*'
+        { & $receiptScript @receiptParameters } | Should -Throw '*OLD zh-tw survival failed: staff_circle_enabled*'
+        [IO.File]::ReadAllText($p.WorksetPath) | Should -BeExactly $before
+        [IO.File]::ReadAllText($f.StageFile) | Should -BeExactly $changed
+    }
+
     It 'InterT11_PreservesOrdinaryRunnerWorksetAndBytes' {
         # Given
         $fixture = New-ReviewedRunnerFixture -Ordinary

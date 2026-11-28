@@ -15,6 +15,9 @@ param(
     [ValidateNotNullOrEmpty()][string] $ModelId,
     [switch] $ReviewPositionalLabelChanges,
     [string] $DynamicListMapPath,
+    [string] $TerminologyRequestPath,
+    [long] $ExpectedNexusId,
+    [long] $ExpectedMainFileId,
     [scriptblock] $HeartbeatAction,
     [switch] $PassThru
 )
@@ -335,6 +338,40 @@ if ($existingWorkset -and [string]$existingWorkset.status -in @('applying', 'app
         Assert-LocalizationSourceCoverage $existingWorkset.new.coverage $proofNew 'NEW' $proofOld
         $proofCoverage = Get-LocalizationSourceCoverage $proofOutput $null $proofNew
         Assert-LocalizationSourceCoverage $proofCoverage $proofOutput 'OUTPUT' $proofNew
+        $termEdit = $null
+        $terminologyRequested = @('TerminologyRequestPath', 'ExpectedNexusId', 'ExpectedMainFileId').Where({ $PSBoundParameters.ContainsKey($_) }).Count -gt 0
+        $recordedTerminology = $existingWorkset.apply.Contains('terminologyCorrection')
+        if ($recordedTerminology -ne $terminologyRequested -or
+            (-not $terminologyRequested -and @($existingWorkset.apply.edits | Where-Object operation -CEQ 'TERMINOLOGY_REPLACE').Count)) {
+            throw 'Repeated New requires the same reviewed terminology request and trusted Nexus and MAIN file IDs.'
+        }
+        if ($terminologyRequested) {
+            $runRoot = Split-Path -Parent $outputParent
+            $requestFull = Assert-ContainedPath -Candidate $TerminologyRequestPath -Root $runRoot
+            Assert-NoReparsePath -Path $requestFull -Root $runRoot
+            $targetSha = Get-Sha256Bytes ([Text.Encoding]::UTF8.GetBytes($existingWorkset.old.path))
+            $rawPath = Join-Path $runRoot ('artifacts/localization/' + $targetSha.Substring(0, 16) + '/new.lua')
+            Assert-NoReparsePath -Path $rawPath -Root $runRoot
+            $request = Get-ReviewedTerminologyContext -Workset $existingWorkset -RequestPath $requestFull -RawNewPath $rawPath `
+                -RunRoot $runRoot -BaseOid $resolvedBaseOid -ModRelativePath $normalizedModPath -NexusId $ExpectedNexusId -MainFileId $ExpectedMainFileId
+            Assert-LocalizationTranslationBinding -Binding $existingWorkset.translationBinding -RepositoryRoot $repository `
+                -BaseOid $resolvedBaseOid -ModRelativePath $normalizedModPath -HeartbeatAction $HeartbeatAction
+            if ((Get-Sha256Bytes (Read-FileBytesWithHeartbeat $rawPath)) -cne $existingWorkset.new.sha256 -or
+                $request.requestSha256 -cne $existingWorkset.apply.terminologyCorrection.requestSha256) {
+                throw 'Repeated New reviewed terminology request or raw NEW evidence changed.'
+            }
+            $locator = $request.terminologyCorrection
+            $proofOld = Get-LuaLocalizationDocument -Bytes $proofOldBytes -SourceId $sourceIdentity -ReviewedLocator $locator
+            $proofNew = Get-LuaLocalizationDocument -Bytes $proofNewBytes -SourceId $sourceIdentity -ReviewedLocator $locator
+            $termEdit = Get-ReviewedTerminologyEdit -Request $request -Workset $existingWorkset -OldDocument $proofOld -NewDocument $proofNew -NewBytes $proofNewBytes
+        }
+        # Pending application can still contain raw NEW. Validate survival only
+        # when these bytes are the recorded output, as Apply does on retry.
+        if ($existingNewSha -ceq [string]$existingWorkset.apply.outputSha256) {
+            $newCoverage = Get-LocalizationSourceCoverage $proofNew $null $proofOld
+            Assert-LocalizationZhTwSurvival $proofOld.units $proofNew.units $proofOutput.units -Recorded $existingWorkset.new.zhTwSurvival `
+                -ReviewSimplifiedChanges:($existingWorkset['positionalLabelReview'] -ceq 'zh-cn-changes') -ReviewedTerminologyEdit $termEdit -NewCoverage $newCoverage
+        }
     }
     Write-Result -Value ([ordered]@{ result = 'passed'; coverageAssurance = if ($existingWorkset.new.Contains('coverage')) { 'document-proof-v2' } else { 'legacy-no-document-proof' }; status = [string]$existingWorkset.status; idempotent = $true; path = $outputFull; sha256 = Get-FileSha256 -Path $outputFull; unitCount = @($existingWorkset.units).Count })
     return
@@ -426,6 +463,7 @@ if ($oldSidecar -and $newSidecar -and (Test-LocalizationWorksetStagedSidecarAbse
 $oldById = [Collections.Generic.Dictionary[string, object]]::new([StringComparer]::Ordinal)
 foreach ($unit in @($oldDocument.units)) { $oldById[[string]$unit.unitId] = $unit }
 $newById = [Collections.Generic.Dictionary[string, object]]::new([StringComparer]::Ordinal)
+$newKeyPaths = [Collections.Generic.HashSet[string]]::new([string[]]$newDocument.sourceInventory.keyPaths, [StringComparer]::Ordinal)
 $newOutputKeys = [Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
 $sharedOffsets = Get-LocalizationWorksetSharedTableOffsets -Units $newDocument.units
 foreach ($unit in @($newDocument.units)) {
@@ -444,7 +482,13 @@ foreach ($newUnit in @($newDocument.units)) {
     $records.Add((New-UnitRecord -OldUnit $oldUnit -NewUnit $newUnit -SharedNewTable:$shared -Sidecar $sidecar -ReviewSimplifiedChanges:$reviewSimplified))
 }
 foreach ($oldUnit in @($oldDocument.units)) {
-    if (-not $newById.ContainsKey([string]$oldUnit.unitId)) { $records.Add((New-UnitRecord -OldUnit $oldUnit -NewUnit $null)) }
+    if (-not $newById.ContainsKey([string]$oldUnit.unitId)) {
+        $record = New-UnitRecord -OldUnit $oldUnit -NewUnit $null
+        if ($newKeyPaths.Contains($oldUnit.containerPath + '.' + $oldUnit.key)) {
+            $record.changeType = 'blocked'; $record.action = 'BLOCKED'; $record.blockedReason = 'localization_key_no_longer_unit'
+        }
+        $records.Add($record)
+    }
 }
 $counts = [ordered]@{}
 foreach ($name in @('unchanged', 'localized_source', 'missing_zh_tw', 'zh_tw_only_changed', 'source_changed_translation_unchanged', 'source_and_translation_changed', 'new_key', 'deleted_key', 'blocked')) {

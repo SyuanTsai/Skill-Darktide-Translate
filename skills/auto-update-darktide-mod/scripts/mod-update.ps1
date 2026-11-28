@@ -4042,6 +4042,9 @@ function Invoke-LocalizationWorkset {
             ExpectedModRelativePath = [string]$State.modRelativePath
         }
         $generationParameters.SourceId = 'nexus-' + (ConvertTo-InvariantString $terminologyParameters.ExpectedNexusId)
+        foreach ($name in @('TerminologyRequestPath', 'ExpectedNexusId', 'ExpectedMainFileId')) {
+            $generationParameters[$name] = $terminologyParameters[$name]
+        }
     }
     if ($script:PSBoundParameters.ContainsKey('TranslationMode')) { $generationParameters.TranslationMode = $TranslationMode }
     if ($script:PSBoundParameters.ContainsKey('ModelId')) { $generationParameters.ModelId = $ModelId }

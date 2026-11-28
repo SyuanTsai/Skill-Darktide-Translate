@@ -75,6 +75,15 @@ function Get-LocalizationSourceCoverage {
     if ($uncovered.Count) { $reasons.Add('uncovered_language_fields') }
     if ($Document.sourceInventory.unprovenFields.Count) { $reasons.Add('unproven_source_fields: ' + (($Document.sourceInventory.unprovenFields | ForEach-Object { $_.key + ' (' + $_.reason + ')' }) -join ', ')) }
     if ($Document.units.Count -eq 0 -and -not $Document.isIoDofileOnlyLoader) { $reasons.Add('no_proven_localization_units') }
+    if ($null -ne $PreviousDocument) {
+        $paths = [Collections.Generic.HashSet[string]]::new([string[]]$Document.sourceInventory.keyPaths, [StringComparer]::Ordinal)
+        foreach ($unit in $PreviousDocument.units) {
+            $path = $unit.containerPath + '.' + $unit.key
+            if (-not $ids.Contains($unit.unitId) -and $paths.Contains($path)) {
+                $reasons.Add('localization_key_no_longer_unit: ' + $path)
+            }
+        }
+    }
     if ($dynamic) {
         if ($null -eq $DynamicList) { $reasons.Add('dynamic_entries_uncovered: MoodSettings.mood_types requires a source and name mapping') }
         elseif ($DynamicList.missingNames.Count -or $DynamicList.extraNames.Count) {
@@ -89,6 +98,8 @@ function Get-LocalizationSourceCoverage {
     }
     [ordered]@{
         version = 2; unitCount = $Document.units.Count
+        keyPaths = $Document.sourceInventory.keyPaths
+        keyPathsProven = $reasons.Count -eq 0
         categories = @(
             foreach ($category in @('named-language-table', 'positional-array', 'dynamic-assignment', 'numeric-loop', 'literal-helper', 'literal-list-loop')) {
                 [ordered]@{ method = $category; unitCount = @($methods | Where-Object method -CEQ $category).Count }
@@ -120,11 +131,15 @@ function Get-LocalizationZhTwSurvival {
         [Collections.IDictionary] $NewCoverage)
     $newById = [Collections.Generic.Dictionary[string, object]]::new([StringComparer]::Ordinal)
     foreach ($unit in $NewUnits) { $newById.Add($unit.unitId, $unit) }
+    $paths = [Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
+    if ($null -ne $NewCoverage) { foreach ($path in $NewCoverage['keyPaths']) { $null = $paths.Add($path) } }
     @(foreach ($old in $OldUnits) {
         if ($null -eq $old.zhTwExpression) { continue }
         $new = if ($newById.ContainsKey($old.unitId)) { $newById[$old.unitId] }
         $reason = if ($null -eq $new) {
-                if ($null -ne $NewCoverage -and $NewCoverage.version -eq 2 -and $NewCoverage.blockedReasons.Count -eq 0) { 'deleted_in_new_source' }
+                if ($paths.Contains($old.containerPath + '.' + $old.key)) { 'localization_key_no_longer_unit' }
+                elseif ($null -ne $NewCoverage -and $NewCoverage.version -eq 2 -and $NewCoverage['keyPathsProven'] -eq $true -and
+                    $NewCoverage.Contains('keyPaths') -and $NewCoverage.blockedReasons.Count -eq 0) { 'deleted_in_new_source' }
                 else { 'new_key_set_unproven' }
             }
             elseif ($null -eq $old.sourceExpression -or $null -eq $new.sourceExpression -or
@@ -151,6 +166,7 @@ function Assert-LocalizationZhTwSurvival {
     foreach ($unit in $OldUnits) { $originals[$unit.unitId] = $unit }
     foreach ($entry in $actual) {
         if ($entry.reason -ceq 'new_key_set_unproven') { throw 'OLD zh-tw survival BLOCKED: NEW key set unproven.' }
+        if ($entry.reason -ceq 'localization_key_no_longer_unit') { throw "OLD zh-tw survival BLOCKED: localization_key_no_longer_unit: $($entry.key)" }
         if ($entry.reason -ceq 'deleted_in_new_source') { continue }
         $output = if ($outputs.ContainsKey($entry.unitId)) { $outputs[$entry.unitId] }
         if ($null -eq $output -or $output.blockedReason -or $null -eq $output.zhTwExpression) {
