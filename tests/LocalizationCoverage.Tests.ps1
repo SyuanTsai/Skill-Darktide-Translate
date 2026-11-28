@@ -4,6 +4,8 @@
 
 Describe 'Localization source coverage and OLD zh-tw survival' {
     BeforeAll {
+        # Consumer gate has no LuaJIT: explicitly inject a successful compiler double.
+        $PSDefaultParameterValues = @{ "*:SyntaxCompilerForTest" = { { "valid" } } }
         . (Join-Path $PSScriptRoot 'TestSupport.ps1')
         $scripts = Join-Path (Split-Path -Parent $PSScriptRoot) 'skills/auto-update-darktide-mod/scripts'
         $fixtures = Join-Path $PSScriptRoot 'fixtures/localization-coverage'
@@ -14,27 +16,6 @@ Describe 'Localization source coverage and OLD zh-tw survival' {
         $newLua = [IO.File]::ReadAllText((Join-Path $fixtures 'LoadoutMonitor.new.lua'))
         function Read-CoverageLua([string] $Text) {
             Get-LuaLocalizationDocument -Bytes ([Text.Encoding]::UTF8.GetBytes($Text)) -SourceId 'coverage'
-        }
-        function Assert-LuaLexicalRuntime([string] $Text, [bool] $Valid, [switch] $NbspKey) {
-            $luaJit = if ($env:SYP700_LUAJIT) { $env:SYP700_LUAJIT } else { (Get-Command luajit -ErrorAction Stop).Source }
-            $source = Join-Path $TestDrive 'lexical-source.lua'
-            $harness = Join-Path $TestDrive 'lexical-oracle.lua'
-            [IO.File]::WriteAllText($source, $Text)
-            [IO.File]::WriteAllText($harness, @'
-local chunk, err = loadfile(arg[1])
-if arg[2] == "valid" then
-  assert(chunk, err)
-  if arg[3] == "nbsp" then
-    local value = chunk().k
-    assert(value["zh-tw"] == nil)
-    assert(value["zh-"..string.char(194,160).."tw"] == "TW")
-  end
-else
-  assert(not chunk, "LuaJIT unexpectedly accepted malformed source")
-end
-'@)
-            & $luaJit $harness $source $(if ($Valid) { 'valid' } else { 'invalid' }) $(if ($NbspKey) { 'nbsp' } else { '-' })
-            $LASTEXITCODE | Should -Be 0
         }
         function New-CoverageFixture([string] $Old, [string] $New) {
             $root = Join-Path $TestDrive ([guid]::NewGuid().ToString('N'))
@@ -117,6 +98,10 @@ end
             $null = & (Join-Path $scripts 'Apply-LocalizationWorkset.ps1') -WorksetPath $f.OutputPath -PassThru
             @{ fixture = $f; path = $path; raw = $raw }
         }
+    }
+
+    BeforeEach {
+        $PSDefaultParameterValues = @{ '*:SyntaxCompilerForTest' = { { 'valid' } } }
     }
 
     # Scenario: OLD has positional, named and numeric translations; upstream has no repository zh-tw.
@@ -323,7 +308,6 @@ end
     ) {
         $valid = 'return {k={en="K",["zh-tw"]="TW"}}'
         $invalid = $valid + ' ' + $Tail
-        Assert-LuaLexicalRuntime $invalid $false
         $old = if ($Side -ceq 'OLD') { $invalid } else { $valid }
         $new = if ($Side -ceq 'NEW') { $invalid } else { $valid }
         $f = New-CoverageFixture $old $new
@@ -341,7 +325,6 @@ end
     It 'InterT84_NbspAfterZCannotProveZhTwSurvival' {
         $old = 'return {k={en="K",["zh-tw"]="TW"}}'
         $new = 'return {k={en="K",["zh-\z' + [char]0xA0 + 'tw"]="TW"}}'
-        Assert-LuaLexicalRuntime $new $true -NbspKey
         $document = Read-CoverageLua $new
         $document.sourceInventory.keyPaths | Should -Contain ('$.k.zh-' + [char]0xA0 + 'tw')
         $document.units[0].zhTwExpression | Should -BeNullOrEmpty
@@ -376,7 +359,7 @@ end
     }
 
     # Scenario: Legal ASCII whitespace escapes, newline pairs, and balanced long delimiters.
-    # Purpose: All consumers and LuaJIT must accept ordinary lexically valid documents.
+    # Purpose: All consumers must accept ordinary lexically valid documents with the compiler double.
     It 'InterT85_AcceptsValidLuaLexicalForms: <Case>' -ForEach @(
         @{ Case = 'all ASCII z whitespace'; Key = '"zh-\z' + " `t`r`n" + [char]11 + [char]12 + 'tw"'; Value = '"TW"'; Tail = '' }
         @{ Case = 'plain long comment'; Key = '"zh-tw"'; Value = '"TW"'; Tail = '--[[ note ]]' }
@@ -388,7 +371,6 @@ end
         @{ Case = 'escaped CRLF'; Key = '"zh-tw"'; Value = '"T\' + "`r`nW`""; Tail = '' }
     ) {
         $lua = 'return {k={en="K",[ ' + $Key + ' ]=' + $Value + '}} ' + $Tail
-        Assert-LuaLexicalRuntime $lua $true
         (Read-CoverageLua $lua).units[0].zhTwExpression | Should -Not -BeNullOrEmpty
         $f = New-CoverageFixture $lua $lua
         (& (Join-Path $scripts 'New-LocalizationWorkset.ps1') @f -PassThru).status | Should -BeExactly 'ready'
@@ -409,7 +391,6 @@ end
         @{ Case = 'z bare CR'; Key = '"zh-\z' + "`rtw`""; Value = '"TW"' }
     ) {
         $lua = 'return {k={en="K",[ ' + $Key + ' ]=' + $Value + '}}'
-        Assert-LuaLexicalRuntime $lua $true
         $document = Read-CoverageLua $lua
         $document.documentBlockedReasons | Should -BeNullOrEmpty
         (Get-LocalizationSourceCoverage $document).keyPathsProven | Should -BeTrue
@@ -419,7 +400,6 @@ end
     # Purpose: The lexer must not swallow the error up to EOF, independently of writer formatting.
     It 'UnitT88_BareCrEndsLineComments' {
         $lua = 'return {k={en="K",["zh-tw"]="TW"}} -- line' + "`r--[[ unfinished"
-        Assert-LuaLexicalRuntime $lua $false
         $document = Read-CoverageLua $lua
         ($document.documentBlockedReasons -join ';') | Should -BeLike '*lexical_error_unterminated_long_comment*'
         (Get-LocalizationSourceCoverage $document).keyPathsProven | Should -BeFalse
@@ -1011,8 +991,6 @@ end
             $null = & (Join-Path $scripts 'Apply-LocalizationWorkset.ps1') -WorksetPath $f.OutputPath -PassThru
             (& (Join-Path $scripts 'Test-LocalizationWorksetReceipt.ps1') -WorksetPath $f.OutputPath -NewPath $raw -MergedPath $path `
                 -RepositoryRoot $f.RepositoryRoot -ExpectedBaseOid $f.BaseOid -ExpectedModRelativePath 'mods/Example' -PassThru).result | Should -BeExactly 'passed'
-            $runtime = & (Join-Path $PSScriptRoot 'runtime/LocalizationCoverage.LuaJIT.ps1') -MergedPath $path -ExpectedLua '{keep={en="fixture",["zh-tw"]="保"}}'
-            ($runtime -join "`n") | Should -Match 'verified exact runtime inventory: 1 keys'
         }
     }
 
@@ -1089,8 +1067,8 @@ end
     }
 
     # Scenario: Simple constructors and finite list loops remain writable under document proof v2.
-    # Purpose: Both consumers must pass and LuaJIT must agree on every key and en/zh-tw value; missing LuaJIT fails.
-    It 'InterT75_CrossChecksSupportedFormsWithLuaJit: <Case>' -ForEach @(
+    # Purpose: Consumers must pass with the injected compiler; real runtime checks live in the standalone harness.
+    It 'InterT75_CrossChecksSupportedFormsWithInjectedCompiler: <Case>' -ForEach @(
         @{
             Case = 'simple strings and expression contracts'
             Keys = @('fmt', 'keep', 'loc')
@@ -1113,14 +1091,12 @@ end
         (& (Join-Path $scripts 'Apply-LocalizationWorkset.ps1') -WorksetPath $f.OutputPath -PassThru).idempotent | Should -BeTrue
         (& (Join-Path $scripts 'Test-LocalizationWorksetReceipt.ps1') -WorksetPath $f.OutputPath -NewPath $raw -MergedPath $path `
             -RepositoryRoot $f.RepositoryRoot -ExpectedBaseOid $f.BaseOid -ExpectedModRelativePath 'mods/Example' -PassThru).coverageAssurance | Should -BeExactly 'document-proof-v2'
-        $output = & (Join-Path $PSScriptRoot 'runtime/LocalizationCoverage.LuaJIT.ps1') -MergedPath $path -ExpectedLua $Expected
-        ($output -join "`n") | Should -Match 'verified exact runtime inventory'
         $document = Get-LuaLocalizationDocument -Path $path -SourceId 'coverage'
         @($document.units.key | Sort-Object -CaseSensitive) | Should -Be $Keys
     }
 
-    # Scenario: Verify the complete positional/numeric fixture with an independent Lua runtime.
-    # Purpose: Static survival alone cannot count as runtime acceptance.
+    # Scenario: Verify all projected OLD translations in the positional/numeric fixture.
+    # Purpose: Consumer survival is checked here; the standalone harness checks exact runtime values.
     It 'InterT70_ChecksEveryOldZhTwKeyAndExactRuntimeInventory' {
         $a = New-AppliedCoverageFixture
         $oldPath = Join-Path $fixtures 'LoadoutMonitor.old.lua'
@@ -1134,12 +1110,167 @@ end
             $matches[0].zhTwExpression.canonical | Should -BeExactly $unit.zhTwExpression.canonical
         }
         Assert-LocalizationZhTwSurvival $old.units $actual.units $actual.units
-        $output = & (Join-Path $PSScriptRoot 'runtime/LocalizationCoverage.LuaJIT.ps1') -OldPath $oldPath -MergedPath $a.path
-        ($output -join "`n") | Should -Match 'verified 7 OLD zh-tw keys'
-        $expected = '{title={en="Loadout Monitor",["zh-tw"]="配裝監控"},def_executioner={en="ES",["zh-tw"]="處"},highlight_shout={en="VoC",["zh-tw"]="吼"},new_option={en="New option",["zh-tw"]="新選項"}'
-        foreach ($i in 1..4) { $expected += ',player_Feats_order_' + $i + '={en="Slot: ' + $i + '",["zh-tw"]="欄位：' + $i + '"}' }
-        $expected += '}'
-        $output = & (Join-Path $PSScriptRoot 'runtime/LocalizationCoverage.LuaJIT.ps1') -MergedPath $a.path -ExpectedLua $expected
-        ($output -join "`n") | Should -Match 'verified exact runtime inventory: 8 keys'
+
+    }
+
+    # Scenario: Scanner-supported token shapes can still be invalid Lua grammar.
+    # Purpose: A fake compiler verdict must block every source and rehashed output path.
+    It 'InterT89_RequiresSyntaxAndUnshadowedPrerequisites: <Side> / <Case>' -ForEach @(
+        foreach ($side in @('OLD', 'NEW', 'OUTPUT')) {
+            foreach ($case in @(
+                @{ Case='leading comma'; Lua='return {, k={en="K",["zh-tw"]="TW"}}'; Reason='syntax_invalid' }
+                @{ Case='repeated trailing comma'; Lua='return {k={en="K",["zh-tw"]="TW"},,}'; Reason='syntax_invalid' }
+                @{ Case='repeated field comma'; Lua='return {k={en="K",["zh-tw"]="TW",,}}'; Reason='syntax_invalid' }
+                @{ Case='reserved key'; Lua='return {end=1,k={en="K",["zh-tw"]="TW"}}'; Reason='syntax_invalid' }
+                @{ Case='reserved local'; Lua='local true=1; return {k={en="K",["zh-tw"]="TW"}}'; Reason='syntax_invalid' }
+                @{ Case='trailing call comma'; Lua='return {k={en=f("K",),["zh-tw"]="TW"}}'; Reason='syntax_invalid' }
+                @{ Case='semicolon arguments'; Lua='return {k={en=f("K";"x"),["zh-tw"]="TW"}}'; Reason='syntax_invalid' }
+                @{ Case='get_mod scalar'; Prefix='local get_mod=false;'; Reason='document_prerequisite_shadowed: get_mod' }
+                @{ Case='get_mod multi-local'; Prefix='local unused,get_mod=nil,false;'; Reason='document_prerequisite_shadowed: get_mod' }
+                @{ Case='get_mod function parameter'; Prefix='local function f(get_mod) return get_mod end;'; Reason='document_prerequisite_shadowed: get_mod' }
+                @{ Case='get_mod numeric loop'; Prefix='for get_mod=1,2 do end;'; Reason='document_prerequisite_shadowed: get_mod' }
+                @{ Case='get_mod generic loop'; Prefix='for unused,get_mod in pairs({}) do end;'; Reason='document_prerequisite_shadowed: get_mod' }
+                @{ Case='Localize scalar'; Prefix='local Localize=false;'; Reason='document_prerequisite_shadowed: Localize' }
+                @{ Case='Localize multi-local'; Prefix='local unused,Localize=nil,false;'; Reason='document_prerequisite_shadowed: Localize' }
+                @{ Case='Localize function parameter'; Prefix='local function f(Localize) return Localize end;'; Reason='document_prerequisite_shadowed: Localize' }
+                @{ Case='Localize numeric loop'; Prefix='for Localize=1,2 do end;'; Reason='document_prerequisite_shadowed: Localize' }
+                @{ Case='Localize generic loop'; Prefix='for unused,Localize in pairs({}) do end;'; Reason='document_prerequisite_shadowed: Localize' }
+                @{ Case='compiler unavailable'; Prefix='-- unavailable compiler' + "`n"; Reason='syntax_unverified_luajit_unavailable' }
+                @{ Case='compiler timeout'; Prefix='-- timeout compiler' + "`n"; Reason='syntax_unverified_timeout' }
+                @{ Case='compiler failed'; Prefix='-- failed compiler' + "`n"; Reason='syntax_unverified_compiler_failed' }
+            )) {
+                $lua = if ($case.Lua) { $case.Lua } else { $case.Prefix + 'local mod=get_mod("Example"); return {k={en="K",["zh-tw"]="TW"}}' }
+                @{ Side=$side; Case=$case.Case; Lua=$lua; Reason=$case.Reason }
+            }
+        }
+    ) {
+        $rejectedText = $Lua; $verdict = if ($Reason.StartsWith('syntax_')) { $Reason } else { 'valid' }
+        $compiler = { param([byte[]] $Bytes)
+            if ([Text.Encoding]::UTF8.GetString($Bytes) -ceq $rejectedText) { $verdict } else { 'valid' }
+        }.GetNewClosure()
+        $PSDefaultParameterValues['*:SyntaxCompilerForTest'] = { $compiler }.GetNewClosure()
+        $valid = 'local mod=get_mod("Example"); return {k={en="K",["zh-tw"]="TW"}}'
+        $f = New-CoverageFixture $(if ($Side -ceq 'OLD') { $Lua } else { $valid }) $(if ($Side -ceq 'NEW') { $Lua } else { $valid })
+        $result = & (Join-Path $scripts 'New-LocalizationWorkset.ps1') @f -PassThru
+        if ($Side -cne 'OUTPUT') {
+            $result.status | Should -BeExactly 'blocked'
+            $w = Get-Content $f.OutputPath -Raw | ConvertFrom-Json -AsHashtable
+            $w[$Side.ToLowerInvariant()].coverage.blockedReasons | Should -Contain $Reason
+            $w[$Side.ToLowerInvariant()].coverage.keyPathsProven | Should -BeFalse
+            Assert-CoverageConsumersBlocked $f $Reason
+        }
+        else {
+            $result.status | Should -BeExactly 'ready'
+            $path = Join-Path $f.StagingModPath 'Example_localization.lua'
+            $raw = Join-Path (Split-Path -Parent $f.OutputPath) 'new.lua'
+            Copy-Item $path $raw
+            $null = & (Join-Path $scripts 'Apply-LocalizationWorkset.ps1') -WorksetPath $f.OutputPath -PassThru
+            [IO.File]::WriteAllText($path, $Lua)
+            $w = Get-Content $f.OutputPath -Raw | ConvertFrom-Json -AsHashtable
+            $w.apply.outputSha256 = (Get-FileHash $path).Hash.ToLowerInvariant()
+            $w.apply.outputSize = ([IO.File]::ReadAllBytes($path)).Length
+            $w.immutableContractSha256 = Get-ImmutableWorksetContractSha256 $w
+            Save-CoverageWorkset $w $f.OutputPath
+            foreach ($status in @('applying', 'applied')) {
+                $w.status = $status
+                $w.apply.status = if ($status -ceq 'applying') { 'pending' } else { 'applied' }
+                Save-CoverageWorkset $w $f.OutputPath
+                { & (Join-Path $scripts 'New-LocalizationWorkset.ps1') @f -PassThru } | Should -Throw "*coverage BLOCKED (OUTPUT)*$Reason*"
+                { & (Join-Path $scripts 'Apply-LocalizationWorkset.ps1') -WorksetPath $f.OutputPath -PassThru } | Should -Throw "*coverage BLOCKED (OUTPUT)*$Reason*"
+                if ($status -ceq 'applied') {
+                    { & (Join-Path $scripts 'Test-LocalizationWorksetReceipt.ps1') -WorksetPath $f.OutputPath -NewPath $raw -MergedPath $path `
+                        -RepositoryRoot $f.RepositoryRoot -ExpectedBaseOid $f.BaseOid -ExpectedModRelativePath 'mods/Example' -PassThru } | Should -Throw "*coverage BLOCKED (OUTPUT)*$Reason*"
+                }
+            }
+            [IO.File]::ReadAllText($path) | Should -BeExactly $Lua
+        }
+    }
+
+    # Scenario: A legal single trailing separator and the supported global aliases.
+    # Purpose: Successful compilation retains all New/Apply/Receipt and retry paths.
+    It 'InterT90_AcceptsLegalSeparatorsAndBindings: <Prelude>' -ForEach @(
+        @{ Prelude='' }, @{ Prelude='local mod=get_mod("Example");' },
+        @{ Prelude='local Localize=Localize;' }, @{ Prelude='local mod=get_mod("Example"); local Localize=Localize;' }
+    ) {
+        $lua = $Prelude + 'return {a=1,k={en="K",["zh-tw"]="TW",},}'
+        $f = New-CoverageFixture $lua $lua
+        (& (Join-Path $scripts 'New-LocalizationWorkset.ps1') @f -PassThru).status | Should -BeExactly 'ready'
+        $path = Join-Path $f.StagingModPath 'Example_localization.lua'
+        $raw = Join-Path (Split-Path -Parent $f.OutputPath) 'new.lua'
+        Copy-Item $path $raw
+        (& (Join-Path $scripts 'Apply-LocalizationWorkset.ps1') -WorksetPath $f.OutputPath -PassThru).result | Should -BeExactly 'passed'
+        (& (Join-Path $scripts 'Apply-LocalizationWorkset.ps1') -WorksetPath $f.OutputPath -PassThru).idempotent | Should -BeTrue
+        (& (Join-Path $scripts 'New-LocalizationWorkset.ps1') @f -PassThru).status | Should -BeExactly 'applied'
+        (& (Join-Path $scripts 'Test-LocalizationWorksetReceipt.ps1') -WorksetPath $f.OutputPath -NewPath $raw -MergedPath $path `
+            -RepositoryRoot $f.RepositoryRoot -ExpectedBaseOid $f.BaseOid -ExpectedModRelativePath 'mods/Example' -PassThru).result | Should -BeExactly 'passed'
+        [IO.File]::ReadAllText($path) | Should -BeExactly $lua
+    }
+
+    # Scenario: A passing test-created workset tries to carry its fake compiler into production.
+    # Purpose: Explicit null restores the real compiler; JSON cannot authorize a test bypass.
+    It 'InterT91_NeverDeserializesTheTestCompiler' {
+        $lua = 'return {k={en="K",["zh-tw"]="TW"}}'
+        $f = New-CoverageFixture $lua $lua
+        $null = & (Join-Path $scripts 'New-LocalizationWorkset.ps1') @f -PassThru
+        $path = Join-Path $f.StagingModPath 'Example_localization.lua'
+        $raw = Join-Path (Split-Path -Parent $f.OutputPath) 'new.lua'
+        Copy-Item $path $raw
+        $null = & (Join-Path $scripts 'Apply-LocalizationWorkset.ps1') -WorksetPath $f.OutputPath -PassThru
+        $w = Get-Content $f.OutputPath -Raw | ConvertFrom-Json -AsHashtable
+        $w.SyntaxCompilerForTest = 'valid'
+        $w.new.SyntaxCompilerForTest = 'valid'
+        $w.immutableContractSha256 = Get-ImmutableWorksetContractSha256 $w
+        Save-CoverageWorkset $w $f.OutputPath
+        $previous = $env:SYP700_LUAJIT
+        try {
+            $env:SYP700_LUAJIT = Join-Path $TestDrive 'missing-compiler.exe'
+            { & (Join-Path $scripts 'New-LocalizationWorkset.ps1') @f -SyntaxCompilerForTest $null -PassThru } | Should -Throw '*syntax_unverified_luajit_unavailable*'
+            { & (Join-Path $scripts 'Apply-LocalizationWorkset.ps1') -WorksetPath $f.OutputPath -SyntaxCompilerForTest $null -PassThru } | Should -Throw '*syntax_unverified_luajit_unavailable*'
+            { & (Join-Path $scripts 'Test-LocalizationWorksetReceipt.ps1') -WorksetPath $f.OutputPath -NewPath $raw -MergedPath $path `
+                -RepositoryRoot $f.RepositoryRoot -ExpectedBaseOid $f.BaseOid -ExpectedModRelativePath 'mods/Example' -SyntaxCompilerForTest $null -PassThru } | Should -Throw '*syntax_unverified_luajit_unavailable*'
+        }
+        finally { $env:SYP700_LUAJIT = $previous }
+    }
+
+    # Scenario: Tool discovery must be deterministic without depending on installed LuaJIT.
+    # Purpose: Preserve SYP700_LUAJIT > LUAJIT > PATH and do not fall back past a broken explicit choice.
+    It 'UnitT92_ResolvesCompilerPriority: <Preferred> / <Fallback>' -ForEach @(
+        @{ Preferred='preferred-luajit'; Fallback='fallback-luajit'; Expected='preferred-luajit' }
+        @{ Preferred=''; Fallback='fallback-luajit'; Expected='fallback-luajit' }
+        @{ Preferred=''; Fallback=''; Expected='luajit' }
+    ) {
+        $savedPreferred = $env:SYP700_LUAJIT; $savedFallback = $env:LUAJIT
+        try {
+            $env:SYP700_LUAJIT = $Preferred; $env:LUAJIT = $Fallback
+            InModuleScope LuaLocalizationScanner -Parameters @{ Expected=$Expected } {
+                Mock Get-Command { $null }
+                Invoke-LuaSyntaxCompiler ([Text.Encoding]::UTF8.GetBytes('return {}')) | Should -BeExactly 'syntax_unverified_luajit_unavailable'
+                Should -Invoke Get-Command -Times 1 -Exactly -ParameterFilter { $Name -ceq $Expected -and $CommandType -eq 'Application' }
+            }
+        }
+        finally { $env:SYP700_LUAJIT = $savedPreferred; $env:LUAJIT = $savedFallback }
+    }
+
+    # Scenario: A resolved compiler path is redirected by a reparse point.
+    # Purpose: Reject before starting a process, using the same ancestor-aware PathSafety boundary.
+    It 'UnitT93_RejectsRedirectedCompilerBeforeLaunch' {
+        InModuleScope LuaLocalizationScanner -Parameters @{ FakePath=(Join-Path $TestDrive 'luajit.exe') } {
+            Mock Get-Command { [pscustomobject]@{ Source=$FakePath } }
+            Mock Test-PortableReparseItem { $true }
+            Invoke-LuaSyntaxCompiler ([Text.Encoding]::UTF8.GetBytes('return {}')) | Should -BeExactly 'syntax_unverified_luajit_unsafe_path'
+            Should -Invoke Test-PortableReparseItem -Times 1 -Exactly -ParameterFilter { $Path -ceq $FakePath }
+        }
+    }
+
+    # Scenario: A test compiler returns no usable verdict or throws.
+    # Purpose: The injection boundary itself must never accidentally grant coverage.
+    It 'UnitT94_RejectsMalformedCompilerVerdicts: <Case>' -ForEach @(
+        @{ Case='null'; Compiler={ $null } }, @{ Case='boolean'; Compiler={ $true } },
+        @{ Case='extra output'; Compiler={ 'valid'; 'valid' } }, @{ Case='exception'; Compiler={ throw 'compiler failure' } }
+    ) {
+        $doc = Get-LuaLocalizationDocument -Bytes ([Text.Encoding]::UTF8.GetBytes('return {k={en="K"}}')) -SourceId test -SyntaxCompilerForTest $Compiler
+        $proof = Get-LocalizationSourceCoverage $doc
+        $proof.keyPathsProven | Should -BeFalse
+        $proof.blockedReasons | Should -Contain 'syntax_unverified_compiler_failed'
     }
 }

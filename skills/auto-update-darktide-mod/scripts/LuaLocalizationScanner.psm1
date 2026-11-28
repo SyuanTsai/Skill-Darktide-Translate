@@ -4,6 +4,68 @@ Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 $script:luaScannerHeartbeatAction = $null
 $script:luaScannerHeartbeatProgress = 0
+Import-Module (Join-Path $PSScriptRoot 'PathSafety.psm1') -Scope Local -ErrorAction Stop
+
+function Invoke-LuaSyntaxCompiler {
+    param([byte[]] $Bytes, [ValidateRange(1, 60000)][int] $TimeoutMilliseconds = 5000)
+    # Only the fixed driver runs. Source travels as bytes on stdin and load's
+    # text-only mode compiles it without ever invoking the returned function.
+    $executable = if ($env:SYP700_LUAJIT) { $env:SYP700_LUAJIT } elseif ($env:LUAJIT) { $env:LUAJIT } else { 'luajit' }
+    $process = $null
+    try {
+        $command = Get-Command -Name $executable -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
+        if ($null -eq $command) { return 'syntax_unverified_luajit_unavailable' }
+        $executable = [IO.Path]::GetFullPath($command.Source)
+        if (Test-PortableReparseItem -Path $executable -Label 'LuaJIT compiler') { return 'syntax_unverified_luajit_unsafe_path' }
+        $start = [Diagnostics.ProcessStartInfo]::new()
+        $start.FileName = $executable
+        $start.WorkingDirectory = [IO.Path]::GetDirectoryName($executable)
+        $start.UseShellExecute = $false
+        $start.CreateNoWindow = $true
+        $start.RedirectStandardInput = $true
+        $start.RedirectStandardOutput = $true
+        $start.RedirectStandardError = $true
+        $start.ArgumentList.Add('-E') # Ignore LUA_INIT and Lua module path environment settings.
+        $start.ArgumentList.Add('-e')
+        $start.ArgumentList.Add('local f = load(io.read("*a"), "@localization", "t"); if not f then os.exit(2) end')
+        $process = [Diagnostics.Process]::new()
+        $process.StartInfo = $start
+        $clock = [Diagnostics.Stopwatch]::StartNew()
+        if (-not $process.Start()) { return 'syntax_unverified_luajit_unavailable' }
+        $stdout = $process.StandardOutput.ReadToEndAsync()
+        $stderr = $process.StandardError.ReadToEndAsync()
+        $write = $process.StandardInput.BaseStream.WriteAsync($Bytes, 0, $Bytes.Length)
+        if (-not $write.Wait([Math]::Max(1, $TimeoutMilliseconds - [int]$clock.ElapsedMilliseconds))) {
+            return 'syntax_unverified_timeout'
+        }
+        $process.StandardInput.Close()
+        if (-not $process.WaitForExit([Math]::Max(1, $TimeoutMilliseconds - [int]$clock.ElapsedMilliseconds))) {
+            return 'syntax_unverified_timeout'
+        }
+        if ($process.ExitCode -eq 2) { return 'syntax_invalid' }
+        if ($process.ExitCode -ne 0) { return 'syntax_unverified_compiler_failed' }
+        return 'valid'
+    }
+    catch { return 'syntax_unverified_compiler_failed' }
+    finally {
+        if ($null -ne $process) {
+            try { if (-not $process.HasExited) { $process.Kill($true) } } catch { }
+            $process.Dispose()
+        }
+    }
+}
+
+function Get-LuaSyntaxStatus {
+    param([byte[]] $Bytes, [scriptblock] $SyntaxCompilerForTest)
+    # This injection is an explicit in-process test API, never serialized or
+    # recovered from worksets, receipts, source text or environment variables.
+    try {
+        $status = if ($null -ne $SyntaxCompilerForTest) { & $SyntaxCompilerForTest $Bytes } else { Invoke-LuaSyntaxCompiler $Bytes }
+        if ($status -is [string] -and $status -cin @('valid', 'syntax_invalid', 'syntax_unverified_luajit_unavailable',
+            'syntax_unverified_luajit_unsafe_path', 'syntax_unverified_timeout', 'syntax_unverified_compiler_failed')) { return $status }
+    } catch { }
+    'syntax_unverified_compiler_failed'
+}
 
 function Invoke-LuaScannerHeartbeat {
     if ($script:luaScannerHeartbeatAction) { $null = & $script:luaScannerHeartbeatAction }
@@ -2320,6 +2382,44 @@ function Get-LuaDocumentEscapeReasons {
     }
 }
 
+function Get-LuaPrerequisiteBindingReasons {
+    param([object[]] $Tokens)
+    # Fail closed across scopes: these names are dependencies of the whitelist,
+    # not arbitrary helper names. Parameters and loop variables are bindings too.
+    $dependencies = @('get_mod', 'Localize', 'require', 'pairs', 'ipairs', 'tostring', 'string')
+    for ($i = 0; $i -lt $Tokens.Count; $i++) {
+        if ($Tokens[$i].type -cne 'identifier') { continue }
+        $keyword = $Tokens[$i].text
+        $names = [Collections.Generic.List[int]]::new()
+        if ($keyword -cin @('local', 'for')) {
+            $j = $i + 1
+            if ($j -lt $Tokens.Count -and $Tokens[$j].text -ceq 'function') { $j++ }
+            while ($j -lt $Tokens.Count -and $Tokens[$j].type -ceq 'identifier') {
+                $names.Add($j)
+                if (($j + 1) -ge $Tokens.Count -or $Tokens[$j + 1].text -cne ',') { break }
+                $j += 2
+            }
+        }
+        elseif ($keyword -ceq 'function') {
+            $j = $i + 1
+            while ($j -lt $Tokens.Count -and $Tokens[$j].text -cne '(') { $j++ }
+            $j++
+            while ($j -lt $Tokens.Count -and $Tokens[$j].text -cne ')') {
+                if ($Tokens[$j].type -ceq 'identifier') { $names.Add($j) }
+                $j++
+            }
+        }
+        foreach ($index in $names) {
+            $name = $Tokens[$index].text
+            if ($name -cnotin $dependencies) { continue }
+            if ($keyword -ceq 'local' -and $names.Count -eq 1 -and $name -ceq 'Localize' -and
+                ($index + 2) -lt $Tokens.Count -and $Tokens[$index + 1].text -ceq '=' -and
+                $Tokens[$index + 2].text -ceq 'Localize' -and (Test-LuaIdentifierIsOnlyCalled $Tokens 'Localize')) { continue }
+            'document_prerequisite_shadowed: ' + $name
+        }
+    }
+}
+
 function Get-LuaAccumulatorStatementReasons {
     param($Context)
     $tokens = $Context.tokens
@@ -2361,6 +2461,7 @@ function Get-LuaLocalizationDocument {
         [Parameter(Mandatory)][string] $SourceId,
         [switch] $ZhTwSidecar,
         [scriptblock] $HeartbeatAction,
+        [scriptblock] $SyntaxCompilerForTest,
         [Collections.IDictionary] $ReviewedLocator
     )
     $previousHeartbeatAction = $script:luaScannerHeartbeatAction
@@ -2371,10 +2472,12 @@ function Get-LuaLocalizationDocument {
         Invoke-LuaScannerHeartbeat
         $fullPath = if ($PSCmdlet.ParameterSetName -eq 'Path') { [IO.Path]::GetFullPath($Path) } else { $DisplayPath }
         if ($PSCmdlet.ParameterSetName -eq 'Path') {
+            if (Test-PortableReparseItem -Path $fullPath -Label 'Lua localization source') { throw 'Lua localization source path contains a symlink or reparse point.' }
             if (-not (Test-Path -LiteralPath $fullPath -PathType Leaf)) { throw 'Lua localization source does not exist.' }
             $Bytes = Read-LuaScannerFileBytes -Path $fullPath
         }
         $bytes = $Bytes
+        $syntaxStatus = Get-LuaSyntaxStatus $bytes $SyntaxCompilerForTest
         $bomLength = if ($bytes.Length -ge 3 -and $bytes[0] -eq 0xEF -and $bytes[1] -eq 0xBB -and $bytes[2] -eq 0xBF) { 3 } else { 0 }
         $encoding = [Text.UTF8Encoding]::new($false, $true)
         try { $text = $encoding.GetString($bytes, $bomLength, $bytes.Length - $bomLength) }
@@ -2394,7 +2497,7 @@ function Get-LuaLocalizationDocument {
                 sourceId = $SourceId; path = $fullPath; size = $bytes.LongLength
                 sha256 = Get-LuaScannerSha256 -Bytes $bytes
                 values = if ($null -ne $sidecar) { $sidecar.values } else { $null }
-                blockedReason = if ($lexicalReason) { $lexicalReason } elseif ($null -eq $sidecar) { 'generated_sidecar_structure_unproven' } else { $sidecar.blockedReason }
+                blockedReason = if ($syntaxStatus -cne 'valid') { $syntaxStatus } elseif ($lexicalReason) { $lexicalReason } elseif ($null -eq $sidecar) { 'generated_sidecar_structure_unproven' } else { $sidecar.blockedReason }
             }
         }
         $units = [Collections.Generic.List[object]]::new()
@@ -2415,7 +2518,9 @@ function Get-LuaLocalizationDocument {
         }
         Add-LuaAccumulatorUnits $context
         $documentReasons = [Collections.Generic.List[string]]::new()
+        if ($syntaxStatus -cne 'valid') { $documentReasons.Add($syntaxStatus) }
         if ($lexicalReason) { $documentReasons.Add($lexicalReason) }
+        foreach ($reason in @(Get-LuaPrerequisiteBindingReasons $tokens | Select-Object -Unique)) { $documentReasons.Add($reason) }
         foreach ($reason in @(Get-LuaDocumentEscapeReasons $tokens | Select-Object -Unique)) { $documentReasons.Add($reason) }
         $preludeCanonical = ''
         if ($context.namedAccumulator) {

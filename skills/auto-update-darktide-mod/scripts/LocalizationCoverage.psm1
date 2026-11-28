@@ -120,10 +120,10 @@ function Assert-LocalizationSourceCoverage {
     if ($Recorded['version'] -ne 2) { throw 'Legacy localization coverage: regenerate the workset for document proof v2.' }
     $list = if ($null -ne $Recorded['dynamicList']) { Get-LocalizationDynamicListEvidence $Recorded.dynamicList.path }
     $actual = Get-LocalizationSourceCoverage $Document $list $PreviousDocument
+    if ($actual.blockedReasons.Count) { throw "Localization source coverage BLOCKED ($Side): $($actual.blockedReasons -join '; ')" }
     if (($Recorded | ConvertTo-Json -Depth 40 -Compress) -cne ($actual | ConvertTo-Json -Depth 40 -Compress)) {
         throw "Localization source coverage differs from independently scanned $Side bytes."
     }
-    if ($actual.blockedReasons.Count) { throw "Localization source coverage BLOCKED ($Side): $($actual.blockedReasons -join '; ')" }
 }
 
 function Get-LocalizationZhTwSurvival {

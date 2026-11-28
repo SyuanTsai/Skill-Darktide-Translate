@@ -2,6 +2,8 @@
 # SPDX-License-Identifier: Apache-2.0
 Describe 'Schema 15 localization workset' {
     BeforeAll {
+        # Consumer gate has no LuaJIT: explicitly inject a successful compiler double.
+        $PSDefaultParameterValues = @{ "*:SyntaxCompilerForTest" = { { "valid" } } }
         $repoRoot = Split-Path -Parent $PSScriptRoot
         . (Join-Path $PSScriptRoot 'TestSupport.ps1')
         $layout = Get-TestRepositoryLayout -RepositoryRoot $repoRoot

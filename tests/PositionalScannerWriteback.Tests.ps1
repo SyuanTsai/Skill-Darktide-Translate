@@ -2,6 +2,8 @@
 # SPDX-License-Identifier: Apache-2.0
 Describe 'Positional Lua scanner write metadata' {
     BeforeAll {
+        # Consumer gate has no LuaJIT: explicitly inject a successful compiler double.
+        $PSDefaultParameterValues = @{ "*:SyntaxCompilerForTest" = { { "valid" } } }
         . (Join-Path $PSScriptRoot 'TestSupport.ps1')
         $layout = Get-TestRepositoryLayout -RepositoryRoot (Split-Path -Parent $PSScriptRoot)
         Import-Module (Join-Path $layout.ScriptRoot 'LuaLocalizationScanner.psm1') -Force

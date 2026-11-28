@@ -3,6 +3,8 @@
 
 Describe 'Schema 15 reviewed terminology' {
     BeforeAll {
+        # Consumer gate has no LuaJIT: explicitly inject a successful compiler double.
+        $PSDefaultParameterValues = @{ "*:SyntaxCompilerForTest" = { { "valid" } } }
         . (Join-Path $PSScriptRoot 'TestSupport.ps1')
         $scriptRoot = Join-Path (Split-Path -Parent $PSScriptRoot) 'skills/auto-update-darktide-mod/scripts'
         $applyScript = Join-Path $scriptRoot 'Apply-LocalizationWorkset.ps1'
