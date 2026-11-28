@@ -287,6 +287,80 @@ Describe 'Localization source coverage and OLD zh-tw survival' {
             -RepositoryRoot $f.RepositoryRoot -ExpectedBaseOid $f.BaseOid -ExpectedModRelativePath 'mods/Example' -PassThru).result | Should -BeExactly 'passed'
     }
 
+    # Scenario: A translated child is replaced by a table with opaque positional values or computed keys.
+    # Purpose: Neither Apply nor Receipt may interpret an unproven constructor as a proven deletion.
+    It 'InterT52_BlocksUnprovenTableElementsAndKeys: <Case>' -ForEach @(
+        @{ Case = 'call'; Expression = '{f()}' }
+        @{ Case = 'table call sugar'; Expression = '{f{}}' }
+        @{ Case = 'string call sugar after literal'; Expression = '{1,f"str"}' }
+        @{ Case = 'localization builder'; Expression = '{build_localization()}' }
+        @{ Case = 'nested positional call'; Expression = '{1,{2,{f()}}}' }
+        @{ Case = 'nested named call'; Expression = '{child={1,f{}}}' }
+        @{ Case = 'identifier'; Expression = '{runtime_value}' }
+        @{ Case = 'operator combination'; Expression = '{1 + g()}' }
+        @{ Case = 'computed call key'; Expression = '{[f()]=1}' }
+        @{ Case = 'computed table call key'; Expression = '{[f{}]=1}' }
+        @{ Case = 'computed string call key'; Expression = '{[f"str"]=1}' }
+        @{ Case = 'computed identifier key'; Expression = '{[runtime_key]=1}' }
+        @{ Case = 'computed operator key'; Expression = '{[1 + g()]=1}' }
+        @{ Case = 'nested computed key'; Expression = '{1,{[f()]=1}}' }
+        @{ Case = 'computed table key with call'; Expression = '{[{f()}]=1}' }
+        @{ Case = 'computed key with language-like field'; Expression = '{[{en=f()}]=1}' }
+        @{ Case = 'positional language-like field'; Expression = '{{en=f()}}' }
+        @{ Case = 'generated positional call'; Expression = '{f()}'; Generated = $true }
+        @{ Case = 'generated computed key'; Expression = '{[f()]=1}'; Generated = $true }
+    ) {
+        $open = if ($Generated) { 'local output={} for i=1,2 do output[string.format("group_%s",i)]=' } else { 'return { group=' }
+        $close = if ($Generated) { ' end return output' } else { '}' }
+        $prefix = $open + '{en="Group",["zh-tw"]="群組",hidden='
+        $f = New-CoverageFixture ($prefix + '{en="Hidden",["zh-tw"]="隱藏"}}' + $close) `
+            ($prefix + $Expression + '}' + $close)
+        (& (Join-Path $scripts 'New-LocalizationWorkset.ps1') @f -PassThru).status | Should -BeExactly 'blocked'
+        $w = Get-Content $f.OutputPath -Raw | ConvertFrom-Json -AsHashtable
+        $w.old.coverage.blockedReasons.Count | Should -Be 0
+        @($w.new.coverage.unprovenFields | Where-Object key -CEQ 'hidden').reason | Should -Contain 'unproven_source_field'
+        Assert-CoverageConsumersBlocked $f 'unproven_source_fields'
+    }
+
+    # Scenario: Metadata uses Lua fractional/exponent numerals, nested elements, and literal computed keys.
+    # Purpose: Accept complete literal expressions without changing the shared lexer's token boundaries.
+    It 'InterT53_AllowsCompleteNumeralMetadata: <Expression>' -ForEach @(
+        @{ Expression = '.5' }
+        @{ Expression = '1e-3' }
+        @{ Expression = '0x1p+2' }
+        @{ Expression = '0x.8p-1' }
+        @{ Expression = '{1,.5,1e-3,0x1p+2,true,false,nil,"a".."b",{2,{3}},[.5]=1,[1e-3]=2,[0x1p+2]=3,["a".."b"]=4,[{1,{2}}]=5}' }
+    ) {
+        $lua = 'return { title={en="Title",["zh-tw"]="標題",metadata=' + $Expression + '} }'
+        $f = New-CoverageFixture $lua $lua
+        (& (Join-Path $scripts 'New-LocalizationWorkset.ps1') @f -PassThru).status | Should -BeExactly 'ready'
+        $path = Join-Path $f.StagingModPath 'Example_localization.lua'
+        $raw = Join-Path (Split-Path -Parent $f.OutputPath) 'new.lua'
+        Copy-Item $path $raw
+        (& (Join-Path $scripts 'Apply-LocalizationWorkset.ps1') -WorksetPath $f.OutputPath -PassThru).editCount | Should -Be 0
+        (& (Join-Path $scripts 'Test-LocalizationWorksetReceipt.ps1') -WorksetPath $f.OutputPath -NewPath $raw -MergedPath $path `
+            -RepositoryRoot $f.RepositoryRoot -ExpectedBaseOid $f.BaseOid -ExpectedModRelativePath 'mods/Example' -PassThru).result | Should -BeExactly 'passed'
+        (Get-FileHash $path).Hash | Should -BeExactly (Get-FileHash $raw).Hash
+    }
+
+    # Scenario: Numeric-looking expressions contain operators, incomplete exponents, or nonadjacent fragments.
+    # Purpose: Joining lexer tokens must never erase trivia or accept just a valid numeric prefix.
+    It 'InterT54_BlocksNonliteralNumeralMetadata: <Expression>' -ForEach @(
+        @{ Expression = '1 + g()' }
+        @{ Expression = '1 +' }
+        @{ Expression = '1 .. f()' }
+        @{ Expression = '1..f()' }
+        @{ Expression = '1e-' }
+        @{ Expression = '1e -3' }
+        @{ Expression = '1e--[[gap]]-3' }
+        @{ Expression = '. 5' }
+    ) {
+        $lua = 'return { title={en="Title",["zh-tw"]="標題",metadata=' + $Expression + '} }'
+        $f = New-CoverageFixture 'return { title={en="Title",["zh-tw"]="標題"} }' $lua
+        (& (Join-Path $scripts 'New-LocalizationWorkset.ps1') @f -PassThru).status | Should -BeExactly 'blocked'
+        Assert-CoverageConsumersBlocked $f 'unproven_source_fields'
+    }
+
     # Scenario: Every static and generated table reader participates in source-gap inventory.
     # Purpose: Prevent a new call site from silently opting out of complete coverage.
     It 'UnitT48_RequiresSourceGapsAtEveryTableReaderCall' {

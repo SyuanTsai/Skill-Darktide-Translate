@@ -479,11 +479,17 @@ $Extra}
         @{ label = 'non-UTF-8 escape'; fixtureArgs = @{ PriorText = '震盪杖\xFF特效？' }; expectedMessage = '*decodes as UTF-8*' }
         @{ label = 'duplicate unit'; fixtureArgs = @{ Extra = 'staff_circle_enabled = { en = "Trauma Staff Effect?", ["zh-tw"] = "震盪杖特效？" },' }; expectedMessage = '*ambiguous*' }
         @{ label = 'duplicate scalar key'; fixtureArgs = @{ Extra = '["staff_circle_enabled"] = false,' }; expectedMessage = '*ambiguous*' }
-        @{ label = 'computed key'; fixtureArgs = @{ Extra = '[unknownKey] = false,' }; expectedMessage = '*ambiguous computed Lua key*' }
+        @{ label = 'computed key'; fixtureArgs = @{ Extra = '[unknownKey] = false,' }; expectedMessage = '*Blocked localization workset*' }
     ) {
         # Given
         $fixture = New-ReviewedTerminologyFixture @fixtureArgs
         $parameters = $fixture.Parameters
+        if ($label -ceq 'computed key') {
+            # Source coverage now rejects opaque keys before terminology locator resolution.
+            $workset = Get-Content -LiteralPath $parameters.WorksetPath -Raw | ConvertFrom-Json -AsHashtable
+            $workset.status | Should -BeExactly 'blocked'
+            @($workset.new.coverage.unprovenFields).reason | Should -Contain 'unproven_source_field'
+        }
 
         # When / Then
         { & $applyScript @parameters } | Should -Throw $expectedMessage

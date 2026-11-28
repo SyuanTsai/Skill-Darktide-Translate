@@ -610,19 +610,75 @@ function Test-LuaLocatorAncestor {
         $Locator.StartsWith($Path + '[', [StringComparison]::Ordinal)
 }
 
-function Test-ProvenLuaSourceFieldValue {
-    param([object[]] $Tokens, [int] $StartIndex, [int] $EndIndex, $GeneratedBinding)
+function Get-LuaTableElementEnd {
+    param([object[]] $Tokens, [int] $StartIndex, [int] $CloseIndex)
 
+    for ($index = $StartIndex; $index -lt $CloseIndex; $index++) {
+        Invoke-LuaScannerProgressHeartbeat
+        $token = [string]$Tokens[$index].text
+        if ($token -cin @(',', ';')) { return $index - 1 }
+        if ($token -cin @('(', '[', '{')) {
+            $close = switch ($token) { '(' { ')' } '[' { ']' } '{' { '}' } }
+            $index = Get-MatchingTokenIndex -Tokens $Tokens -StartIndex $index -Open $token -Close $close
+            if ($index -ge $CloseIndex) { return $CloseIndex }
+        }
+    }
+    $CloseIndex - 1
+}
+
+function Test-ProvenLuaSourceFieldValue {
+    param(
+        [object[]] $Tokens, [int] $StartIndex, [int] $EndIndex, $GeneratedBinding,
+        [switch] $LanguageFieldsInventoried, [int] $Depth = 0
+    )
+
+    if ($StartIndex -gt $EndIndex -or $Depth -gt 256) { return $false }
     $first = $Tokens[$StartIndex]
+    # Preserve the shared lexer: join only physically adjacent tokens, then
+    # require the entire expression to be one Lua numeral (including exponents).
+    if ($first.type -ceq 'number' -or $first.text -ceq '.') {
+        $numeral = [Text.StringBuilder]::new()
+        for ($index = $StartIndex; $index -le $EndIndex; $index++) {
+            Invoke-LuaScannerProgressHeartbeat
+            if ($index -gt $StartIndex -and
+                $Tokens[$index].start -ne ($Tokens[$index - 1].start + $Tokens[$index - 1].length)) { return $false }
+            $null = $numeral.Append($Tokens[$index].text)
+        }
+        return $numeral.ToString() -cmatch '\A(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)(?:[eE][+-]?[0-9]+)?\z|\A0[xX](?:[0-9a-fA-F]+(?:\.[0-9a-fA-F]*)?|\.[0-9a-fA-F]+)(?:[pP][+-]?[0-9]+)?\z'
+    }
     if ($StartIndex -eq $EndIndex) {
-        if ($first.type -ceq 'string' -or $first.text -cin @('true', 'false', 'nil')) { return $true }
-        # The lexer conservatively collects numeral-like tokens, including dots
-        # and letters. Require an actual numeral, not e.g. 1..runtime_value.
-        return $first.type -ceq 'number' -and $first.text -cmatch '^(?:[0-9]+(?:\.[0-9]*)?(?:[eE][+-]?[0-9]+)?|0[xX][0-9a-fA-F]+(?:\.[0-9a-fA-F]*)?(?:[pP][+-]?[0-9]+)?)$'
+        return $first.type -ceq 'string' -or $first.text -cin @('true', 'false', 'nil')
     }
     if ($first.text -ceq '{') {
-        # Its children are checked by Read-LuaTable; no suffix may remain.
-        return (Get-MatchingTokenIndex -Tokens $Tokens -StartIndex $StartIndex -Open '{' -Close '}') -eq $EndIndex
+        if ((Get-MatchingTokenIndex -Tokens $Tokens -StartIndex $StartIndex -Open '{' -Close '}') -ne $EndIndex) { return $false }
+        $position = $StartIndex + 1
+        while ($position -lt $EndIndex) {
+            Invoke-LuaScannerProgressHeartbeat
+            $key = $null
+            $named = $false
+            if ($Tokens[$position].text -ceq '[') {
+                $keyEnd = Get-MatchingTokenIndex -Tokens $Tokens -StartIndex $position -Open '[' -Close ']'
+                if (($keyEnd + 1) -ge $EndIndex -or $Tokens[$keyEnd + 1].text -cne '=' -or
+                    -not (Test-ProvenLuaSourceFieldValue -Tokens $Tokens -StartIndex ($position + 1) -EndIndex ($keyEnd - 1) -GeneratedBinding $GeneratedBinding -Depth ($Depth + 1))) { return $false }
+                $key = Get-LuaKey -Tokens $Tokens -StartIndex $position -EndIndex $keyEnd
+                $named = $true
+                $position = $keyEnd + 2
+            }
+            elseif ($Tokens[$position].type -ceq 'identifier' -and ($position + 1) -lt $EndIndex -and $Tokens[$position + 1].text -ceq '=') {
+                $key = [string]$Tokens[$position].text
+                $named = $true
+                $position += 2
+            }
+            $valueEnd = Get-LuaTableElementEnd -Tokens $Tokens -StartIndex $position -CloseIndex $EndIndex
+            if ($valueEnd -lt $position -or $valueEnd -ge $EndIndex) { return $false }
+            # Only named language fields already visited by Read-LuaTable use
+            # the localization-expression contract. Positional values and all
+            # computed keys must independently satisfy this literal grammar.
+            if (-not ($LanguageFieldsInventoried -and $named -and $key -cin @('en', 'zh-tw')) -and
+                -not (Test-ProvenLuaSourceFieldValue -Tokens $Tokens -StartIndex $position -EndIndex $valueEnd -GeneratedBinding $GeneratedBinding -LanguageFieldsInventoried:($LanguageFieldsInventoried -and $named) -Depth ($Depth + 1))) { return $false }
+            $position = $valueEnd + 2
+        }
+        return $true
     }
 
     # Prove the entire string concatenation grammar, including grouped operands
@@ -693,8 +749,23 @@ function Read-LuaTable {
         }
 
         if ($null -eq $equalsIndex) {
-            $position++
+            $valueEnd = Get-LuaTableElementEnd -Tokens $Tokens -StartIndex $position -CloseIndex $closeIndex
+            if ($null -ne $SourceGaps -and
+                -not (Test-ProvenLuaSourceFieldValue -Tokens $Tokens -StartIndex $position -EndIndex $valueEnd -GeneratedBinding $GeneratedBinding)) {
+                $SourceGaps.Add([ordered]@{
+                    key = $AssignedKey; containerPath = $tablePath; reason = 'unproven_source_field'
+                    startByte = ConvertTo-Utf8ByteOffset $Text $Tokens[$position].start $BomLength
+                })
+            }
+            $position = $valueEnd + 2
             continue
+        }
+        if ($null -ne $SourceGaps -and $Tokens[$fieldStart].text -ceq '[' -and
+            -not (Test-ProvenLuaSourceFieldValue -Tokens $Tokens -StartIndex ($fieldStart + 1) -EndIndex ($keyEnd - 1) -GeneratedBinding $GeneratedBinding)) {
+            $SourceGaps.Add([ordered]@{
+                key = $AssignedKey; containerPath = $tablePath; reason = 'unproven_source_field'
+                startByte = ConvertTo-Utf8ByteOffset $Text $Tokens[$fieldStart].start $BomLength
+            })
         }
         if ($null -ne $reviewedKeys -and $Tokens[$fieldStart].text -ceq '[' -and
             ($keyEnd -ne ($fieldStart + 2) -or $Tokens[$fieldStart + 1].type -cnotin @('string', 'number'))) {
@@ -771,7 +842,7 @@ function Read-LuaTable {
             # Language expressions are accounted for by the unit scanner. Other
             # children still need proof, even when this table is itself a unit.
             if ($field.key -cin @('en', 'zh-tw')) { continue }
-            if (Test-ProvenLuaSourceFieldValue -Tokens $Tokens -StartIndex $field.valueStartIndex -EndIndex $field.valueEndIndex -GeneratedBinding $GeneratedBinding) { continue }
+            if (Test-ProvenLuaSourceFieldValue -Tokens $Tokens -StartIndex $field.valueStartIndex -EndIndex $field.valueEndIndex -GeneratedBinding $GeneratedBinding -LanguageFieldsInventoried) { continue }
             $SourceGaps.Add([ordered]@{
                 key = $field.key; containerPath = $ContainerPath; reason = 'unproven_source_field'
                 startByte = ConvertTo-Utf8ByteOffset $Text $Tokens[$field.fieldStartIndex].start $BomLength
