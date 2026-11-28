@@ -106,7 +106,8 @@ function Get-LocalizationZhTwSurvival {
 }
 
 function Assert-LocalizationZhTwSurvival {
-    param([object[]] $OldUnits, [object[]] $NewUnits, [object[]] $OutputUnits, [object[]] $Recorded, [switch] $ReviewSimplifiedChanges)
+    param([object[]] $OldUnits, [object[]] $NewUnits, [object[]] $OutputUnits, [object[]] $Recorded, [switch] $ReviewSimplifiedChanges,
+        [Collections.IDictionary] $ReviewedTerminologyEdit)
     $actual = @(Get-LocalizationZhTwSurvival $OldUnits $NewUnits -ReviewSimplifiedChanges:$ReviewSimplifiedChanges)
     if ($PSBoundParameters.ContainsKey('Recorded') -and
         (ConvertTo-Json -InputObject @($Recorded) -Depth 20 -Compress) -cne (ConvertTo-Json -InputObject $actual -Depth 20 -Compress)) {
@@ -121,6 +122,15 @@ function Assert-LocalizationZhTwSurvival {
         $output = if ($outputs.ContainsKey($entry.unitId)) { $outputs[$entry.unitId] }
         if ($null -eq $output -or $output.blockedReason -or $null -eq $output.zhTwExpression) {
             throw "OLD zh-tw survival failed: $($entry.key) (missing translation or unproven output)"
+        }
+        # Callers must reconstruct this edit with Get-ReviewedTerminologyEdit;
+        # a request locator or a serialized receipt alone is not authorization.
+        if ($null -ne $ReviewedTerminologyEdit -and $entry.unitId -ceq $ReviewedTerminologyEdit.unitId) {
+            if ($ReviewedTerminologyEdit.operation -cne 'TERMINOLOGY_REPLACE' -or
+                $output.zhTwExpression.raw -cne [Text.UTF8Encoding]::new($false, $true).GetString($ReviewedTerminologyEdit.replacement)) {
+                throw "OLD zh-tw survival failed: $($entry.key) (output differs from reviewed terminology replacement)"
+            }
+            continue
         }
         if ($entry.reason -ceq 'preserve_old_zh_tw' -and
             $originals[$entry.unitId].zhTwExpression.canonical -cne $output.zhTwExpression.canonical) {

@@ -715,8 +715,9 @@ function Read-LuaTable {
         $position = if ($null -ne $separatorIndex) { [int]$separatorIndex + 1 } else { $valueEnd + 1 }
     }
 
-    if ($null -ne $SourceGaps -and @($fields | Where-Object { $_.key -cin @('en', 'zh-tw') }).Count -eq 0) {
-        if ($AssignedKey -and (@($fields | Where-Object { $_.key -ceq 'zh-cn' }).Count -gt 0 -or
+    if ($null -ne $SourceGaps) {
+        $isLocalizationUnit = @($fields | Where-Object { $_.key -cin @('en', 'zh-tw') }).Count -gt 0
+        if (-not $isLocalizationUnit -and $AssignedKey -and (@($fields | Where-Object { $_.key -ceq 'zh-cn' }).Count -gt 0 -or
             ($fields.Count -eq 0 -and ($OpenIndex + 1) -lt $closeIndex -and $Tokens[$OpenIndex + 1].type -ceq 'string'))) {
             $SourceGaps.Add([ordered]@{
                 key = $AssignedKey; containerPath = $ContainerPath; reason = 'unmapped_language_table'
@@ -724,6 +725,9 @@ function Read-LuaTable {
             })
         }
         foreach ($field in $fields) {
+            # Language expressions are accounted for by the unit scanner. Other
+            # children still need proof, even when this table is itself a unit.
+            if ($field.key -cin @('en', 'zh-tw')) { continue }
             $value = $Tokens[$field.valueStartIndex]
             if ($value.text -ceq '{' -or $value.type -cin @('string', 'number') -or $value.text -cin @('true', 'false', 'nil')) { continue }
             $SourceGaps.Add([ordered]@{

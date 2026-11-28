@@ -338,6 +338,45 @@ $Extra}
             Should -BeExactly (ConvertTo-Json -InputObject $priorWorkset.units -Depth 20 -Compress)
     }
 
+    # Scenario: A single unchanged unit has an approved terminology correction and coverage evidence.
+    # Purpose: Preserve OLD inventory while allowing only the reviewed replacement through all consumers.
+    It 'InterT13_PreservesCoverageWithReviewedTerminologyAcrossApplyReceiptAndRetry' {
+        $fixture = New-ReviewedTerminologyFixture -OldSource Staff -PriorText '杖' -Translation '法杖' -NoDrift
+        $parameters = $fixture.Parameters
+        $fixture.Workset.new.zhTwSurvival.Count | Should -Be 3
+        @($fixture.Workset.new.zhTwSurvival | Where-Object reason -CNE 'preserve_old_zh_tw').Count | Should -Be 0
+        $expected = $fixture.NewText.Replace('["zh-tw"] = "杖", fr', '["zh-tw"] = "法杖", fr')
+        (& $applyScript @parameters).result | Should -BeExactly 'passed'
+        [IO.File]::ReadAllText($fixture.StageFile) | Should -BeExactly $expected
+        [IO.File]::Copy($fixture.StageFile, $fixture.MergedPath)
+        (& $receiptScript @parameters -RunRoot $fixture.RunRoot -MergedPath $fixture.MergedPath).result | Should -BeExactly 'passed'
+        (& $applyScript @parameters).idempotent | Should -BeTrue
+        [IO.File]::ReadAllText($fixture.StageFile) | Should -BeExactly $expected
+    }
+
+    # Scenario: Output hashes are forged after changing an unapproved unit or the approved result.
+    # Purpose: Receipt and already-written Apply must enforce unit-scoped, exact terminology survival.
+    It 'InterT14_RejectsUnapprovedOutputDespiteReviewedTerminology: <label>' -ForEach @(
+        @{ label = 'other unit'; From = 'unselected = { en = "Same", ["zh-tw"] = "杖"'; To = 'unselected = { en = "Same", ["zh-tw"] = "法杖"'; Reason = '*unselected*lost its original translation*' }
+        @{ label = 'selected unit'; From = '["zh-tw"] = "法杖", fr'; To = '["zh-tw"] = "未核准", fr'; Reason = '*staff_circle_enabled*differs from reviewed terminology replacement*' }
+    ) {
+        $fixture = New-ReviewedTerminologyFixture -OldSource Staff -PriorText '杖' -Translation '法杖' -NoDrift
+        $parameters = $fixture.Parameters
+        $null = & $applyScript @parameters
+        $text = [IO.File]::ReadAllText($fixture.StageFile)
+        $text.Contains($From) | Should -BeTrue
+        [IO.File]::WriteAllText($fixture.StageFile, $text.Replace($From, $To), [Text.UTF8Encoding]::new($true))
+        [IO.File]::Copy($fixture.StageFile, $fixture.MergedPath)
+        $w = Get-Content $parameters.WorksetPath -Raw | ConvertFrom-Json -AsHashtable
+        $w.apply.outputSha256 = (Get-FileHash $fixture.StageFile).Hash.ToLowerInvariant()
+        $w.apply.outputSize = ([IO.File]::ReadAllBytes($fixture.StageFile)).Length
+        $w | ConvertTo-Json -Depth 40 | Set-Content $parameters.WorksetPath -NoNewline
+        $before = (Get-FileHash $parameters.WorksetPath).Hash
+        { & $applyScript @parameters } | Should -Throw $Reason
+        { & $receiptScript @parameters -RunRoot $fixture.RunRoot -MergedPath $fixture.MergedPath } | Should -Throw $Reason
+        (Get-FileHash $parameters.WorksetPath).Hash | Should -BeExactly $before
+    }
+
     # Scenario: InterT02 applies the workset using only the ordinary entry points.
     # Purpose: Keep both NONE fields byte-exact and retain the ordinary evidence schema.
     It 'InterT02_PreservesOrdinaryNoneWithoutTerminologyOptions' {

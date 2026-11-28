@@ -294,7 +294,7 @@ function Invoke-ByteEdits {
 }
 
 function Assert-ApplyCoverage {
-    param($Workset, [byte[]] $OutputBytes)
+    param($Workset, [byte[]] $OutputBytes, [Collections.IDictionary] $ReviewedTerminologyEdit)
     if (-not $Workset.new.Contains('coverage')) { return }
     $oldBytes = Get-LocalizationGitBlobBytes -WorkingDirectory $Workset.old.repositoryRoot -Object ($Workset.baseOid + ':' + $Workset.old.path) -HeartbeatAction $HeartbeatAction
     $inputBytes = [Convert]::FromBase64String($Workset.new.coverageInputBase64)
@@ -315,7 +315,7 @@ function Assert-ApplyCoverage {
         ($ids | ConvertTo-Json -Compress) -cne ($reviewIds | ConvertTo-Json -Compress)) { throw 'Localization source coverage unit inventory mismatch.' }
     if ($null -ne $OutputBytes) {
         $output = Get-LuaLocalizationDocument -Bytes $OutputBytes -SourceId $Workset.sourceId -HeartbeatAction $HeartbeatAction
-        Assert-LocalizationZhTwSurvival $old.units $inputDocument.units $output.units -Recorded $Workset.new.zhTwSurvival -ReviewSimplifiedChanges:($Workset['positionalLabelReview'] -ceq 'zh-cn-changes')
+        Assert-LocalizationZhTwSurvival $old.units $inputDocument.units $output.units -Recorded $Workset.new.zhTwSurvival -ReviewSimplifiedChanges:($Workset['positionalLabelReview'] -ceq 'zh-cn-changes') -ReviewedTerminologyEdit $ReviewedTerminologyEdit
     }
 }
 
@@ -421,11 +421,11 @@ if ($hasApplyReceipt) {
             $appliedDocument = Get-LuaLocalizationDocument -Bytes $currentBytes -DisplayPath $stagedPath -SourceId ([string]$workset.sourceId) -HeartbeatAction $HeartbeatAction
             Assert-ApplySidecarAbsent $workset $appliedDocument $recordedStagingRoot $stagedPath
         }
-        Assert-ApplyCoverage $workset $currentBytes
         if ($applyStatus -ceq 'applied' -and [string]$workset.status -cne 'applied') {
             throw 'Localization workset status differs from its applied receipt.'
         }
         if (-not $terminologyRequested) {
+            Assert-ApplyCoverage $workset $currentBytes
             if ($applyStatus -ceq 'pending') {
                 Assert-NoReparsePath -Path $worksetFull -Root $worksetRunRoot
                 $workset.apply.status = 'applied'
@@ -450,6 +450,7 @@ if ($workset.new.Contains('zhTwSidecar') -or $before.Contains('zhTwSidecarPath')
 }
 Assert-LocalizationWorksetPassthroughCoverage -Prefixes $before['gameLocalizedPassthroughPrefixes'] `
     -Units (@($before.units) + @($workset.units | ForEach-Object { $_.old }))
+$termEdit = $null
 if ($terminologyRequested) {
     $oldObject = "${ExpectedBaseOid}^{commit}:" + $workset.old.path
     $oldBytes = Get-LocalizationGitBlobBytes -WorkingDirectory $repositoryFull -Object $oldObject -HeartbeatAction $HeartbeatAction
@@ -457,6 +458,7 @@ if ($terminologyRequested) {
     Assert-LocalizationDocumentMetadata -Document $oldDocument -Expected $workset.old -Label 'OLD metadata differs from the immutable base blob'
     Assert-LocalizationDocumentMetadata -Document $before -Expected $workset.new -Label 'NEW metadata differs from raw NEW evidence'
     $termEdit = Get-ReviewedTerminologyEdit -Request $terminology -Workset $workset -OldDocument $oldDocument -NewDocument $before -NewBytes $originalBytes
+    if ($alreadyWritten) { Assert-ApplyCoverage $workset $currentBytes -ReviewedTerminologyEdit $termEdit }
 }
 $beforeById = [Collections.Generic.Dictionary[string, object]]::new([StringComparer]::Ordinal)
 foreach ($unit in @($before.units)) {
@@ -539,7 +541,7 @@ if ($terminologyRequested) {
 
 $updatedBytes = Invoke-ByteEdits -Bytes $originalBytes -Edits @($edits)
 $after = Get-LuaLocalizationDocument -Bytes $updatedBytes -DisplayPath $stagedPath -SourceId ([string]$workset.sourceId) -HeartbeatAction $HeartbeatAction
-Assert-ApplyCoverage $workset $updatedBytes
+Assert-ApplyCoverage $workset $updatedBytes -ReviewedTerminologyEdit $termEdit
 if ([bool]$after.bom -ne [bool]$workset.new.bom -or [string]$after.newline -cne [string]$workset.new.newline) {
     throw 'Localization apply changed the immutable NEW BOM or newline style.'
 }

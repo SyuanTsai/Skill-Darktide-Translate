@@ -225,6 +225,37 @@ Describe 'Localization source coverage and OLD zh-tw survival' {
         Assert-CoverageConsumersBlocked $f 'unproven_source_fields: hidden'
     }
 
+    # Scenario: A localization parent replaces a translated child table with an opaque expression.
+    # Purpose: Do not accept an apparent deletion in Apply or Receipt, including generated parents.
+    It 'InterT50_BlocksOpaqueChildrenOfLocalizationUnits: <Case>' -ForEach @(
+        @{ Case = 'named table'; Open = 'return { group='; Close = '}' }
+        @{ Case = 'dynamic assignment'; Open = 'local output = {} output.group='; Close = ' return output' }
+        @{ Case = 'numeric generator'; Open = 'local output = {} for i=1,2 do output[string.format("group_%s",i)]='; Close = ' end return output' }
+    ) {
+        $prefix = $Open + '{en="Group",["zh-tw"]="群",hidden='
+        $f = New-CoverageFixture ($prefix + '{en="Hidden",["zh-tw"]="隱藏"}}' + $Close) `
+            ($prefix + 'build_localization()}' + $Close)
+        (& (Join-Path $scripts 'New-LocalizationWorkset.ps1') @f -PassThru).status | Should -BeExactly 'blocked'
+        $w = Get-Content $f.OutputPath -Raw | ConvertFrom-Json -AsHashtable
+        $w.old.coverage.blockedReasons.Count | Should -Be 0
+        @($w.new.coverage.unprovenFields | Where-Object key -CEQ 'hidden').reason | Should -BeExactly 'unproven_source_field'
+        Assert-CoverageConsumersBlocked $f 'unproven_source_fields: hidden'
+    }
+
+    # Scenario: A localization parent also contains provable scalar metadata and a translated child.
+    # Purpose: Retain supported literals, tables and language expressions when checking opaque siblings.
+    It 'InterT51_AllowsLiteralChildrenOfLocalizationUnits' {
+        $lua = 'return { group={en="Group".."!",["zh-tw"]="群".."！",label="meta",count=2,enabled=true,disabled=false,empty=nil,hidden={en="Hidden",["zh-tw"]="隱藏"}} }'
+        $f = New-CoverageFixture $lua $lua
+        (& (Join-Path $scripts 'New-LocalizationWorkset.ps1') @f -PassThru).status | Should -BeExactly 'ready'
+        $path = Join-Path $f.StagingModPath 'Example_localization.lua'
+        $raw = Join-Path (Split-Path -Parent $f.OutputPath) 'new.lua'
+        Copy-Item $path $raw
+        (& (Join-Path $scripts 'Apply-LocalizationWorkset.ps1') -WorksetPath $f.OutputPath -PassThru).editCount | Should -Be 0
+        (& (Join-Path $scripts 'Test-LocalizationWorksetReceipt.ps1') -WorksetPath $f.OutputPath -NewPath $raw -MergedPath $path `
+            -RepositoryRoot $f.RepositoryRoot -ExpectedBaseOid $f.BaseOid -ExpectedModRelativePath 'mods/Example' -PassThru).result | Should -BeExactly 'passed'
+    }
+
     # Scenario: Every static and generated table reader participates in source-gap inventory.
     # Purpose: Prevent a new call site from silently opting out of complete coverage.
     It 'UnitT48_RequiresSourceGapsAtEveryTableReaderCall' {

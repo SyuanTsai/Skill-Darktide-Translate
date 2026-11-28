@@ -407,6 +407,10 @@ if ($sidecarProof) {
     $before.units = @($before.units | Where-Object { -not $_['conditionalZhTwSidecar'] })
 }
 $oldPrefixes = if ($null -ne $oldDocument) { $oldDocument['gameLocalizedPassthroughPrefixes'] }
+$termEdit = $null
+if ($terminologyRequested) {
+    $termEdit = Get-ReviewedTerminologyEdit -Request $terminology -Workset $workset -OldDocument $oldDocument -NewDocument $before -NewBytes $newBytes
+}
 if ($workset.new.Contains('coverage')) {
     # Coverage receipts always reconstruct OLD, even for the legacy unbound
     # invocation. Raw NEW and merged bytes still come from the caller's artifacts.
@@ -418,7 +422,7 @@ if ($workset.new.Contains('coverage')) {
     Assert-LocalizationSourceCoverage $workset.old.coverage $oldDocument 'OLD'
     Assert-LocalizationSourceCoverage $workset.new.coverage $before 'NEW'
     $survivalOutput = Get-LuaLocalizationDocument -Bytes $mergedBytes -SourceId $workset.sourceId -HeartbeatAction $HeartbeatAction
-    Assert-LocalizationZhTwSurvival $oldDocument.units $before.units $survivalOutput.units -Recorded $workset.new.zhTwSurvival -ReviewSimplifiedChanges:($workset['positionalLabelReview'] -ceq 'zh-cn-changes')
+    Assert-LocalizationZhTwSurvival $oldDocument.units $before.units $survivalOutput.units -Recorded $workset.new.zhTwSurvival -ReviewSimplifiedChanges:($workset['positionalLabelReview'] -ceq 'zh-cn-changes') -ReviewedTerminologyEdit $termEdit
 }
 $oldUnits = if ($null -ne $oldDocument) { $oldDocument.units }
 Assert-LocalizationWorksetPassthroughCoverage -Prefixes (@($oldPrefixes) + @($before['gameLocalizedPassthroughPrefixes'])) `
@@ -550,7 +554,6 @@ foreach ($unit in @($workset.units)) {
 }
 
 if ($terminologyRequested) {
-    $termEdit = Get-ReviewedTerminologyEdit -Request $terminology -Workset $workset -OldDocument $oldDocument -NewDocument $before -NewBytes $newBytes
     $expectedEdits.Add((New-Edit -Start $termEdit.startByte -Length $termEdit.lengthByte -Replacement $termEdit.replacement -UnitId $termEdit.unitId -Operation $termEdit.operation))
 }
 $expectedReceiptEdits = @($expectedEdits | ForEach-Object {
