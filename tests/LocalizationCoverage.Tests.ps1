@@ -242,10 +242,41 @@ Describe 'Localization source coverage and OLD zh-tw survival' {
         Assert-CoverageConsumersBlocked $f 'unproven_source_fields: hidden'
     }
 
+    # Scenario: A translated child becomes a literal-led expression with an unproven remainder.
+    # Purpose: Both consumers must reject the complete value, including nested delimiters and table suffixes.
+    It 'InterT52_BlocksLiteralLedExpressionsInApplyAndReceipt: <Case>' -ForEach @(
+        @{ Case = 'boolean and call'; Expression = 'true and build_localization()'; Separator = ',' }
+        @{ Case = 'string concat call'; Expression = '"x" .. foo()'; Separator = ';' }
+        @{ Case = 'nil or call'; Expression = 'nil or f()'; Separator = '' }
+        @{ Case = 'number arithmetic'; Expression = '1 + g()'; Separator = ',' }
+        @{ Case = 'nested call arguments'; Expression = 'true and build_localization({a=1;b={2,3}}, (f()))'; Separator = ';' }
+        @{ Case = 'nested string operand'; Expression = '"x" .. ("y" .. foo())'; Separator = '' }
+        @{ Case = 'table with suffix'; Expression = '{} or f()'; Separator = ',' }
+        @{ Case = 'identifier operand'; Expression = 'false or runtime_value'; Separator = ';' }
+        @{ Case = 'literal operators'; Expression = '1 + 2'; Separator = '' }
+        @{ Case = 'number token with identifier'; Expression = '1..runtime_value'; Separator = ',' }
+        @{ Case = 'generated boolean and call'; Expression = 'true and build_localization()'; Separator = ','; Generated = $true }
+        @{ Case = 'generated string concat call'; Expression = '"x" .. foo()'; Separator = ';'; Generated = $true }
+        @{ Case = 'generated nil or call'; Expression = 'nil or f()'; Separator = ''; Generated = $true }
+        @{ Case = 'proven generator operand with call suffix'; Expression = '"x" .. tostring(i) .. foo()'; Separator = ','; Generated = $true }
+    ) {
+        $open = if ($Generated) { 'local output={} for i=1,2 do output[string.format("group_%s",i)]=' } else { 'return { group=' }
+        $close = if ($Generated) { ' end return output' } else { '}' }
+        $prefix = $open + '{en="Group",["zh-tw"]="群",hidden='
+        $tail = if ($Separator) { $Separator + 'after="meta"' } else { '' }
+        $f = New-CoverageFixture ($prefix + '{en="Hidden",["zh-tw"]="隱藏"}' + $tail + '}' + $close) `
+            ($prefix + $Expression + $tail + '}' + $close)
+        (& (Join-Path $scripts 'New-LocalizationWorkset.ps1') @f -PassThru).status | Should -BeExactly 'blocked'
+        $w = Get-Content $f.OutputPath -Raw | ConvertFrom-Json -AsHashtable
+        $w.old.coverage.blockedReasons.Count | Should -Be 0
+        @($w.new.coverage.unprovenFields | Where-Object key -CEQ 'hidden').reason | Should -BeExactly 'unproven_source_field'
+        Assert-CoverageConsumersBlocked $f 'unproven_source_fields: hidden'
+    }
+
     # Scenario: A localization parent also contains provable scalar metadata and a translated child.
     # Purpose: Retain supported literals, tables and language expressions when checking opaque siblings.
     It 'InterT51_AllowsLiteralChildrenOfLocalizationUnits' {
-        $lua = 'return { group={en="Group".."!",["zh-tw"]="群".."！",label="meta",count=2,enabled=true,disabled=false,empty=nil,hidden={en="Hidden",["zh-tw"]="隱藏"}} }'
+        $lua = 'return { group={en="Group".."!",["zh-tw"]="群".."！",label="meta",concat="a".."b",nested=("a" .. ("b" .. "c")),count=2,enabled=true,disabled=false,empty=nil,hidden={en="Hidden",["zh-tw"]="隱藏"}} }'
         $f = New-CoverageFixture $lua $lua
         (& (Join-Path $scripts 'New-LocalizationWorkset.ps1') @f -PassThru).status | Should -BeExactly 'ready'
         $path = Join-Path $f.StagingModPath 'Example_localization.lua'
