@@ -15,6 +15,27 @@ Describe 'Localization source coverage and OLD zh-tw survival' {
         function Read-CoverageLua([string] $Text) {
             Get-LuaLocalizationDocument -Bytes ([Text.Encoding]::UTF8.GetBytes($Text)) -SourceId 'coverage'
         }
+        function Assert-LuaLexicalRuntime([string] $Text, [bool] $Valid, [switch] $NbspKey) {
+            $luaJit = if ($env:SYP700_LUAJIT) { $env:SYP700_LUAJIT } else { (Get-Command luajit -ErrorAction Stop).Source }
+            $source = Join-Path $TestDrive 'lexical-source.lua'
+            $harness = Join-Path $TestDrive 'lexical-oracle.lua'
+            [IO.File]::WriteAllText($source, $Text)
+            [IO.File]::WriteAllText($harness, @'
+local chunk, err = loadfile(arg[1])
+if arg[2] == "valid" then
+  assert(chunk, err)
+  if arg[3] == "nbsp" then
+    local value = chunk().k
+    assert(value["zh-tw"] == nil)
+    assert(value["zh-"..string.char(194,160).."tw"] == "TW")
+  end
+else
+  assert(not chunk, "LuaJIT unexpectedly accepted malformed source")
+end
+'@)
+            & $luaJit $harness $source $(if ($Valid) { 'valid' } else { 'invalid' }) $(if ($NbspKey) { 'nbsp' } else { '-' })
+            $LASTEXITCODE | Should -Be 0
+        }
         function New-CoverageFixture([string] $Old, [string] $New) {
             $root = Join-Path $TestDrive ([guid]::NewGuid().ToString('N'))
             $mod = Join-Path $root 'mods/Example'
@@ -275,6 +296,161 @@ Describe 'Localization source coverage and OLD zh-tw survival' {
         [IO.File]::ReadAllText($path) | Should -BeExactly $new
     }
 
+    # Scenario: Lexing fails anywhere in OLD/NEW, including after a complete return table.
+    # Purpose: No successful prefix may obtain document proof, even with rehashed statuses.
+    It 'InterT83_BlocksWholeDocumentOnLexicalError: <Side> / <Case>' -ForEach @(
+        foreach ($side in @('OLD', 'NEW')) {
+            foreach ($case in @(
+                @{ Case = 'long comment'; Tail = '--[[ unfinished'; Reason = 'lexical_error_unterminated_long_comment' }
+                @{ Case = 'equal long comment'; Tail = '--[==[ unfinished ]=]'; Reason = 'lexical_error_unterminated_long_comment' }
+                @{ Case = 'long string'; Tail = '[[ unfinished'; Reason = 'lexical_error_unterminated_long_string' }
+                @{ Case = 'equal long string'; Tail = '[==[ unfinished ]]'; Reason = 'lexical_error_unterminated_long_string' }
+                @{ Case = 'double quote'; Tail = '"unfinished'; Reason = 'lexical_error_unterminated_quoted_string' }
+                @{ Case = 'single quote'; Tail = "'unfinished"; Reason = 'lexical_error_unterminated_quoted_string' }
+                @{ Case = 'trailing escape'; Tail = '"unfinished\'; Reason = 'lexical_error_unterminated_quoted_string' }
+                @{ Case = 'bare newline'; Tail = "`"bad`nline`""; Reason = 'lexical_error_unterminated_quoted_string' }
+                @{ Case = 'unknown escape'; Tail = '"\q"'; Reason = 'lexical_error_invalid_escape' }
+                @{ Case = 'decimal overflow'; Tail = '"\256"'; Reason = 'lexical_error_invalid_escape' }
+                @{ Case = 'hex escape'; Tail = '"\x0G"'; Reason = 'lexical_error_invalid_escape' }
+                @{ Case = 'unicode escape'; Tail = '"\u{110000}"'; Reason = 'lexical_error_invalid_escape' }
+                @{ Case = 'surrogate escape'; Tail = '"\u{D800}"'; Reason = 'lexical_error_invalid_escape' }
+                @{ Case = 'unsigned unicode overflow'; Tail = '"\u{FFFFFFFF}"'; Reason = 'lexical_error_invalid_escape' }
+                @{ Case = 'long delimiter'; Tail = '[==broken'; Reason = 'lexical_error_invalid_long_delimiter' }
+                @{ Case = 'incomplete numeral'; Tail = '1e+'; Reason = 'lexical_error_invalid_or_unsupported_number' }
+                @{ Case = 'CRLF ends line comment'; Tail = "-- line`r`n--[[ unfinished"; Reason = 'lexical_error_unterminated_long_comment' }
+            )) { @{ Side = $side; Case = $case.Case; Tail = $case.Tail; Reason = $case.Reason } }
+        }
+    ) {
+        $valid = 'return {k={en="K",["zh-tw"]="TW"}}'
+        $invalid = $valid + ' ' + $Tail
+        Assert-LuaLexicalRuntime $invalid $false
+        $old = if ($Side -ceq 'OLD') { $invalid } else { $valid }
+        $new = if ($Side -ceq 'NEW') { $invalid } else { $valid }
+        $f = New-CoverageFixture $old $new
+        (& (Join-Path $scripts 'New-LocalizationWorkset.ps1') @f -PassThru).status | Should -BeExactly 'blocked'
+        $w = Get-Content $f.OutputPath -Raw | ConvertFrom-Json -AsHashtable
+        $coverage = $w[$Side.ToLowerInvariant()].coverage
+        ($coverage.blockedReasons -join ';') | Should -BeLike "*$Reason*"
+        $coverage.keyPathsProven | Should -BeFalse
+        $coverage.unitCount | Should -Be 0
+        Assert-CoverageConsumersBlocked $f $Reason
+    }
+
+    # Scenario: A byte-valid NBSP is not consumed by Lua's whitespace escape.
+    # Purpose: New must request restoration; forged NONE/applied output must fail every consumer.
+    It 'InterT84_NbspAfterZCannotProveZhTwSurvival' {
+        $old = 'return {k={en="K",["zh-tw"]="TW"}}'
+        $new = 'return {k={en="K",["zh-\z' + [char]0xA0 + 'tw"]="TW"}}'
+        Assert-LuaLexicalRuntime $new $true -NbspKey
+        $document = Read-CoverageLua $new
+        $document.sourceInventory.keyPaths | Should -Contain ('$.k.zh-' + [char]0xA0 + 'tw')
+        $document.units[0].zhTwExpression | Should -BeNullOrEmpty
+        $f = New-CoverageFixture $old $new
+        $null = & (Join-Path $scripts 'New-LocalizationWorkset.ps1') @f -PassThru
+        $w = Get-Content $f.OutputPath -Raw | ConvertFrom-Json -AsHashtable
+        $w.units[0].action | Should -BeExactly 'RESTORE_OLD_ZH_TW'
+        $w.units[0].changeType | Should -Not -Be 'unchanged'
+        $path = Join-Path $f.StagingModPath 'Example_localization.lua'
+        $raw = Join-Path (Split-Path -Parent $f.OutputPath) 'new.lua'
+        Copy-Item $path $raw
+        # Suppress the required edit. Apply must reject the missing translation before writing.
+        $w.units[0].action = 'NONE'
+        $w.immutableContractSha256 = Get-ImmutableWorksetContractSha256 $w
+        Save-CoverageWorkset $w $f.OutputPath
+        { & (Join-Path $scripts 'Apply-LocalizationWorkset.ps1') -WorksetPath $f.OutputPath -PassThru } | Should -Throw '*OLD zh-tw survival failed*'
+        # Restore the authentic decision, apply, then replace output by the original missing-key bytes.
+        $w.units[0].action = 'RESTORE_OLD_ZH_TW'
+        $w.immutableContractSha256 = Get-ImmutableWorksetContractSha256 $w
+        Save-CoverageWorkset $w $f.OutputPath
+        $null = & (Join-Path $scripts 'Apply-LocalizationWorkset.ps1') -WorksetPath $f.OutputPath -PassThru
+        $w = Get-Content $f.OutputPath -Raw | ConvertFrom-Json -AsHashtable
+        [IO.File]::WriteAllText($path, $new)
+        $w.apply.outputSha256 = (Get-FileHash $path).Hash.ToLowerInvariant()
+        $w.apply.outputSize = ([IO.File]::ReadAllBytes($path)).Length
+        Save-CoverageWorkset $w $f.OutputPath
+        { & (Join-Path $scripts 'New-LocalizationWorkset.ps1') @f -PassThru } | Should -Throw '*OLD zh-tw survival failed*'
+        { & (Join-Path $scripts 'Apply-LocalizationWorkset.ps1') -WorksetPath $f.OutputPath -PassThru } | Should -Throw '*OLD zh-tw survival failed*'
+        { & (Join-Path $scripts 'Test-LocalizationWorksetReceipt.ps1') -WorksetPath $f.OutputPath -NewPath $raw -MergedPath $path `
+            -RepositoryRoot $f.RepositoryRoot -ExpectedBaseOid $f.BaseOid -ExpectedModRelativePath 'mods/Example' -PassThru } | Should -Throw '*OLD zh-tw survival failed*'
+        (Get-FileHash $path).Hash | Should -BeExactly (Get-FileHash $raw).Hash
+    }
+
+    # Scenario: Legal ASCII whitespace escapes, newline pairs, and balanced long delimiters.
+    # Purpose: All consumers and LuaJIT must accept ordinary lexically valid documents.
+    It 'InterT85_AcceptsValidLuaLexicalForms: <Case>' -ForEach @(
+        @{ Case = 'all ASCII z whitespace'; Key = '"zh-\z' + " `t`r`n" + [char]11 + [char]12 + 'tw"'; Value = '"TW"'; Tail = '' }
+        @{ Case = 'plain long comment'; Key = '"zh-tw"'; Value = '"TW"'; Tail = '--[[ note ]]' }
+        @{ Case = 'equal long comment'; Key = '"zh-tw"'; Value = '"TW"'; Tail = '--[==[ note ]] ]=] ]==]' }
+        @{ Case = 'long string'; Key = '"zh-tw"'; Value = '[[TW]]'; Tail = '' }
+        @{ Case = 'equal long string'; Key = '"zh-tw"'; Value = '[==[TW]==]'; Tail = '' }
+        @{ Case = 'CRLF long key'; Key = "[==[`r`nzh-tw]==]"; Value = '"TW"'; Tail = '' }
+        @{ Case = 'escaped LF'; Key = '"zh-tw"'; Value = '"T\' + "`nW`""; Tail = '' }
+        @{ Case = 'escaped CRLF'; Key = '"zh-tw"'; Value = '"T\' + "`r`nW`""; Tail = '' }
+    ) {
+        $lua = 'return {k={en="K",[ ' + $Key + ' ]=' + $Value + '}} ' + $Tail
+        Assert-LuaLexicalRuntime $lua $true
+        (Read-CoverageLua $lua).units[0].zhTwExpression | Should -Not -BeNullOrEmpty
+        $f = New-CoverageFixture $lua $lua
+        (& (Join-Path $scripts 'New-LocalizationWorkset.ps1') @f -PassThru).status | Should -BeExactly 'ready'
+        $path = Join-Path $f.StagingModPath 'Example_localization.lua'
+        $raw = Join-Path (Split-Path -Parent $f.OutputPath) 'new.lua'
+        Copy-Item $path $raw
+        (& (Join-Path $scripts 'Apply-LocalizationWorkset.ps1') -WorksetPath $f.OutputPath -PassThru).editCount | Should -Be 0
+        (& (Join-Path $scripts 'Apply-LocalizationWorkset.ps1') -WorksetPath $f.OutputPath -PassThru).idempotent | Should -BeTrue
+        (& (Join-Path $scripts 'Test-LocalizationWorksetReceipt.ps1') -WorksetPath $f.OutputPath -NewPath $raw -MergedPath $path `
+            -RepositoryRoot $f.RepositoryRoot -ExpectedBaseOid $f.BaseOid -ExpectedModRelativePath 'mods/Example' -PassThru).result | Should -BeExactly 'passed'
+    }
+
+    # Scenario: Lua accepts LFCR pairs and bare CR even though the writer requires LF/CRLF files.
+    # Purpose: Keep lexical acceptance separate from the existing writeback newline constraint.
+    It 'UnitT86_AcceptsLuaNewlinesWithoutGrantingWriteback: <Case>' -ForEach @(
+        @{ Case = 'long key LFCR'; Key = "[==[`n`rzh-tw]==]"; Value = '"TW"' }
+        @{ Case = 'escaped LFCR value'; Key = '"zh-tw"'; Value = '"T\' + "`n`rW`"" }
+        @{ Case = 'z bare CR'; Key = '"zh-\z' + "`rtw`""; Value = '"TW"' }
+    ) {
+        $lua = 'return {k={en="K",[ ' + $Key + ' ]=' + $Value + '}}'
+        Assert-LuaLexicalRuntime $lua $true
+        $document = Read-CoverageLua $lua
+        $document.documentBlockedReasons | Should -BeNullOrEmpty
+        (Get-LocalizationSourceCoverage $document).keyPathsProven | Should -BeTrue
+    }
+
+    # Scenario: A bare CR ends a line comment before an unfinished long comment.
+    # Purpose: The lexer must not swallow the error up to EOF, independently of writer formatting.
+    It 'UnitT88_BareCrEndsLineComments' {
+        $lua = 'return {k={en="K",["zh-tw"]="TW"}} -- line' + "`r--[[ unfinished"
+        Assert-LuaLexicalRuntime $lua $false
+        $document = Read-CoverageLua $lua
+        ($document.documentBlockedReasons -join ';') | Should -BeLike '*lexical_error_unterminated_long_comment*'
+        (Get-LocalizationSourceCoverage $document).keyPathsProven | Should -BeFalse
+    }
+
+    # Scenario: Valid source evidence is followed by malformed, rehashed applied output.
+    # Purpose: Repeated New/Apply and Receipt must lex OUTPUT, not trust its receipt digest.
+    It 'InterT87_RejectsLexicalErrorsInRehashedOutput: <Tail>' -ForEach @(
+        @{ Tail = '--[[ unfinished'; Reason = 'lexical_error_unterminated_long_comment' }
+        @{ Tail = '[==[ unfinished'; Reason = 'lexical_error_unterminated_long_string' }
+        @{ Tail = '"unfinished'; Reason = 'lexical_error_unterminated_quoted_string' }
+    ) {
+        $lua = 'return {k={en="K",["zh-tw"]="TW"}}'
+        $f = New-CoverageFixture $lua $lua
+        $null = & (Join-Path $scripts 'New-LocalizationWorkset.ps1') @f -PassThru
+        $path = Join-Path $f.StagingModPath 'Example_localization.lua'
+        $raw = Join-Path (Split-Path -Parent $f.OutputPath) 'new.lua'
+        Copy-Item $path $raw
+        $null = & (Join-Path $scripts 'Apply-LocalizationWorkset.ps1') -WorksetPath $f.OutputPath -PassThru
+        [IO.File]::WriteAllText($path, ($lua + ' ' + $Tail))
+        $w = Get-Content $f.OutputPath -Raw | ConvertFrom-Json -AsHashtable
+        $w.apply.outputSha256 = (Get-FileHash $path).Hash.ToLowerInvariant()
+        $w.apply.outputSize = ([IO.File]::ReadAllBytes($path)).Length
+        Save-CoverageWorkset $w $f.OutputPath
+        { & (Join-Path $scripts 'New-LocalizationWorkset.ps1') @f -PassThru } | Should -Throw "*coverage BLOCKED*${Reason}*"
+        { & (Join-Path $scripts 'Apply-LocalizationWorkset.ps1') -WorksetPath $f.OutputPath -PassThru } | Should -Throw "*coverage BLOCKED*${Reason}*"
+        { & (Join-Path $scripts 'Test-LocalizationWorksetReceipt.ps1') -WorksetPath $f.OutputPath -NewPath $raw -MergedPath $path `
+            -RepositoryRoot $f.RepositoryRoot -ExpectedBaseOid $f.BaseOid -ExpectedModRelativePath 'mods/Example' -PassThru } | Should -Throw "*coverage BLOCKED*${Reason}*"
+        [IO.File]::ReadAllText($path) | Should -BeExactly ($lua + ' ' + $Tail)
+    }
+
     # Scenario: A named return table parses but another source cannot be safely attributed.
     # Purpose: Block partial coverage, even when at least one ordinary unit is recognized.
     It 'InterT40_BlocksPartiallyUncoveredSources: <Case>' -ForEach @(
@@ -388,8 +564,14 @@ Describe 'Localization source coverage and OLD zh-tw survival' {
         (& (Join-Path $scripts 'New-LocalizationWorkset.ps1') @f -PassThru).status | Should -BeExactly 'blocked'
         $w = Get-Content $f.OutputPath -Raw | ConvertFrom-Json -AsHashtable
         $w.old.coverage.blockedReasons.Count | Should -Be 0
-        @($w.new.coverage.unprovenFields | Where-Object key -CEQ 'hidden').reason | Should -BeExactly 'unproven_source_field'
-        Assert-CoverageConsumersBlocked $f 'unproven_source_fields: hidden'
+        if ($Case -ceq 'number token with identifier') {
+            ($w.new.coverage.blockedReasons -join ';') | Should -BeLike '*lexical_error_invalid_or_unsupported_number*'
+            Assert-CoverageConsumersBlocked $f 'lexical_error_invalid_or_unsupported_number'
+        }
+        else {
+            @($w.new.coverage.unprovenFields | Where-Object key -CEQ 'hidden').reason | Should -BeExactly 'unproven_source_field'
+            Assert-CoverageConsumersBlocked $f 'unproven_source_fields: hidden'
+        }
     }
 
     # Scenario: A localization parent also contains provable scalar metadata and a translated child.
@@ -442,7 +624,7 @@ Describe 'Localization source coverage and OLD zh-tw survival' {
     }
 
     # Scenario: Metadata uses Lua fractional/exponent numerals, nested elements, and string literal keys.
-    # Purpose: Accept complete literal expressions without changing the shared lexer's token boundaries.
+    # Purpose: Accept complete literal expressions after whole-document lexical validation.
     It 'InterT53_AllowsCompleteNumeralMetadata: <Expression>' -ForEach @(
         @{ Expression = '.5' }
         @{ Expression = '1e-3' }
@@ -477,7 +659,8 @@ Describe 'Localization source coverage and OLD zh-tw survival' {
         $lua = 'return { title={en="Title",["zh-tw"]="標題",metadata=' + $Expression + '} }'
         $f = New-CoverageFixture 'return { title={en="Title",["zh-tw"]="標題"} }' $lua
         (& (Join-Path $scripts 'New-LocalizationWorkset.ps1') @f -PassThru).status | Should -BeExactly 'blocked'
-        Assert-CoverageConsumersBlocked $f 'unproven_source_fields'
+        $reason = if ($Expression -cin @('1..f()', '1e-', '1e -3', '1e--[[gap]]-3')) { 'lexical_error_invalid_or_unsupported_number' } else { 'unproven_source_fields' }
+        Assert-CoverageConsumersBlocked $f $reason
     }
 
     # Scenario: Every static and generated table reader participates in source-gap inventory.

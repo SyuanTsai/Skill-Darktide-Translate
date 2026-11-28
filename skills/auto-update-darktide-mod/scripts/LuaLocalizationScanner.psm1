@@ -71,27 +71,37 @@ function Add-LuaToken {
     $Tokens.Add([pscustomobject]@{ type = $Type; text = $Text; start = $Start; length = $Text.Length })
 }
 
+function Test-LuaWhitespace {
+    param([char] $Character)
+    # LuaJIT's character table is ASCII, independent of .NET/Unicode categories.
+    $Character -eq ' ' -or ([int]$Character -ge 9 -and [int]$Character -le 13)
+}
+
 function Get-LuaTokens {
-    param([Parameter(Mandatory)][string] $Text)
+    param([Parameter(Mandatory)][AllowEmptyString()][string] $Text)
     $tokens = [Collections.Generic.List[object]]::new()
     $longCommentPattern = [regex]::new('\G--\[(=*)\[')
     $longStringPattern = [regex]::new('\G\[(=*)\[')
+    $hexNumberPattern = [regex]::new('\G0_*[xX]')
     $index = 0
     while ($index -lt $Text.Length) {
         Invoke-LuaScannerProgressHeartbeat
         $character = $Text[$index]
-        if ([char]::IsWhiteSpace($character)) { $index++; continue }
+        if (Test-LuaWhitespace $character) { $index++; continue }
 
         if ($character -eq '-' -and ($index + 1) -lt $Text.Length -and $Text[$index + 1] -eq '-') {
             $longComment = $longCommentPattern.Match($Text, $index)
             if ($longComment.Success) {
                 $closing = ']' + $longComment.Groups[1].Value + ']'
                 $closingIndex = Find-LuaDelimiterIndex -Text $Text -Delimiter $closing -StartIndex ($index + $longComment.Length)
-                $index = if ($closingIndex -lt 0) { $Text.Length } else { $closingIndex + $closing.Length }
+                if ($closingIndex -lt 0) { throw "lexical_error_unterminated_long_comment at character $index." }
+                $index = $closingIndex + $closing.Length
             }
             else {
-                $lineEnd = Find-LuaDelimiterIndex -Text $Text -Delimiter ([string][char]10) -StartIndex $index
-                $index = if ($lineEnd -lt 0) { $Text.Length } else { $lineEnd + 1 }
+                while ($index -lt $Text.Length -and $Text[$index] -notin @([char]10, [char]13)) {
+                    Invoke-LuaScannerProgressHeartbeat
+                    $index++
+                }
             }
             continue
         }
@@ -104,8 +114,22 @@ function Get-LuaTokens {
             while ($index -lt $Text.Length) {
                 Invoke-LuaScannerProgressHeartbeat
                 if ($Text[$index] -eq '\') {
-                    $index += [Math]::Min(2, $Text.Length - $index)
+                    $index++
+                    if ($index -ge $Text.Length) { break }
+                    $escaped = $Text[$index]
+                    $index++
+                    if ($escaped -ceq 'z') {
+                        while ($index -lt $Text.Length -and (Test-LuaWhitespace $Text[$index])) {
+                            Invoke-LuaScannerProgressHeartbeat
+                            $index++
+                        }
+                    }
+                    elseif ($escaped -in @([char]10, [char]13) -and $index -lt $Text.Length -and
+                        $Text[$index] -in @([char]10, [char]13) -and $Text[$index] -ne $escaped) { $index++ }
                     continue
+                }
+                if ($Text[$index] -in @([char]10, [char]13)) {
+                    throw "lexical_error_unterminated_quoted_string at character $start (unescaped newline)."
                 }
                 if ($Text[$index] -eq $quote) {
                     $index++
@@ -114,8 +138,12 @@ function Get-LuaTokens {
                 }
                 $index++
             }
-            if (-not $closed) { throw "Unterminated Lua quoted string at character $start." }
-            Add-LuaToken -Tokens $tokens -Type 'string' -Text $Text.Substring($start, $index - $start) -Start $start
+            if (-not $closed) { throw "lexical_error_unterminated_quoted_string at character $start." }
+            $literal = $Text.Substring($start, $index - $start)
+            # Validate escapes in every literal, including otherwise ignored fields.
+            # Plain strings were fully checked above; avoid decoding large values twice.
+            if ($literal.Contains('\')) { $null = ConvertFrom-LuaKeyString -Literal $literal }
+            Add-LuaToken -Tokens $tokens -Type 'string' -Text $literal -Start $start
             continue
         }
 
@@ -125,17 +153,20 @@ function Get-LuaTokens {
                 $start = $index
                 $closing = ']' + $longString.Groups[1].Value + ']'
                 $closingIndex = Find-LuaDelimiterIndex -Text $Text -Delimiter $closing -StartIndex ($index + $longString.Length)
-                if ($closingIndex -lt 0) { throw "Unterminated Lua long string at character $start." }
+                if ($closingIndex -lt 0) { throw "lexical_error_unterminated_long_string at character $start." }
                 $index = $closingIndex + $closing.Length
                 Add-LuaToken -Tokens $tokens -Type 'string' -Text $Text.Substring($start, $index - $start) -Start $start
                 continue
             }
+            if (($index + 1) -lt $Text.Length -and $Text[$index + 1] -ceq '=') {
+                throw "lexical_error_invalid_long_delimiter at character $index."
+            }
         }
 
-        if ([char]::IsLetter($character) -or $character -eq '_') {
+        if ($character -cmatch '[A-Za-z_\u0080-\uffff]') {
             $start = $index
             $index++
-            while ($index -lt $Text.Length -and ([char]::IsLetterOrDigit($Text[$index]) -or $Text[$index] -eq '_')) {
+            while ($index -lt $Text.Length -and $Text[$index] -cmatch '[A-Za-z0-9_\u0080-\uffff]') {
                 Invoke-LuaScannerProgressHeartbeat
                 $index++
             }
@@ -143,14 +174,22 @@ function Get-LuaTokens {
             continue
         }
 
-        if ([char]::IsDigit($character)) {
+        if ($character -cmatch '[0-9]' -or ($character -ceq '.' -and ($index + 1) -lt $Text.Length -and $Text[$index + 1] -cmatch '[0-9]')) {
             $start = $index
-            $index++
-            while ($index -lt $Text.Length -and ($Text[$index] -match '[A-Za-z0-9._]')) {
+            $exponent = if ($hexNumberPattern.Match($Text, $start).Success) { 'p' } else { 'e' }
+            $previous = $character
+            while ($index -lt $Text.Length -and ($Text[$index] -cmatch '[A-Za-z0-9._\u0080-\uffff]' -or
+                ($Text[$index] -in @('+', '-') -and [string]$previous -ieq $exponent))) {
                 Invoke-LuaScannerProgressHeartbeat
+                if ($Text[$index] -cne '_') { $previous = $Text[$index] }
                 $index++
             }
-            Add-LuaToken -Tokens $tokens -Type 'number' -Text $Text.Substring($start, $index - $start) -Start $start
+            $numeral = $Text.Substring($start, $index - $start)
+            $digits = $numeral.Replace('_', '')
+            if ($digits -cnotmatch '\A(?:(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)(?:[eE][+-]?[0-9]+)?|0[xX](?:[0-9a-fA-F]+(?:\.[0-9a-fA-F]*)?|\.[0-9a-fA-F]+)(?:[pP][+-]?[0-9]+)?)\z') {
+                throw "lexical_error_invalid_or_unsupported_number at character $start."
+            }
+            Add-LuaToken -Tokens $tokens -Type 'number' -Text $numeral -Start $start
             continue
         }
 
@@ -229,9 +268,10 @@ function ConvertFrom-LuaKeyString {
         $longString = [regex]::Match($Literal, '^\[(=*)\[(.*)\]\1\]$', [Text.RegularExpressions.RegexOptions]::Singleline)
         if (-not $longString.Success) { throw 'Lua long-string key literal is malformed.' }
         $content = $longString.Groups[2].Value
-        if ($content.StartsWith(([string][char]13 + [string][char]10), [StringComparison]::Ordinal)) { $content = $content.Substring(2) }
+        if ($content.StartsWith(([string][char]13 + [string][char]10), [StringComparison]::Ordinal) -or
+            $content.StartsWith(([string][char]10 + [string][char]13), [StringComparison]::Ordinal)) { $content = $content.Substring(2) }
         elseif ($content.StartsWith([string][char]10, [StringComparison]::Ordinal) -or $content.StartsWith([string][char]13, [StringComparison]::Ordinal)) { $content = $content.Substring(1) }
-        return ($content -replace ([string][char]13 + [string][char]10 + '|' + [string][char]13 + '|' + [string][char]10), [string][char]10)
+        return ($content -replace '\r\n|\n\r|\r|\n', [string][char]10)
     }
     $content = $Literal.Substring(1, $Literal.Length - 2)
     $encoding = [Text.UTF8Encoding]::new($false, $true)
@@ -245,15 +285,15 @@ function ConvertFrom-LuaKeyString {
             $index += $characterLength - 1
             continue
         }
-        if (($index + 1) -ge $content.Length) { throw 'Lua key string ends with an incomplete escape.' }
+        if (($index + 1) -ge $content.Length) { throw 'lexical_error_invalid_escape: Lua key string ends with an incomplete escape.' }
         $index++
         $escaped = $content[$index]
-        if ([char]::IsDigit($escaped)) {
+        if ($escaped -cmatch '[0-9]') {
             $digitStart = $index
             $digitEnd = $index
-            while (($digitEnd + 1) -lt $content.Length -and ($digitEnd - $digitStart) -lt 2 -and [char]::IsDigit($content[$digitEnd + 1])) { $digitEnd++ }
+            while (($digitEnd + 1) -lt $content.Length -and ($digitEnd - $digitStart) -lt 2 -and $content[$digitEnd + 1] -cmatch '[0-9]') { $digitEnd++ }
             $value = [int]$content.Substring($digitStart, $digitEnd - $digitStart + 1)
-            if ($value -gt 255) { throw 'Lua decimal key escape exceeds one byte.' }
+            if ($value -gt 255) { throw 'lexical_error_invalid_escape: Lua decimal key escape exceeds one byte.' }
             $bytes.Add([byte]$value)
             $index = $digitEnd
             continue
@@ -269,27 +309,30 @@ function ConvertFrom-LuaKeyString {
             '\' { $bytes.Add(92) }
             '"' { $bytes.Add(34) }
             "'" { $bytes.Add(39) }
-            ([string][char]10) { $bytes.Add(10) }
+            ([string][char]10) {
+                if (($index + 1) -lt $content.Length -and $content[$index + 1] -eq [string][char]13) { $index++ }
+                $bytes.Add(10)
+            }
             ([string][char]13) {
                 if (($index + 1) -lt $content.Length -and $content[$index + 1] -eq [string][char]10) { $index++ }
                 $bytes.Add(10)
             }
             'z' {
-                while (($index + 1) -lt $content.Length -and [char]::IsWhiteSpace($content[$index + 1])) {
+                while (($index + 1) -lt $content.Length -and (Test-LuaWhitespace $content[$index + 1])) {
                     $index++
                     Invoke-LuaScannerProgressHeartbeat
                 }
             }
             'x' {
                 if (($index + 2) -ge $content.Length -or $content.Substring($index + 1, 2) -notmatch '^[0-9A-Fa-f]{2}$') {
-                    throw 'Lua hexadecimal key escape must contain exactly two digits.'
+                    throw 'lexical_error_invalid_escape: Lua hexadecimal key escape must contain exactly two digits.'
                 }
                 $bytes.Add([Convert]::ToByte($content.Substring($index + 1, 2), 16))
                 $index += 2
             }
             'u' {
                 if (($index + 2) -ge $content.Length -or $content[$index + 1] -cne '{') {
-                    throw 'Lua Unicode key escape is malformed.'
+                    throw 'lexical_error_invalid_escape: Lua Unicode key escape is malformed.'
                 }
                 $unicodeStart = $index + 2
                 $unicodeEnd = $unicodeStart
@@ -298,17 +341,17 @@ function ConvertFrom-LuaKeyString {
                     $unicodeEnd++
                 }
                 if ($unicodeEnd -eq $unicodeStart -or $unicodeEnd -ge $content.Length -or $content[$unicodeEnd] -cne '}') {
-                    throw 'Lua Unicode key escape is malformed.'
+                    throw 'lexical_error_invalid_escape: Lua Unicode key escape is malformed.'
                 }
-                try { $codePoint = [Convert]::ToInt32($content.Substring($unicodeStart, $unicodeEnd - $unicodeStart), 16) }
-                catch { throw 'Lua Unicode key escape is outside the valid scalar range.' }
+                try { $codePoint = [Convert]::ToUInt32($content.Substring($unicodeStart, $unicodeEnd - $unicodeStart), 16) }
+                catch { throw 'lexical_error_invalid_escape: Lua Unicode key escape is outside the valid scalar range.' }
                 if ($codePoint -gt 0x10FFFF -or ($codePoint -ge 0xD800 -and $codePoint -le 0xDFFF)) {
-                    throw 'Lua Unicode key escape is outside the valid scalar range.'
+                    throw 'lexical_error_invalid_escape: Lua Unicode key escape is outside the valid scalar range.'
                 }
                 $bytes.AddRange($encoding.GetBytes([char]::ConvertFromUtf32($codePoint)))
                 $index = $unicodeEnd
             }
-            default { throw "Unsupported Lua key string escape: \$escaped" }
+            default { throw "lexical_error_invalid_escape: Unsupported Lua key string escape: \$escaped" }
         }
     }
     try { $encoding.GetString($bytes.ToArray()) }
@@ -726,8 +769,8 @@ function Test-ProvenLuaSourceFieldValue {
 
     if ($StartIndex -gt $EndIndex -or $Depth -gt 256) { return $false }
     $first = $Tokens[$StartIndex]
-    # Preserve the shared lexer: join only physically adjacent tokens, then
-    # require the entire expression to be one Lua numeral (including exponents).
+    # Expression proof is narrower than lexing: require the entire expression
+    # to be one supported numeral and never join across whitespace/comments.
     if ($first.type -ceq 'number' -or $first.text -ceq '.') {
         $numeral = [Text.StringBuilder]::new()
         for ($index = $StartIndex; $index -le $EndIndex; $index++) {
@@ -2337,14 +2380,21 @@ function Get-LuaLocalizationDocument {
         try { $text = $encoding.GetString($bytes, $bomLength, $bytes.Length - $bomLength) }
         catch { throw 'Lua localization source must be valid UTF-8.' }
         Invoke-LuaScannerHeartbeat
-        $tokens = @(Get-LuaTokens -Text $text)
+        $lexicalReason = $null
+        try { $tokens = @(Get-LuaTokens -Text $text) }
+        catch {
+            if ($_.Exception.Message -cnotmatch '^lexical_error_') { throw }
+            $lexicalReason = $_.Exception.Message
+            # Never parse a successful prefix of a document that failed lexing.
+            $tokens = @()
+        }
         if ($ZhTwSidecar) {
-            $sidecar = Read-LuaGeneratedSidecarValues $tokens
+            $sidecar = if (-not $lexicalReason) { Read-LuaGeneratedSidecarValues $tokens }
             return [ordered]@{
                 sourceId = $SourceId; path = $fullPath; size = $bytes.LongLength
                 sha256 = Get-LuaScannerSha256 -Bytes $bytes
                 values = if ($null -ne $sidecar) { $sidecar.values } else { $null }
-                blockedReason = if ($null -eq $sidecar) { 'generated_sidecar_structure_unproven' } else { $sidecar.blockedReason }
+                blockedReason = if ($lexicalReason) { $lexicalReason } elseif ($null -eq $sidecar) { 'generated_sidecar_structure_unproven' } else { $sidecar.blockedReason }
             }
         }
         $units = [Collections.Generic.List[object]]::new()
@@ -2365,6 +2415,7 @@ function Get-LuaLocalizationDocument {
         }
         Add-LuaAccumulatorUnits $context
         $documentReasons = [Collections.Generic.List[string]]::new()
+        if ($lexicalReason) { $documentReasons.Add($lexicalReason) }
         foreach ($reason in @(Get-LuaDocumentEscapeReasons $tokens | Select-Object -Unique)) { $documentReasons.Add($reason) }
         $preludeCanonical = ''
         if ($context.namedAccumulator) {
