@@ -557,7 +557,8 @@ function New-ExpressionRecord {
         [object[]] $Tokens,
         [Collections.IDictionary] $Field,
         [int] $BomLength,
-        [switch] $KnownStringLiteral
+        [switch] $KnownStringLiteral,
+        $GeneratedBinding
     )
     $valueStart = [int]$Tokens[$Field.valueStartIndex].start
     $lastToken = $Tokens[$Field.valueEndIndex]
@@ -574,6 +575,7 @@ function New-ExpressionRecord {
     }
     [ordered]@{
         raw = $Text.Substring($valueStart, $valueEnd - $valueStart)
+        requiresPreludeReview = -not $KnownStringLiteral -and (Test-LuaExpressionNeedsPreludeReview $Tokens $Field.valueStartIndex $Field.valueEndIndex $GeneratedBinding)
         canonical = Get-CanonicalTokenText -Tokens $Tokens -StartIndex $Field.valueStartIndex -EndIndex $Field.valueEndIndex
         isDirectLocalizeCall = -not $KnownStringLiteral -and (Test-DirectLocalizeCall -Tokens $Tokens -StartIndex $Field.valueStartIndex -EndIndex $Field.valueEndIndex)
         isFullyLocaleResolvedExpression = -not $KnownStringLiteral -and (Test-FullyLocaleResolvedExpression -Tokens $Tokens -StartIndex $Field.valueStartIndex -EndIndex $Field.valueEndIndex)
@@ -584,6 +586,36 @@ function New-ExpressionRecord {
         separatorStartByte = $separatorStart
         separatorLengthByte = $separatorLength
     }
+}
+
+function Test-LuaExpressionNeedsPreludeReview {
+    param([object[]] $Tokens, [int] $Start, [int] $End, $GeneratedBinding)
+    # Literals, concatenation and unshadowed built-ins have no opaque callee.
+    # Unknown identifiers (also arguments/constants) require prelude comparison.
+    for ($i = $Start; $i -le $End; $i++) {
+        if ($Tokens[$i].type -cne 'identifier' -or $Tokens[$i].text -cin @('true', 'false', 'nil')) { continue }
+        if ($null -ne $GeneratedBinding -and $GeneratedBinding.kind -ceq 'numeric-loop' -and
+            $GeneratedBinding['tostringBindingProven'] -eq $true -and $Tokens[$i].text -ceq 'tostring' -and
+            ($i + 3) -le $End -and $Tokens[$i + 1].text -ceq '(' -and
+            $Tokens[$i + 2].text -ceq $GeneratedBinding.parameter -and $Tokens[$i + 3].text -ceq ')') { $i += 3; continue }
+        if ($Tokens[$i].text -ceq 'Localize' -and (Test-LuaIdentifierIsOnlyCalled $Tokens 'Localize') -and
+            ($i + 3) -le $End -and $Tokens[$i + 1].text -ceq '(' -and
+            $Tokens[$i + 2].type -ceq 'string' -and $Tokens[$i + 3].text -ceq ')') { $i += 3; continue }
+        if ($Tokens[$i].text -ceq 'string' -and ($i + 3) -le $End -and
+            $Tokens[$i + 1].text -ceq '.' -and $Tokens[$i + 2].text -ceq 'format' -and $Tokens[$i + 3].text -ceq '(') {
+            # Reject any local rebinding/member write anywhere in the document.
+            $shadow = $false
+            for ($j = 0; $j -lt ($Tokens.Count - 1); $j++) {
+                if ($Tokens[$j].text -ceq 'string' -and $Tokens[$j].type -ceq 'identifier' -and
+                    (($j -gt 0 -and $Tokens[$j - 1].text -cin @('local', 'function')) -or
+                        $Tokens[$j + 1].text -ceq '=' -or
+                        (($j + 3) -lt $Tokens.Count -and $Tokens[$j + 3].text -ceq '='))) { $shadow = $true }
+            }
+            if (-not $shadow) { $i += 2; continue }
+        }
+        return $true
+    }
+    $false
 }
 
 function Join-LuaContainerPath {
@@ -841,7 +873,18 @@ function Read-LuaTable {
         foreach ($field in $fields) {
             # Language expressions are accounted for by the unit scanner. Other
             # children still need proof, even when this table is itself a unit.
-            if ($field.key -cin @('en', 'zh-tw')) { continue }
+            if ($field.key -cin @('en', 'zh-tw')) {
+                $unsafe = @($Tokens[$field.valueStartIndex..$field.valueEndIndex] | Where-Object {
+                    $_.type -cne 'string' -and $_.text -cin @('function', '{')
+                })
+                if ($unsafe.Count) {
+                    $SourceGaps.Add([ordered]@{
+                        key = $field.key; containerPath = $tablePath; reason = 'unproven_language_expression'
+                        startByte = ConvertTo-Utf8ByteOffset $Text $Tokens[$field.fieldStartIndex].start $BomLength
+                    })
+                }
+                continue
+            }
             if (Test-ProvenLuaSourceFieldValue -Tokens $Tokens -StartIndex $field.valueStartIndex -EndIndex $field.valueEndIndex -GeneratedBinding $GeneratedBinding -LanguageFieldsInventoried) { continue }
             $SourceGaps.Add([ordered]@{
                 key = $field.key; containerPath = $ContainerPath; reason = 'unproven_source_field'
@@ -866,8 +909,8 @@ function Read-LuaTable {
                 key = $AssignedKey
                 rootKey = $RootKey
                 blockedReason = if ($sourceFields.Count -eq 0) { 'missing_en_source_expression' } else { $null }
-                sourceExpression = if ($sourceFields.Count -eq 1) { New-ExpressionRecord -Text $Text -Tokens $Tokens -Field $sourceFields[0] -BomLength $BomLength } else { $null }
-                zhTwExpression = if ($zhTwFields.Count -eq 1) { New-ExpressionRecord -Text $Text -Tokens $Tokens -Field $zhTwFields[0] -BomLength $BomLength } else { $null }
+                sourceExpression = if ($sourceFields.Count -eq 1) { New-ExpressionRecord -Text $Text -Tokens $Tokens -Field $sourceFields[0] -BomLength $BomLength -GeneratedBinding $GeneratedBinding } else { $null }
+                zhTwExpression = if ($zhTwFields.Count -eq 1) { New-ExpressionRecord -Text $Text -Tokens $Tokens -Field $zhTwFields[0] -BomLength $BomLength -GeneratedBinding $GeneratedBinding } else { $null }
                 tableOpenByte = ConvertTo-Utf8ByteOffset -Text $Text -CharacterIndex ([int]$Tokens[$OpenIndex].start) -BomLength $BomLength
                 tableCloseByte = ConvertTo-Utf8ByteOffset -Text $Text -CharacterIndex ([int]$closeToken.start) -BomLength $BomLength
             })
@@ -1370,7 +1413,7 @@ function Get-LuaTemplateGenerator {
         $position = $assignment.tableEnd + 1
         if ($tokens[$position].text -ceq ';') { $position++ }
     }
-    if ($templates.Count -gt 0) { [pscustomobject]@{ templates = @($templates); parameter = $value; targetParameter = $target } }
+    if ($templates.Count -gt 0) { [pscustomobject]@{ templates = @($templates); parameter = $value; targetParameter = $target; start = $definition - 2; end = $end } }
 }
 
 function Test-LuaReferenceIsField {
@@ -1378,8 +1421,19 @@ function Test-LuaReferenceIsField {
     if ($Index -eq 0) { return $false }
     $tokens = $Context.tokens
     if ($tokens[$Index - 1].text -cin @('.', ':')) { return $true }
-    -not $Context.layout.depths.ContainsKey($Index) -and ($Index + 1) -lt $tokens.Count -and
-        $tokens[$Index - 1].text -cin @('{', ',', ';') -and $tokens[$Index + 1].text -ceq '='
+    if (($Index + 1) -ge $tokens.Count -or $tokens[$Index - 1].text -cnotin @('{', ',', ';') -or
+        $tokens[$Index + 1].text -cne '=') { return $false }
+    # Absence from statement layout also means an argument list or IIFE. Prove
+    # the immediate lexical parent is a constructor, not a function/block body.
+    $parents = [Collections.Generic.Stack[string]]::new()
+    for ($cursor = 0; $cursor -lt $Index; $cursor++) {
+        if ($tokens[$cursor].type -ceq 'string') { continue }
+        switch -CaseSensitive ($tokens[$cursor].text) {
+            { $_ -cin @('{', '(', '[', 'function', 'if', 'do', 'repeat') } { $parents.Push($_) }
+            { $_ -cin @('}', ')', ']', 'end', 'until') } { if ($parents.Count) { $null = $parents.Pop() } }
+        }
+    }
+    $parents.Count -gt 0 -and $parents.Peek() -ceq '{'
 }
 
 function Add-LuaAccumulatorRootTable {
@@ -1668,6 +1722,9 @@ function Add-LuaAccumulatorUnits {
         return
     }
     Add-LuaAccumulatorRootTable $Context ($initial + 2)
+    $Context.provenStatements[$declaration - 1] = if ($initial -eq $declaration) { $initialClose } else { $declaration }
+    if ($initial -ne $declaration) { $Context.provenStatements[$initial] = $initialClose }
+    $Context.provenStatements[$last - 1] = $last
 
     $generator = Get-LuaPositionalGenerator $Context $accumulator
     $Context.sidecarPath = Get-LuaGeneratedSidecarPath $Context $generator
@@ -1683,15 +1740,19 @@ function Add-LuaAccumulatorUnits {
     $events = [Collections.Generic.SortedDictionary[int, object]]::new()
     $coveredReferences = [Collections.Generic.HashSet[int]]::new()
     foreach ($loop in $gameLocalized) {
+        $Context.provenStatements[$loop.start] = $loop.end
         $events.Add($loop.start, [pscustomobject]@{ type = 'gameLocalizedPassthrough' })
         for ($index = $loop.start + 1; $index -lt $loop.end; $index++) { $null = $coveredReferences.Add($index) }
     }
     foreach ($loop in $literalLoops) {
+        $Context.provenStatements[$loop.start] = $loop.end
         $events.Add($loop.start, [pscustomobject]@{ type = 'literalListLoop'; loop = $loop })
         for ($index = $loop.start + 1; $index -lt $loop.end; $index++) { $null = $coveredReferences.Add($index) }
     }
     if ($null -ne $generator) {
+        $Context.provenStatements[$generator.start - 2] = $generator.end
         foreach ($entry in $generator.calls.GetEnumerator()) {
+            $Context.provenStatements[$entry.Key] = Get-MatchingTokenIndex $tokens ($entry.Key + 1) '(' ')'
             $events.Add($entry.Key, [pscustomobject]@{ type = 'positional'; arguments = $entry.Value })
         }
         foreach ($index in $generator.unresolved) {
@@ -1729,6 +1790,7 @@ function Add-LuaAccumulatorUnits {
                     $tokens[$index + 2].text -ceq '{') {
                     $close = Get-MatchingTokenIndex $tokens ($index + 2) '{' '}'
                     if (Test-LuaTableStatementBoundary $tokens $close) {
+                        $Context.provenStatements[$index] = $close
                         Add-LuaAccumulatorRootTable $Context ($index + 2)
                         $hasWritten = $true
                         continue
@@ -1760,6 +1822,8 @@ function Add-LuaAccumulatorUnits {
                     elseif ($assignment.tableEnd -ge 0) { Get-LuaLimitedFormatOutputs $Context $index $assignment }
                 )
                 if ($index -gt $initialClose -and $outputs.Count -gt 0) {
+                    if ($Context.layout.depths[$index] -eq 0) { $Context.provenStatements[$index] = $assignment.tableEnd }
+                    else { $Context.provenStatements[$index - 7] = $assignment.tableEnd + 1 }
                     foreach ($item in $outputs) { Add-LuaGeneratedTable $Context $assignment.valueIndex $item.key $item.binding }
                 }
                 else {
@@ -1786,6 +1850,8 @@ function Add-LuaAccumulatorUnits {
                     }
                     $helper = $templateGenerators[$helperName]
                     if ($null -ne $helper) {
+                        $Context.provenStatements[$helper.start] = $helper.end
+                        $Context.provenStatements[$index - 2] = $index + 3
                         $value = ConvertFrom-LuaKeyString -Literal $tokens[$index + 2].text
                         foreach ($template in $helper.templates) {
                             $binding = [ordered]@{
@@ -2034,6 +2100,133 @@ function Set-LuaGeneratedDuplicateReasons {
     }
 }
 
+# This is a document whitelist, not Lua control/data-flow analysis. Even when a
+# prefix fails, inspect only the terminal return constructor for diagnostic units.
+# Coverage must reject the document independently of those units.
+function Get-LuaReturnTableShape {
+    param([object[]] $Tokens)
+    $layout = Get-LuaStatementLayout $Tokens
+    $returns = @($layout.outerReturns | Where-Object { $layout.depths[$_] -eq 0 })
+    $result = [ordered]@{ open = -1; prefix = ''; reason = 'document_return_shape_unproven' }
+    if ($returns.Count -ne 1) { return $result }
+    $return = $returns[0]
+    if (($return + 1) -ge $Tokens.Count -or $Tokens[$return + 1].text -cne '{') { return $result }
+    $close = Get-MatchingTokenIndex $Tokens ($return + 1) '{' '}'
+    for ($i = $close + 1; $i -lt $Tokens.Count; $i++) {
+        if ($Tokens[$i].text -cne ';') { return $result }
+    }
+    $result.open = $return + 1
+    $result.prefix = if ($return -gt 0) { Get-CanonicalTokenText $Tokens 0 ($return - 1) } else { '' }
+    $result.reason = 'document_prelude_unproven'
+    $position = 0
+    $hasMod = $false
+    $locals = [Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
+    while ($position -lt $return) {
+        if ($Tokens[$position].text -ceq ';') { $position++; continue }
+        # InterT44's legacy language-named scalar is not a localization table.
+        # Keep this narrow exception; global table assembly/writes remain blocked.
+        if (($position + 2) -lt $return -and $Tokens[$position].text -ceq 'en' -and
+            $Tokens[$position + 1].text -ceq '=' -and $Tokens[$position + 2].type -ceq 'string') {
+            $position += 3; continue
+        }
+        if ($hasMod -and ($position + 6) -lt $return -and
+            (Test-LuaExactTokens $Tokens $position ($position + 6) 'if not mod then return end;')) {
+            $position += 7; continue
+        }
+        if ($hasMod -and ($position + 5) -lt $return -and
+            (Test-LuaExactTokens $Tokens $position ($position + 5) 'if not mod then return end')) {
+            $position += 6; continue
+        }
+        if (($position + 3) -ge $return -or $Tokens[$position].text -cne 'local' -or
+            $Tokens[$position + 1].type -cne 'identifier') { return $result }
+        $name = $Tokens[$position + 1].text
+        $equals = $position + 2
+        $nameCount = 1
+        if (-not $locals.Add($name)) { return $result }
+        while ($equals -lt $return -and $Tokens[$equals].text -ceq ',') {
+            if (($equals + 1) -ge $return -or $Tokens[$equals + 1].type -cne 'identifier' -or
+                -not $locals.Add($Tokens[$equals + 1].text)) { return $result }
+            $nameCount++; $equals += 2
+        }
+        if ($equals -ge $return -or $Tokens[$equals].text -cne '=') { return $result }
+        $value = $equals + 1
+        $end = $value
+        # A declaration ends only at a statement keyword or semicolon outside
+        # delimiters. Arbitrary calls/writes cannot disappear between declarations.
+        while (($end + 1) -lt $return) {
+            if ($Tokens[$end].text -cin @('(', '[', '{')) {
+                $closing = switch ($Tokens[$end].text) { '(' { ')' } '[' { ']' } '{' { '}' } }
+                $end = Get-MatchingTokenIndex $Tokens $end $Tokens[$end].text $closing
+            }
+            if (($end + 1) -ge $return -or $Tokens[$end + 1].text -cin @(';', 'local', 'if')) { break }
+            $end++
+        }
+        $safe = $false
+        if ($nameCount -gt 1) {
+            $valueCount = 0; $part = $value; $safe = $true
+            while ($part -le $end) {
+                $partEnd = Get-LuaTableElementEnd $Tokens $part ($end + 1)
+                if (-not (Test-ProvenLuaSourceFieldValue $Tokens $part $partEnd $null)) { $safe = $false; break }
+                $valueCount++; $part = $partEnd + 2
+            }
+            $safe = $safe -and $valueCount -eq $nameCount
+        }
+        elseif ($name -ceq 'mod' -and ($end - $value) -eq 3 -and
+            $Tokens[$value].text -ceq 'get_mod' -and $Tokens[$value + 1].text -ceq '(' -and
+            $Tokens[$value + 2].type -ceq 'string' -and $Tokens[$end].text -ceq ')') {
+            $safe = $true; $hasMod = $true
+        }
+        elseif ($name -ceq 'Localize' -and $end -eq $value -and $Tokens[$value].text -ceq 'Localize') { $safe = $true }
+        else { $safe = Test-ProvenLuaSourceFieldValue $Tokens $value $end $null }
+        if (-not $safe) { return $result }
+        $position = $end + 1
+    }
+    $result.reason = $null
+    $result
+}
+
+function Get-LuaDocumentEscapeReasons {
+    param([object[]] $Tokens)
+    foreach ($token in $Tokens) {
+        if ($token.type -ceq 'identifier' -and $token.text -cin @('_G', '_ENV', 'setfenv', 'getfenv', 'debug')) {
+            'document_environment_escape: ' + $token.text
+        }
+        if ($token.type -cne 'string' -and $token.text -cin @('goto', '::')) { 'document_control_flow_unproven' }
+    }
+}
+
+function Get-LuaAccumulatorStatementReasons {
+    param($Context)
+    $tokens = $Context.tokens
+    for ($i = 0; $i -lt $tokens.Count; $i++) {
+        if ($Context.provenStatements.ContainsKey($i)) { $i = $Context.provenStatements[$i]; continue }
+        if ($tokens[$i].text -ceq ';') { continue }
+        # Only constant local declarations and the exact prerequisite bindings
+        # of existing #67 forms are allowed outside their proven statement spans.
+        if (($i + 3) -lt $tokens.Count -and $tokens[$i].text -ceq 'local' -and
+            $tokens[$i + 1].type -ceq 'identifier' -and $tokens[$i + 2].text -ceq '=') {
+            $value = $i + 3
+            $end = $value
+            if ($tokens[$value].text -ceq '{') { $end = Get-MatchingTokenIndex $tokens $value '{' '}' }
+            elseif (($value + 1) -lt $tokens.Count -and $tokens[$value + 1].text -ceq '(') {
+                $end = Get-MatchingTokenIndex $tokens ($value + 1) '(' ')'
+            }
+            elseif (($value + 2) -lt $tokens.Count -and $tokens[$value + 1].text -ceq '.') { $end = $value + 2 }
+            $safe = Test-ProvenLuaSourceFieldValue $tokens $value $end $null
+            if (-not $safe) {
+                $safe = (Test-LuaExactTokens $tokens $i $end 'local Localize = Localize') -or
+                    (Test-LuaExactTokens $tokens $i $end 'local datalookup = mod.datalookup') -or
+                    (Test-LuaExactTokens $tokens $i $end 'local MoodSettings = require("scripts/settings/camera/mood/mood_settings")') -or
+                    (($end - $i) -eq 6 -and $tokens[$i + 1].text -ceq 'mod' -and
+                        $tokens[$value].text -ceq 'get_mod' -and $tokens[$value + 2].type -ceq 'string')
+            }
+            if ($safe -and (Test-LuaTableStatementBoundary $tokens $end)) { $i = $end; continue }
+        }
+        'accumulator_statement_unproven: ' + $tokens[$i].text
+        return
+    }
+}
+
 function Get-LuaLocalizationDocument {
     [CmdletBinding(DefaultParameterSetName = 'Path')]
     param(
@@ -2084,16 +2277,22 @@ function Get-LuaLocalizationDocument {
             descendantsByRoot = [Collections.Generic.Dictionary[string, object]]::new([StringComparer]::Ordinal)
             gameLocalizedPassthroughPrefixes = [Collections.Generic.List[string]]::new()
             sourceGaps = [Collections.Generic.List[object]]::new()
+            provenStatements = [Collections.Generic.Dictionary[int, int]]::new()
         }
         Add-LuaAccumulatorUnits $context
+        $documentReasons = [Collections.Generic.List[string]]::new()
+        foreach ($reason in @(Get-LuaDocumentEscapeReasons $tokens | Select-Object -Unique)) { $documentReasons.Add($reason) }
+        $preludeCanonical = ''
+        if ($context.namedAccumulator) {
+            foreach ($reason in @(Get-LuaAccumulatorStatementReasons $context)) { $documentReasons.Add($reason) }
+            $preludeCanonical = Get-CanonicalTokenText $tokens 0 ($context.layout.outerReturns[-1] - 1)
+        }
         if (-not $context.namedAccumulator) {
-            $position = 0
-            while ($position -lt $tokens.Count) {
-                Invoke-LuaScannerProgressHeartbeat
-                if ($tokens[$position].text -ceq '{') {
-                    $position = Read-LuaTable -Text $text -Tokens $tokens -OpenIndex $position -ContainerPath '$' -AssignedKey $null -SourceId $SourceId -Units $units -BomLength $bomLength -SourceGaps $context.sourceGaps -ReviewedPath $reviewedPath
-                }
-                $position++
+            $shape = Get-LuaReturnTableShape $tokens
+            $preludeCanonical = $shape.prefix
+            if ($shape.reason -and -not (Test-IoDofileOnlyLoaderTokens $tokens)) { $documentReasons.Add($shape.reason) }
+            if ($shape.open -ge 0) {
+                $null = Read-LuaTable -Text $text -Tokens $tokens -OpenIndex $shape.open -ContainerPath '$' -AssignedKey $null -SourceId $SourceId -Units $units -BomLength $bomLength -SourceGaps $context.sourceGaps -ReviewedPath $reviewedPath
             }
         }
         Set-LuaGeneratedDuplicateReasons $units
@@ -2164,6 +2363,8 @@ function Get-LuaLocalizationDocument {
             ioDofileLoaderCallCount = Get-IoDofileLoaderCallCount -Tokens $tokens
             isIoDofileOnlyLoader = Test-IoDofileOnlyLoaderTokens -Tokens $tokens
             units = @($numbered)
+            preludeCanonical = $preludeCanonical
+            documentBlockedReasons = @($documentReasons)
         }
         if ($context.sidecarPath) {
             $document.zhTwSidecarPath = $context.sidecarPath.path
@@ -2201,12 +2402,9 @@ function Get-LuaLocalizationDocument {
             $offset = ConvertTo-Utf8ByteOffset $text $tokens[$index].start $bomLength
             $covered = $false
             foreach ($unit in $document.units) {
-                if ($null -ne $unit.tableOpenByte -and $offset -gt $unit.tableOpenByte -and $offset -lt $unit.tableCloseByte) {
-                    $covered = $true; break
-                }
                 foreach ($expression in @($unit.sourceExpression, $unit.zhTwExpression)) {
                     if ($null -ne $expression -and $offset -ge $expression.fieldStartByte -and
-                        $offset -lt ($expression.fieldStartByte + $expression.fieldLengthByte)) { $covered = $true; break }
+                        $offset -lt $expression.startByte) { $covered = $true; break }
                 }
                 if ($covered) { break }
             }

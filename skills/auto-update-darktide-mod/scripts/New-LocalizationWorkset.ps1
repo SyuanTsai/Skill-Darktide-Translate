@@ -354,7 +354,13 @@ if (@($oldDocument.units).Count -eq 0 -and @($newDocument.units).Count -eq 0 -an
     Write-Result -Value ([ordered]@{ result = 'excluded'; status = 'automation-excluded'; reason = 'localization_entry_is_loader'; sourceId = $sourceIdentity })
     return
 }
-if (@($oldDocument.units).Count -eq 0 -or @($newDocument.units).Count -eq 0) {
+# Even a wholly unrecognized document needs hash-bound BLOCKED coverage evidence
+# so Apply and Receipt can independently reject it, rather than losing the reason
+# in an early result with no reviewable workset.
+if ($oldDocument.units.Count -eq 0 -and $newDocument.units.Count -eq 0 -and
+    $oldDocument.sourceInventory.languageFieldsOutsideUnits.Count -eq 0 -and
+    $newDocument.sourceInventory.languageFieldsOutsideUnits.Count -eq 0) {
+    # Preserve the existing no-localization-entry result (InterT42).
     Write-Result -Value ([ordered]@{ result = 'blocked'; status = 'blocked'; reason = 'localization_structure_not_static'; sourceId = $sourceIdentity })
     return
 }
@@ -449,7 +455,7 @@ if ($null -eq $existingWorkset -or $existingWorkset.new.Contains('coverage')) {
     }
     $dynamicList = Get-LocalizationDynamicListEvidence $DynamicListMapPath
     $workset.old.coverage = Get-LocalizationSourceCoverage $oldDocument $dynamicList
-    $workset.new.coverage = Get-LocalizationSourceCoverage $newDocument $dynamicList
+    $workset.new.coverage = Get-LocalizationSourceCoverage $newDocument $dynamicList $oldDocument
     $workset.old.repositoryRoot = $repository
     $workset.new.coverageInputBase64 = [Convert]::ToBase64String($newBytes)
     $workset.new.zhTwSurvival = @(Get-LocalizationZhTwSurvival $oldDocument.units $newDocument.units -ReviewSimplifiedChanges:$reviewSimplified)

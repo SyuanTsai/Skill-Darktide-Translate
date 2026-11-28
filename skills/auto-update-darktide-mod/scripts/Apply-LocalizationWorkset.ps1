@@ -308,7 +308,7 @@ function Assert-ApplyCoverage {
         $inputDocument.units = @($inputDocument.units | Where-Object { -not $_['conditionalZhTwSidecar'] })
     }
     Assert-LocalizationSourceCoverage $Workset.old.coverage $old 'OLD'
-    Assert-LocalizationSourceCoverage $Workset.new.coverage $inputDocument 'NEW'
+    Assert-LocalizationSourceCoverage $Workset.new.coverage $inputDocument 'NEW' $old
     $ids = @(@($old.units) + @($inputDocument.units) | ForEach-Object unitId | Sort-Object -CaseSensitive -Unique)
     $reviewIds = @($Workset.units | ForEach-Object unitId | Sort-Object -CaseSensitive -Unique)
     if ($reviewIds.Count -ne $Workset.units.Count -or

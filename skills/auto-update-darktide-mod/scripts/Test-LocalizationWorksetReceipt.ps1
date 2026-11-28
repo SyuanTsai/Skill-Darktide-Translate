@@ -420,7 +420,7 @@ if ($workset.new.Contains('coverage')) {
         $oldDocument = Get-LuaLocalizationDocument -Bytes $coverageOld -SourceId $workset.sourceId -HeartbeatAction $HeartbeatAction
     }
     Assert-LocalizationSourceCoverage $workset.old.coverage $oldDocument 'OLD'
-    Assert-LocalizationSourceCoverage $workset.new.coverage $before 'NEW'
+    Assert-LocalizationSourceCoverage $workset.new.coverage $before 'NEW' $oldDocument
     $survivalOutput = Get-LuaLocalizationDocument -Bytes $mergedBytes -SourceId $workset.sourceId -HeartbeatAction $HeartbeatAction
     Assert-LocalizationZhTwSurvival $oldDocument.units $before.units $survivalOutput.units -Recorded $workset.new.zhTwSurvival -ReviewSimplifiedChanges:($workset['positionalLabelReview'] -ceq 'zh-cn-changes') -ReviewedTerminologyEdit $termEdit
 }

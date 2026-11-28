@@ -44,7 +44,8 @@ function Get-LocalizationDynamicListEvidence {
 }
 
 function Get-LocalizationSourceCoverage {
-    param([Collections.IDictionary] $Document, [Collections.IDictionary] $DynamicList)
+    param([Collections.IDictionary] $Document, [Collections.IDictionary] $DynamicList,
+        [Collections.IDictionary] $PreviousDocument)
     $ids = [Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
     foreach ($unit in $Document.units) { $null = $ids.Add($unit.unitId) }
     $methods = @($Document.sourceInventory.methods | Where-Object { $ids.Contains($_.unitId) })
@@ -55,9 +56,23 @@ function Get-LocalizationSourceCoverage {
     $prefixes = @($Document['gameLocalizedPassthroughPrefixes'] | Where-Object { $_ })
     $dynamic = 'MoodSettings.mood_types' -cin $Document.sourceInventory.dynamicSources
     $reasons = [Collections.Generic.List[string]]::new()
+    foreach ($reason in $Document.documentBlockedReasons) { $reasons.Add($reason) }
+    if ($Document.ioDofileLoaderCallCount -gt 0 -and -not $Document.isIoDofileOnlyLoader) { $reasons.Add('mixed_io_dofile_loader') }
+    if ($null -ne $PreviousDocument -and $PreviousDocument.preludeCanonical -cne $Document.preludeCanonical) {
+        $oldById = [Collections.Generic.Dictionary[string, object]]::new([StringComparer]::Ordinal)
+        foreach ($unit in $PreviousDocument.units) { $oldById[$unit.unitId] = $unit }
+        foreach ($unit in $Document.units) {
+            if (-not $oldById.ContainsKey($unit.unitId)) { continue } # New keys already require AI review (InterT35).
+            $expressions = @($unit.sourceExpression, $unit.zhTwExpression,
+                $oldById[$unit.unitId].sourceExpression, $oldById[$unit.unitId].zhTwExpression)
+            if (@($expressions | Where-Object { $null -ne $_ -and $_['requiresPreludeReview'] }).Count) {
+                $reasons.Add('opaque_expression_prelude_changed: ' + $unit.key)
+            }
+        }
+    }
     if ($blocked.Count) { $reasons.Add('unproven_localization_units: ' + (($blocked | ForEach-Object { $_.key + ' (' + $_.reason + ')' }) -join '; ')) }
     if ($uncovered.Count) { $reasons.Add('uncovered_language_fields') }
-    if ($Document.sourceInventory.unprovenFields.Count) { $reasons.Add('unproven_source_fields: ' + (($Document.sourceInventory.unprovenFields | ForEach-Object key) -join ', ')) }
+    if ($Document.sourceInventory.unprovenFields.Count) { $reasons.Add('unproven_source_fields: ' + (($Document.sourceInventory.unprovenFields | ForEach-Object { $_.key + ' (' + $_.reason + ')' }) -join ', ')) }
     if ($Document.units.Count -eq 0 -and -not $Document.isIoDofileOnlyLoader) { $reasons.Add('no_proven_localization_units') }
     if ($dynamic) {
         if ($null -eq $DynamicList) { $reasons.Add('dynamic_entries_uncovered: MoodSettings.mood_types requires a source and name mapping') }
@@ -87,10 +102,11 @@ function Get-LocalizationSourceCoverage {
 }
 
 function Assert-LocalizationSourceCoverage {
-    param([Collections.IDictionary] $Recorded, [Collections.IDictionary] $Document, [string] $Side)
+    param([Collections.IDictionary] $Recorded, [Collections.IDictionary] $Document, [string] $Side,
+        [Collections.IDictionary] $PreviousDocument)
     if ($null -eq $Recorded) { return } # Existing pre-coverage worksets remain readable.
     $list = if ($null -ne $Recorded['dynamicList']) { Get-LocalizationDynamicListEvidence $Recorded.dynamicList.path }
-    $actual = Get-LocalizationSourceCoverage $Document $list
+    $actual = Get-LocalizationSourceCoverage $Document $list $PreviousDocument
     if (($Recorded | ConvertTo-Json -Depth 40 -Compress) -cne ($actual | ConvertTo-Json -Depth 40 -Compress)) {
         throw "Localization source coverage differs from independently scanned $Side bytes."
     }

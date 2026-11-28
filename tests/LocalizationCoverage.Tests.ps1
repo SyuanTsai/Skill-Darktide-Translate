@@ -590,37 +590,99 @@ Describe 'Localization source coverage and OLD zh-tw survival' {
         Assert-CoverageConsumersBlocked $f 'dynamic_candidates_require_review'
     }
 
-    # Scenario: Load only the generated main file in a sandbox without sidecar I/O.
-    # Purpose: Assert the actual runtime value of every OLD zh-tw key, not only Lua syntax.
-    It 'InterT70_LoadsMainFileAndChecksEveryOldZhTwKey' {
-        $luaJit = if ($env:SYP700_LUAJIT) { $env:SYP700_LUAJIT } else { 'C:/Users/carsu/AppData/Local/Temp/syp553-mod-test-tools/LuaJIT/src/luajit.exe' }
-        if (-not (Test-Path -LiteralPath $luaJit -PathType Leaf)) {
-            Set-ItResult -Skipped -Because "LuaJIT unavailable: $luaJit (set SYP700_LUAJIT)"; return
+    # Scenario: Unsupported return shapes and hidden statements formerly looked like deleted keys.
+    # Purpose: New, Apply and Receipt all fail closed, even after a forged ready/applied status.
+    It 'InterT71_BlocksDocumentWhitelistGaps: <Case>' -ForEach @(
+        @{ Case = 'multi local'; Lua = 'local unused, output = nil, { keep = { en="K", ["zh-tw"]="保" } }; output.hidden=build(); return output'; Reason = 'document_return_shape_unproven' }
+        @{ Case = 'parenthesized return'; Lua = 'local output={keep={en="K"}}; return (output)'; Reason = 'document_return_shape_unproven' }
+        @{ Case = 'multiple return'; Lua = 'local output={keep={en="K"}}; return output,nil'; Reason = 'document_return_shape_unproven' }
+        @{ Case = 'wrapped return'; Lua = 'return build({keep={en="K"}})'; Reason = 'document_return_shape_unproven' }
+        @{ Case = 'global accumulator'; Lua = 'output={keep={en="K"}}; output.hidden=build(); return output'; Reason = 'document_return_shape_unproven' }
+        @{ Case = 'pcall reassignment'; Lua = 'local output={keep={en="K"}}; pcall(function() local _=0; output=build() end); return output'; Reason = 'localization_accumulator_reassigned' }
+        @{ Case = 'IIFE reassignment'; Lua = 'local output={keep={en="K"}}; (function() local x=1; output=build() end)(); return output'; Reason = 'localization_accumulator_reassigned' }
+        @{ Case = 'mixed loader'; Lua = 'local output={keep={en="K"}}; mod:io_dofile("extra"); return output'; Reason = 'mixed_io_dofile_loader' }
+        @{ Case = 'mixed return table'; Lua = 'mod:io_dofile("extra"); return {keep={en="K"}}'; Reason = 'mixed_io_dofile_loader' }
+        @{ Case = 'nested language field'; Lua = 'return {keep={en=wrap({sub={en="X"}})}}'; Reason = 'uncovered_language_fields' }
+        @{ Case = 'anonymous value'; Lua = 'return {keep={en=(function() return "x" end)()}}'; Reason = 'unproven_language_expression' }
+        @{ Case = 'opaque constructor'; Lua = 'return {keep={en=wrap({"x"})}}'; Reason = 'unproven_language_expression' }
+        @{ Case = 'global registration'; Lua = 'local output={keep={en="K"}}; mod:add_global_localize_strings({}); return output'; Reason = 'accumulator_statement_unproven' }
+        @{ Case = 'unknown top call'; Lua = 'local output={keep={en="K"}}; register_hidden(); return output'; Reason = 'accumulator_statement_unproven' }
+        @{ Case = 'unknown top write'; Lua = 'local output={keep={en="K"}}; unrelated.hidden="x"; return output'; Reason = 'accumulator_statement_unproven' }
+        @{ Case = 'global escape'; Lua = 'local output={keep={en="K"}}; _G.hidden="x"; return output'; Reason = 'document_environment_escape: _G' }
+        @{ Case = 'environment escape'; Lua = 'local output={keep={en="K"}}; _ENV.hidden="x"; return output'; Reason = 'document_environment_escape: _ENV' }
+        @{ Case = 'setfenv escape'; Lua = 'local output={keep={en="K"}}; setfenv(1, {}); return output'; Reason = 'document_environment_escape: setfenv' }
+        @{ Case = 'getfenv escape'; Lua = 'local output={keep={en="K"}}; getfenv().hidden="x"; return output'; Reason = 'document_environment_escape: getfenv' }
+        @{ Case = 'debug escape'; Lua = 'local output={keep={en="K"}}; debug.setlocal(1,1,{}); return output'; Reason = 'document_environment_escape: debug' }
+        @{ Case = 'early valued return'; Lua = 'if condition then return build() end; return {keep={en="K"}}'; Reason = 'document_prelude_unproven' }
+        @{ Case = 'goto'; Lua = 'goto done; ::done:: return {keep={en="K"}}'; Reason = 'document_control_flow_unproven' }
+        @{ Case = 'local function changed to nil'; Lua = 'local function f() return nil end; return {keep={en=f(),["zh-tw"]=f()}}'; Reason = 'document_prelude_unproven' }
+    ) {
+        $old = if ($Case -ceq 'local function changed to nil') {
+            'local function f() return "保" end; return {keep={en=f(),["zh-tw"]=f()}}'
+        } else { 'return {keep={en="K",["zh-tw"]="保"}}' }
+        $f = New-CoverageFixture $old $Lua
+        (& (Join-Path $scripts 'New-LocalizationWorkset.ps1') @f -PassThru).status | Should -BeExactly 'blocked'
+        $w = Get-Content -LiteralPath $f.OutputPath -Raw | ConvertFrom-Json -AsHashtable
+        ($w.new.coverage.blockedReasons -join ';') | Should -BeLike "*$Reason*"
+        Assert-CoverageConsumersBlocked $f $Reason
+    }
+
+    # Scenario: An existing opaque call is unchanged but its safe local constant prelude changes.
+    # Purpose: Exercise B-a independently of rejected function definitions and preserve unchanged preludes.
+    It 'InterT72_ReviewsOpaqueExpressionsWhenPreludeChanges: <Changed>' -ForEach @(
+        @{ Changed = $true }, @{ Changed = $false }
+    ) {
+        $old = 'local value="保"; return {keep={en=f(),["zh-tw"]=helper(value)}}'
+        $new = if ($Changed) { $old.Replace('value="保"', 'value="x"') } else { "-- formatting only`n" + $old }
+        $f = New-CoverageFixture $old $new
+        $result = & (Join-Path $scripts 'New-LocalizationWorkset.ps1') @f -PassThru
+        if ($Changed) {
+            $result.status | Should -BeExactly 'blocked'
+            Assert-CoverageConsumersBlocked $f 'opaque_expression_prelude_changed'
         }
+        else {
+            $result.status | Should -BeExactly 'ready'
+            $raw = Join-Path (Split-Path -Parent $f.OutputPath) 'new.lua'
+            $path = Join-Path $f.StagingModPath 'Example_localization.lua'
+            Copy-Item -LiteralPath $path -Destination $raw
+            $null = & (Join-Path $scripts 'Apply-LocalizationWorkset.ps1') -WorksetPath $f.OutputPath -PassThru
+            (& (Join-Path $scripts 'Test-LocalizationWorksetReceipt.ps1') -WorksetPath $f.OutputPath -NewPath $raw -MergedPath $path `
+                -RepositoryRoot $f.RepositoryRoot -ExpectedBaseOid $f.BaseOid -ExpectedModRelativePath 'mods/Example' -PassThru).result | Should -BeExactly 'passed'
+        }
+    }
+
+    # Scenario: Safe prerequisites and a constant helper table precede the only returned table.
+    # Purpose: Scan only the returned constructor while retaining common MOD syntax and opaque calls.
+    It 'InterT73_ScansOnlyTheReturnTableAfterSafePrelude' {
+        $lua = 'local mod=get_mod("Example"); if not mod then return end; local Localize=Localize; local colors={red="r"}; local en="unused"; return {keep={en=Localize("loc_x")..helper("x"),["zh-tw"]=cf("保")}}'
+        $document = Read-CoverageLua $lua
+        $document.units.Count | Should -Be 1
+        (Get-LocalizationSourceCoverage $document).blockedReasons.Count | Should -Be 0
+        $document.units[0].key | Should -BeExactly 'keep'
+    }
+
+    # Scenario: Verify every OLD key in the main-file output on every consumer-gate platform.
+    # Purpose: Always run static survival assertions; also run the separate runtime harness when provided.
+    It 'InterT70_ChecksEveryOldZhTwKeyWithOptionalRuntimeEvidence' {
         $a = New-AppliedCoverageFixture
         $oldPath = Join-Path $fixtures 'LoadoutMonitor.old.lua'
-        $harness = Join-Path $TestDrive 'main-only.lua'
-        @'
-local function load_main(path)
-    local env = {pairs=pairs, type=type, tostring=tostring, string=string}
-    local chunk = assert(loadfile(path))
-    setfenv(chunk, env) -- no io, require, dofile, Mods or extra language files
-    return chunk()
-end
-local old, actual = load_main(arg[1]), load_main(arg[2])
-local count = 0
-for key, languages in pairs(old) do
-    if languages["zh-tw"] then
-        assert(actual[key] and actual[key]["zh-tw"] == languages["zh-tw"], "OLD zh-tw missing: "..key)
-        count = count + 1
-    end
-end
-assert(count == 7, "unexpected OLD inventory")
-for i=1,4 do assert(actual["player_Feats_order_"..i]["zh-tw"] == "欄位："..i) end
-print("verified "..count.." OLD zh-tw keys")
-'@ | Set-Content -LiteralPath $harness -Encoding utf8
-        $output = & $luaJit $harness $oldPath $a.path 2>&1
-        $LASTEXITCODE | Should -Be 0
-        ($output -join "`n") | Should -Match 'verified 7 OLD zh-tw keys'
+        $old = Get-LuaLocalizationDocument -Path $oldPath -SourceId 'coverage'
+        $actual = Get-LuaLocalizationDocument -Path $a.path -SourceId 'coverage'
+        $translated = @($old.units | Where-Object { $null -ne $_.zhTwExpression })
+        $translated.Count | Should -Be 7
+        foreach ($unit in $translated) {
+            $matches = @($actual.units | Where-Object unitId -CEQ $unit.unitId)
+            $matches.Count | Should -Be 1
+            $matches[0].zhTwExpression.canonical | Should -BeExactly $unit.zhTwExpression.canonical
+        }
+        Assert-LocalizationZhTwSurvival $old.units $actual.units $actual.units
+        $luaJit = if ($env:SYP700_LUAJIT) { $env:SYP700_LUAJIT } else {
+            $command = Get-Command luajit -CommandType Application -ErrorAction SilentlyContinue
+            if ($command) { $command.Source }
+        }
+        if ($luaJit) {
+            $output = & (Join-Path $PSScriptRoot 'runtime/LocalizationCoverage.LuaJIT.ps1') -OldPath $oldPath -MergedPath $a.path -LuaJit $luaJit
+            ($output -join "`n") | Should -Match 'verified 7 OLD zh-tw keys'
+        }
     }
 }
