@@ -380,6 +380,68 @@ Describe 'Localization source coverage and OLD zh-tw survival' {
         Assert-CoverageConsumersBlocked $f 'unsupported_generated_localization_call'
     }
 
+    # Scenario: A map selects a nested source using either a relative or absolute path.
+    # Purpose: Preserve exact evidence bytes and hashes within the map's containing directory.
+    It 'UnitT58_ReadsContainedDynamicEvidenceBytes: <Absolute>' -ForEach @(
+        @{ Absolute = $false }, @{ Absolute = $true }
+    ) {
+        $root = Join-Path $TestDrive ([guid]::NewGuid().ToString('N'))
+        $null = New-Item -ItemType Directory -Path (Join-Path $root 'source') -Force
+        $sourcePath = Join-Path $root 'source/mood_settings.lua'
+        Copy-Item (Join-Path $fixtures 'mood_settings.lua') $sourcePath
+        $mapPath = Join-Path $root 'map.json'
+        $map = Get-Content (Join-Path $fixtures 'mood-map.json') -Raw | ConvertFrom-Json -AsHashtable
+        $map.sourcePath = if ($Absolute) { $sourcePath } else { 'source/mood_settings.lua' }
+        Save-CoverageWorkset $map $mapPath
+        $evidence = Get-LocalizationDynamicListEvidence $mapPath
+        $evidence.sourcePath | Should -BeExactly $sourcePath
+        $evidence.sha256 | Should -BeExactly (Get-FileHash $mapPath).Hash.ToLowerInvariant()
+        $evidence.sourceSha256 | Should -BeExactly (Get-FileHash $sourcePath).Hash.ToLowerInvariant()
+        $evidence.rows.Count | Should -Be 2
+    }
+
+    # Scenario: Untrusted JSON points to a source beyond the selected map directory.
+    # Purpose: Reject traversal and absolute sibling-prefix escapes before parsing source bytes.
+    It 'UnitT59_RejectsDynamicSourceRootEscape: <Absolute>' -ForEach @(
+        @{ Absolute = $false }, @{ Absolute = $true }
+    ) {
+        $root = Join-Path $TestDrive ([guid]::NewGuid().ToString('N'))
+        $mapRoot = Join-Path $root 'map'
+        $outside = Join-Path $root 'map-other'
+        $null = New-Item -ItemType Directory -Path $mapRoot, $outside -Force
+        $sourcePath = Join-Path $outside 'mood_settings.lua'
+        [IO.File]::WriteAllText($sourcePath, 'must not be parsed')
+        $mapPath = Join-Path $mapRoot 'map.json'
+        $map = @{ schemaVersion = 1; entries = @{}; sourcePath = if ($Absolute) { $sourcePath } else { '../map-other/mood_settings.lua' } }
+        Save-CoverageWorkset $map $mapPath
+        { Get-LocalizationDynamicListEvidence $mapPath } | Should -Throw '*Path escapes its containing root*'
+    }
+
+    # Scenario: A directory link redirects the map or its otherwise-contained source.
+    # Purpose: Exercise physical path checks for both reads, also when reopening recorded evidence.
+    It 'UnitT59_RejectsDynamicEvidenceReparseAncestors: <LinkedInput>' -ForEach @(
+        @{ LinkedInput = 'map' }, @{ LinkedInput = 'source' }
+    ) {
+        $root = Join-Path $TestDrive ([guid]::NewGuid().ToString('N'))
+        $outside = Join-Path $TestDrive ([guid]::NewGuid().ToString('N'))
+        $null = New-Item -ItemType Directory -Path $root, $outside -Force
+        $link = Join-Path $root 'redirect'
+        $linkType = if ($IsWindows) { 'Junction' } else { 'SymbolicLink' }
+        $null = New-Item -ItemType $linkType -Path $link -Target $outside
+        try {
+            Copy-Item (Join-Path $fixtures 'mood_settings.lua') (Join-Path $outside 'mood_settings.lua')
+            $map = Get-Content (Join-Path $fixtures 'mood-map.json') -Raw | ConvertFrom-Json -AsHashtable
+            $mapPath = if ($LinkedInput -ceq 'map') { Join-Path $link 'map.json' } else { Join-Path $root 'map.json' }
+            if ($LinkedInput -ceq 'source') { $map.sourcePath = 'redirect/mood_settings.lua' }
+            Save-CoverageWorkset $map $mapPath
+            { Get-LocalizationDynamicListEvidence $mapPath } | Should -Throw "*Dynamic list $LinkedInput path contains a symlink or reparse point*"
+            $recorded = @{ dynamicList = @{ path = $mapPath } }
+            { Assert-LocalizationSourceCoverage -Recorded $recorded -Document @{} -Side 'NEW' } |
+                Should -Throw "*Dynamic list $LinkedInput path contains a symlink or reparse point*"
+        }
+        finally { Remove-Item -LiteralPath $link -Force }
+    }
+
     # Scenario: A game list contains a mood absent from the mapping, or the entire mapping is unavailable.
     # Purpose: Never accept an English runtime fallback as complete dynamic localization coverage.
     It 'InterT60_BlocksMoodGapsAndListsCandidates: <Case>' -ForEach @(

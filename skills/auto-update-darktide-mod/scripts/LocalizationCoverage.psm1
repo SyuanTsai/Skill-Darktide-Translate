@@ -4,16 +4,26 @@
 Set-StrictMode -Version Latest
 
 Import-Module (Join-Path $PSScriptRoot 'LuaLocalizationScanner.psm1') -Scope Local
+Import-Module (Join-Path $PSScriptRoot 'PathSafety.psm1') -Scope Local -ErrorAction Stop
 
 function Get-LocalizationDynamicListEvidence {
     param([string] $Path)
     if (-not $Path) { return }
     $full = [IO.Path]::GetFullPath($Path)
+    # The caller selects the map, but neither it nor its ancestors may redirect reads.
+    # Repeat these checks when evidence is reopened from a serialized workset.
+    if (Test-PortableReparseItem -Path $full -Label 'Dynamic list map') {
+        throw 'Dynamic list map path contains a symlink or reparse point.'
+    }
     $bytes = [IO.File]::ReadAllBytes($full)
     $map = [Text.UTF8Encoding]::new($false, $true).GetString($bytes) | ConvertFrom-Json -AsHashtable
     if ($map['schemaVersion'] -ne 1 -or $map['entries'] -isnot [Collections.IDictionary] -or
         [string]::IsNullOrWhiteSpace([string]$map['sourcePath'])) { throw 'dynamic_list_mapping_invalid' }
-    $source = [IO.Path]::GetFullPath([string]$map.sourcePath, (Split-Path -Parent $full))
+    # sourcePath is untrusted JSON: it cannot grant access outside the map directory.
+    $source = Resolve-PortableContainedPath -Root (Split-Path -Parent $full) -Path ([string]$map.sourcePath)
+    if (Test-PortableReparseItem -Path $source -Label 'Dynamic list source') {
+        throw 'Dynamic list source path contains a symlink or reparse point.'
+    }
     $sourceBytes = [IO.File]::ReadAllBytes($source)
     $keys = @(Get-LuaMoodListKeys $sourceBytes)
     $rows = @(foreach ($key in $keys) {

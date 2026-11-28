@@ -54,6 +54,7 @@ $runtimePowerShellFiles = @(
     'skills/auto-update-darktide-mod/scripts/Finalize-LocalizationWorksetEvidence.ps1',
     'skills/auto-update-darktide-mod/scripts/Finalize-ModUpdateMerge.ps1',
     'skills/auto-update-darktide-mod/scripts/Invoke-ModUpdateQueue.ps1',
+    'skills/auto-update-darktide-mod/scripts/LocalizationCoverage.psm1',
     'skills/auto-update-darktide-mod/scripts/LocalizationWorksetContract.psm1',
     'skills/auto-update-darktide-mod/scripts/LuaLocalizationScanner.psm1',
     'skills/auto-update-darktide-mod/scripts/New-LocalizationWorkset.ps1',
@@ -66,11 +67,17 @@ $runtimePowerShellFiles = @(
     'skills/auto-update-darktide-mod/scripts/Test-SourceReceipt.ps1',
     'skills/auto-update-darktide-mod/scripts/mod-update.ps1'
 )
-$protectedRuntimePowerShellInventorySha256 = '5a0cce2f7eb034b02625a6bbd3b0d81c59d98da7faa7b8c21be5b9c221235d86'
+# SHA-256 of ordinal-sorted repository-relative paths (forward slashes), joined by LF
+# without a trailing newline and encoded as UTF-8 without BOM; not file-content hashes.
+$protectedRuntimePowerShellInventorySha256 = 'da78b46e498ccae0fe1c97efb91a7d12289caed7935ca972614804d1d1376ab4'
 $scopedFiles = @($runtimePowerShellFiles)
 
 # Exact reviewed runtime function-level inventory. Format: file|function|call|count.
+# LocalizationCoverage reads exact map/source bytes for strict UTF-8 parsing and SHA-256.
+# Both reads follow PathSafety reparse checks (including ancestors); the JSON sourcePath
+# is additionally confined to the caller-selected map directory before reading.
 $reviewedPathnameCallAllowances = @'
+skills/auto-update-darktide-mod/scripts/LocalizationCoverage.psm1|Get-LocalizationDynamicListEvidence|IO.File::ReadAllBytes|2
 skills/auto-update-darktide-mod/scripts/LocalizationWorksetContract.psm1|Read-LocalizationRuleFile|Get-Item|1
 skills/auto-update-darktide-mod/scripts/LocalizationWorksetContract.psm1|Read-LocalizationRuleFile|IO.File::ReadAllBytes|1
 skills/auto-update-darktide-mod/scripts/LocalizationWorksetContract.psm1|Read-ReviewedTerminologyRequest|IO.File::Open|1
