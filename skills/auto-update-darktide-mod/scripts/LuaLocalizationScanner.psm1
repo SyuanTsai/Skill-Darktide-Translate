@@ -798,7 +798,7 @@ function Add-LuaGeneratedTable {
     $templatePath = '$.' + $templateKey
     if (-not $Context.tableCache.ContainsKey($TableIndex)) {
         $tableUnits = [Collections.Generic.List[object]]::new()
-        $null = Read-LuaTable -Text $Context.text -Tokens $Context.tokens -OpenIndex $TableIndex -ContainerPath '$' -AssignedKey $templateKey -SourceId $Context.sourceId -Units $tableUnits -BomLength $Context.bomLength
+        $null = Read-LuaTable -Text $Context.text -Tokens $Context.tokens -OpenIndex $TableIndex -ContainerPath '$' -AssignedKey $templateKey -SourceId $Context.sourceId -Units $tableUnits -BomLength $Context.bomLength -SourceGaps $Context.sourceGaps
         $Context.tableCache.Add($TableIndex, $tableUnits)
     }
     Set-LuaOverwrittenDescendants $Context $Key
@@ -2032,10 +2032,23 @@ function Get-LuaLocalizationDocument {
         # Inventory language fields independently of emitted units. A partial parse
         # must not conceal an unconsumed language table (including helper inputs).
         $uncovered = [Collections.Generic.List[object]]::new()
+        $fieldContexts = [Collections.Generic.Stack[string]]::new()
         for ($index = 0; $index -lt ($tokens.Count - 1); $index++) {
             Invoke-LuaScannerProgressHeartbeat
+            if ($tokens[$index].type -cne 'string') {
+                switch -CaseSensitive ($tokens[$index].text) {
+                    { $_ -cin @('{', '(', '[', 'function', 'if', 'do', 'repeat') } { $fieldContexts.Push($_) }
+                    { $_ -cin @('}', ')', ']', 'end', 'until') } { if ($fieldContexts.Count) { $null = $fieldContexts.Pop() } }
+                }
+            }
             $language = $null
-            if ($tokens[$index].text -ceq 'en' -and $tokens[$index + 1].text -ceq '=') { $language = 'en' }
+            # A bare identifier assignment is a language field only at the start
+            # of a constructor field, not a local or a statement in a function.
+            if ($tokens[$index].type -ceq 'identifier' -and $tokens[$index].text -ceq 'en' -and
+                $tokens[$index + 1].text -ceq '=' -and $index -gt 0 -and
+                ($tokens[$index - 1].text -ceq '.' -or
+                    ($tokens[$index - 1].text -cin @('{', ',', ';') -and
+                        $fieldContexts.Count -gt 0 -and $fieldContexts.Peek() -ceq '{'))) { $language = 'en' }
             elseif ($tokens[$index].type -ceq 'string' -and $index -gt 0 -and ($index + 2) -lt $tokens.Count -and
                 $tokens[$index - 1].text -ceq '[' -and $tokens[$index + 1].text -ceq ']' -and $tokens[$index + 2].text -ceq '=') {
                 $name = ConvertFrom-LuaKeyString $tokens[$index].text

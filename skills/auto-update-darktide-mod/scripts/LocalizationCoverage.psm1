@@ -114,6 +114,8 @@ function Assert-LocalizationZhTwSurvival {
     }
     $outputs = [Collections.Generic.Dictionary[string, object]]::new([StringComparer]::Ordinal)
     foreach ($unit in $OutputUnits) { $outputs[$unit.unitId] = $unit }
+    $originals = [Collections.Generic.Dictionary[string, object]]::new([StringComparer]::Ordinal)
+    foreach ($unit in $OldUnits) { $originals[$unit.unitId] = $unit }
     foreach ($entry in $actual) {
         if ($entry.reason -ceq 'deleted_in_new_source') { continue }
         $output = if ($outputs.ContainsKey($entry.unitId)) { $outputs[$entry.unitId] }
@@ -121,7 +123,7 @@ function Assert-LocalizationZhTwSurvival {
             throw "OLD zh-tw survival failed: $($entry.key) (missing translation or unproven output)"
         }
         if ($entry.reason -ceq 'preserve_old_zh_tw' -and
-            ($entry.oldExpression -replace '\r\n', "`n") -cne ($output.zhTwExpression.raw -replace '\r\n', "`n")) {
+            $originals[$entry.unitId].zhTwExpression.canonical -cne $output.zhTwExpression.canonical) {
             throw "OLD zh-tw survival failed: $($entry.key) (unchanged source lost its original translation)"
         }
     }
