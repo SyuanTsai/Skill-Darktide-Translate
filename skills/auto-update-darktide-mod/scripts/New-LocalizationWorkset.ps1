@@ -153,7 +153,7 @@ function Assert-ContainedPath {
 function Assert-NoReparsePath {
     param([string] $Path, [string] $Root, [switch] $AllowMissing)
     $rawRoot = [IO.Path]::GetFullPath($Root)
-    $rootFull = if ($rawRoot -ceq [IO.Path]::GetPathRoot($rawRoot)) { $rawRoot } else { $rawRoot.TrimEnd([IO.Path]::DirectorySeparatorChar, [IO.Path]::AltDirectorySeparatorChar) }
+    $rootFull = if ([string]::Equals($rawRoot, [IO.Path]::GetPathRoot($rawRoot))) { $rawRoot } else { $rawRoot.TrimEnd([IO.Path]::DirectorySeparatorChar, [IO.Path]::AltDirectorySeparatorChar) }
     $current = [IO.Path]::GetFullPath($Path)
     $comparison = Get-PortablePathComparison -Root $rootFull
     if (-not $current.Equals($rootFull, $comparison) -and
@@ -212,9 +212,9 @@ function New-UnitRecord {
     elseif ([bool]$NewUnit.sourceExpression.isFullyLocaleResolvedExpression -and $null -eq $oldZhTw -and $null -eq $newZhTw) { $changeType = 'localized_source'; $action = 'NONE' }
     elseif ($null -eq $OldUnit) { $changeType = 'new_key'; $action = 'AI_REQUIRED' }
     elseif ($null -eq $oldZhTw -and $null -eq $newZhTw) { $changeType = 'missing_zh_tw'; $action = 'AI_REQUIRED' }
-    elseif ($oldSource -ceq $newSource -and $oldZhTw -ceq $newZhTw) { $changeType = 'unchanged'; $action = 'NONE' }
-    elseif ($oldSource -ceq $newSource) { $changeType = 'zh_tw_only_changed'; $action = 'RESTORE_OLD_ZH_TW' }
-    elseif ($oldZhTw -ceq $newZhTw) { $changeType = 'source_changed_translation_unchanged'; $action = 'AI_REQUIRED' }
+    elseif ([string]::Equals($oldSource, $newSource) -and [string]::Equals($oldZhTw, $newZhTw)) { $changeType = 'unchanged'; $action = 'NONE' }
+    elseif ([string]::Equals($oldSource, $newSource)) { $changeType = 'zh_tw_only_changed'; $action = 'RESTORE_OLD_ZH_TW' }
+    elseif ([string]::Equals($oldZhTw, $newZhTw)) { $changeType = 'source_changed_translation_unchanged'; $action = 'AI_REQUIRED' }
     else { $changeType = 'source_and_translation_changed'; $action = 'AI_REQUIRED' }
 
     $writeBlockReason = Get-LocalizationWorksetWriteBlockReason -Action $action -OldUnit $OldUnit -NewUnit $NewUnit -SharedNewTable:$SharedNewTable
@@ -224,8 +224,8 @@ function New-UnitRecord {
             $sidecarValue = $null
             if ($null -ne $Sidecar -and $null -ne $Sidecar.values -and $Sidecar.values.TryGetValue([string]$NewUnit.key, [ref]$sidecarValue)) {
                 if ($null -ne $OldUnit -and $OldUnit.Contains('positionalZhTwValue')) {
-                    if ($OldUnit.positionalZhTwValue -cne $sidecarValue) { $blockedReason = 'generated_sidecar_zh_tw_differs_from_old' }
-                    elseif ($oldSource -cne $newSource) { $blockedReason = 'generated_sidecar_preserves_old_zh_tw_with_changed_source' }
+                    if (-not [string]::Equals($OldUnit.positionalZhTwValue, $sidecarValue)) { $blockedReason = 'generated_sidecar_zh_tw_differs_from_old' }
+                    elseif (-not [string]::Equals($oldSource, $newSource)) { $blockedReason = 'generated_sidecar_preserves_old_zh_tw_with_changed_source' }
                     else { $blockedReason = 'generated_zh_tw_preserved_in_sidecar' }
                 }
                 else { $blockedReason = 'generated_sidecar_zh_tw_without_old_positional_value' }
@@ -247,7 +247,7 @@ function New-UnitRecord {
         changeType = $changeType
         action = $action
         blockedReason = $blockedReason
-        reviewStatus = if ($action -eq 'AI_REQUIRED') { 'pending' } else { 'not-required' }
+        reviewStatus = if ([string]::Equals($action, 'AI_REQUIRED')) { 'pending' } else { 'not-required' }
         suggestedZhTwExpression = $null
     }
 }
@@ -257,7 +257,7 @@ $stagingRoot = [IO.Path]::GetFullPath($StagingModPath)
 $outputFull = [IO.Path]::GetFullPath($OutputPath)
 if (-not (Test-Path -LiteralPath $repository -PathType Container)) { throw 'RepositoryRoot does not exist.' }
 if (-not (Test-Path -LiteralPath $stagingRoot -PathType Container)) { throw 'StagingModPath does not exist.' }
-if ((Split-Path -Leaf $outputFull) -cne 'localization-workset.json' -or (Split-Path -Leaf (Split-Path -Parent $outputFull)) -cne 'review-artifacts') {
+if (-not [string]::Equals((Split-Path -Leaf $outputFull), 'localization-workset.json') -or -not [string]::Equals((Split-Path -Leaf (Split-Path -Parent $outputFull)), 'review-artifacts')) {
     throw 'Localization workset must be review-artifacts/localization-workset.json.'
 }
 $outputParent = Split-Path -Parent $outputFull
@@ -268,7 +268,7 @@ $rawModPath = $ModRelativePath.Replace('\', '/')
 $normalizedModPath = $rawModPath.Trim('/')
 $modPathSegments = @($normalizedModPath -split '/')
 if ([string]::IsNullOrWhiteSpace($normalizedModPath) -or [IO.Path]::IsPathRooted($rawModPath) -or
-    @($modPathSegments | Where-Object { [string]::IsNullOrWhiteSpace($_) -or $_ -in @('.', '..') }).Count -ne 0) {
+    @($modPathSegments | Where-Object { [string]::IsNullOrWhiteSpace($_) -or @('.', '..').Contains($_) }).Count -ne 0) {
     throw 'ModRelativePath is invalid.'
 }
 $resolvedBaseOid = (Invoke-GitText -WorkingDirectory $repository -Arguments @('rev-parse', "$BaseOid^{commit}")).output.Trim()
@@ -281,20 +281,20 @@ $existingWorkset = if (Test-Path -LiteralPath $outputFull -PathType Leaf) {
 if ($existingWorkset) {
     if ($existingWorkset.generatorVersion -eq 2) {
         if ([string]::IsNullOrWhiteSpace([string]$existingWorkset.immutableContractSha256) -or
-            (Get-ImmutableWorksetContractSha256 -Workset $existingWorkset) -cne [string]$existingWorkset.immutableContractSha256) {
+            -not [string]::Equals((Get-ImmutableWorksetContractSha256 -Workset $existingWorkset), [string]$existingWorkset.immutableContractSha256)) {
             throw 'Existing localization workset immutable contract changed.'
         }
         $binding = $existingWorkset.translationBinding
-        if (($PSBoundParameters.ContainsKey('TranslationMode') -and $TranslationMode -ne $binding.mode) -or
-            ($PSBoundParameters.ContainsKey('ModelId') -and $ModelId -cne $binding.modelId)) {
+        if (($PSBoundParameters.ContainsKey('TranslationMode') -and -not [string]::Equals($TranslationMode, $binding.mode, [StringComparison]::OrdinalIgnoreCase)) -or
+            ($PSBoundParameters.ContainsKey('ModelId') -and -not [string]::Equals($ModelId, $binding.modelId))) {
             throw 'Existing localization workset translation binding differs from the requested mode or model.'
         }
         $TranslationMode = $binding.mode
         $ModelId = $binding.modelId
     }
     foreach ($unit in @($existingWorkset.units)) {
-        if ([string]$unit.action -cne 'AI_REQUIRED' -and
-            ([string]$unit.reviewStatus -cne 'not-required' -or $null -ne $unit.suggestedZhTwExpression)) {
+        if (-not [string]::Equals([string]$unit.action, 'AI_REQUIRED') -and
+            (-not [string]::Equals([string]$unit.reviewStatus, 'not-required') -or $null -ne $unit.suggestedZhTwExpression)) {
             throw ('Localization review fields were edited outside AI_REQUIRED: {0}' -f ([string]$unit.unitId))
         }
     }
@@ -306,20 +306,20 @@ $dynamicList = if ($null -eq $existingWorkset -or $existingWorkset.new.Contains(
     Get-LocalizationWorksetDynamicList $existingWorkset $DynamicListMapPath
 }
 $moodNames = @(if ($null -ne $dynamicList -and $dynamicList.Contains('rows')) { $dynamicList.rows | ForEach-Object name })
-if ($existingWorkset -and [string]$existingWorkset.status -in @('applying', 'applied')) {
-    if ([string]$existingWorkset.baseOid -cne $resolvedBaseOid -or [string]$existingWorkset.sourceId -cne $sourceIdentity -or
-        [string]$existingWorkset.modRelativePath -cne $normalizedModPath) {
+if ($existingWorkset -and @('applying', 'applied').Contains([string]$existingWorkset.status)) {
+    if (-not [string]::Equals([string]$existingWorkset.baseOid, $resolvedBaseOid) -or -not [string]::Equals([string]$existingWorkset.sourceId, $sourceIdentity) -or
+        -not [string]::Equals([string]$existingWorkset.modRelativePath, $normalizedModPath)) {
         throw 'Existing applying or applied localization workset belongs to a different immutable input tuple.'
     }
     if ([string]::IsNullOrWhiteSpace([string]$existingWorkset.immutableContractSha256) -or
-        (Get-ImmutableWorksetContractSha256 -Workset $existingWorkset) -cne [string]$existingWorkset.immutableContractSha256) {
+        -not [string]::Equals((Get-ImmutableWorksetContractSha256 -Workset $existingWorkset), [string]$existingWorkset.immutableContractSha256)) {
         throw 'Existing localization workset immutable contract changed.'
     }
-    $expectedApplyStatus = if ([string]$existingWorkset.status -ceq 'applied') { 'applied' } else { 'pending' }
+    $expectedApplyStatus = if ([string]::Equals([string]$existingWorkset.status, 'applied')) { 'applied' } else { 'pending' }
     if (-not $existingWorkset.Contains('apply') -or -not $existingWorkset.apply -or
-        [string]$existingWorkset.apply.status -cne $expectedApplyStatus -or
-        [string]$existingWorkset.apply.inputSha256 -cne [string]$existingWorkset.new.sha256 -or
-        [string]$existingWorkset.apply.reviewContractSha256 -cne (Get-ReviewWorksetContractSha256 -Workset $existingWorkset) -or
+        -not [string]::Equals([string]$existingWorkset.apply.status, $expectedApplyStatus) -or
+        -not [string]::Equals([string]$existingWorkset.apply.inputSha256, [string]$existingWorkset.new.sha256) -or
+        -not [string]::Equals([string]$existingWorkset.apply.reviewContractSha256, (Get-ReviewWorksetContractSha256 -Workset $existingWorkset)) -or
         [string]$existingWorkset.apply.outputSha256 -notmatch '^[0-9a-f]{64}$' -or [int64]$existingWorkset.apply.outputSize -lt 0) {
         throw 'Existing applying or applied localization workset review contract or apply receipt changed.'
     }
@@ -332,20 +332,21 @@ if ($existingWorkset -and [string]$existingWorkset.status -in @('applying', 'app
     if (-not (Test-Path -LiteralPath $existingNewPath -PathType Leaf)) { throw 'Existing applying or applied localization workset output is missing.' }
     $existingNewBytes = Read-FileBytesWithHeartbeat -Path $existingNewPath
     $existingNewSha = Get-Sha256Bytes -Bytes $existingNewBytes
-    $allowedHashes = if ([string]$existingWorkset.status -ceq 'applying') {
+    $allowedHashes = if ([string]::Equals([string]$existingWorkset.status, 'applying')) {
         @([string]$existingWorkset.apply.inputSha256, [string]$existingWorkset.apply.outputSha256)
     }
     else { @([string]$existingWorkset.apply.outputSha256) }
-    if ($existingNewSha -cnotin $allowedHashes -or
-        ($existingNewSha -ceq [string]$existingWorkset.apply.inputSha256 -and $existingNewBytes.LongLength -ne [int64]$existingWorkset.new.size) -or
-        ($existingNewSha -ceq [string]$existingWorkset.apply.outputSha256 -and $existingNewBytes.LongLength -ne [int64]$existingWorkset.apply.outputSize)) {
+    if (-not @($allowedHashes).Contains($existingNewSha) -or
+        ([string]::Equals($existingNewSha, [string]$existingWorkset.apply.inputSha256) -and $existingNewBytes.LongLength -ne [int64]$existingWorkset.new.size) -or
+        ([string]::Equals($existingNewSha, [string]$existingWorkset.apply.outputSha256) -and $existingNewBytes.LongLength -ne [int64]$existingWorkset.apply.outputSize)) {
         throw 'Existing applying or applied localization workset output changed.'
     }
+    $termEdit = $null
     if ($existingWorkset.new.Contains('coverage')) {
         $proofOldBytes = Get-LocalizationGitBlobBytes -WorkingDirectory $repository -Object ($resolvedBaseOid + ':' + $existingWorkset.old.path) -HeartbeatAction $HeartbeatAction
         $proofNewBytes = [Convert]::FromBase64String($existingWorkset.new.coverageInputBase64)
-        if ((Get-Sha256Bytes $proofOldBytes) -cne $existingWorkset.old.sha256 -or
-            (Get-Sha256Bytes $proofNewBytes) -cne $existingWorkset.new.sha256) { throw 'Localization coverage source snapshot hash mismatch.' }
+        if (-not [string]::Equals((Get-Sha256Bytes $proofOldBytes), $existingWorkset.old.sha256) -or
+            -not [string]::Equals((Get-Sha256Bytes $proofNewBytes), $existingWorkset.new.sha256)) { throw 'Localization coverage source snapshot hash mismatch.' }
         $proofOld = Get-LuaLocalizationDocument -Bytes $proofOldBytes -SourceId $sourceIdentity -SyntaxCompilerForTest $SyntaxCompilerForTest -LuaJitPath $LuaJitPath -MoodNames $moodNames
         $proofNew = Get-LuaLocalizationDocument -Bytes $proofNewBytes -SourceId $sourceIdentity -SyntaxCompilerForTest $SyntaxCompilerForTest -LuaJitPath $LuaJitPath -MoodNames $moodNames
         $proofOutput = Get-LuaLocalizationDocument -Bytes $existingNewBytes -SourceId $sourceIdentity -SyntaxCompilerForTest $SyntaxCompilerForTest -LuaJitPath $LuaJitPath -MoodNames $moodNames
@@ -353,7 +354,6 @@ if ($existingWorkset -and [string]$existingWorkset.status -in @('applying', 'app
         Assert-LocalizationSourceCoverage $existingWorkset.new.coverage $proofNew 'NEW' $proofOld -DynamicList $dynamicList
         $proofCoverage = Get-LocalizationSourceCoverage $proofOutput $dynamicList $proofNew
         Assert-LocalizationSourceCoverage $proofCoverage $proofOutput 'OUTPUT' $proofNew -DynamicList $dynamicList
-        $termEdit = $null
         $terminologyRequested = @('TerminologyRequestPath', 'ExpectedNexusId', 'ExpectedMainFileId').Where({ $PSBoundParameters.ContainsKey($_) }).Count -gt 0
         $recordedTerminology = $existingWorkset.apply.Contains('terminologyCorrection')
         if ($recordedTerminology -ne $terminologyRequested -or
@@ -371,8 +371,8 @@ if ($existingWorkset -and [string]$existingWorkset.status -in @('applying', 'app
                 -RunRoot $runRoot -BaseOid $resolvedBaseOid -ModRelativePath $normalizedModPath -NexusId $ExpectedNexusId -MainFileId $ExpectedMainFileId
             Assert-LocalizationTranslationBinding -Binding $existingWorkset.translationBinding -RepositoryRoot $repository `
                 -BaseOid $resolvedBaseOid -ModRelativePath $normalizedModPath -HeartbeatAction $HeartbeatAction
-            if ((Get-Sha256Bytes (Read-FileBytesWithHeartbeat $rawPath)) -cne $existingWorkset.new.sha256 -or
-                $request.requestSha256 -cne $existingWorkset.apply.terminologyCorrection.requestSha256) {
+            if (-not [string]::Equals((Get-Sha256Bytes (Read-FileBytesWithHeartbeat $rawPath)), $existingWorkset.new.sha256) -or
+                -not [string]::Equals($request.requestSha256, $existingWorkset.apply.terminologyCorrection.requestSha256)) {
                 throw 'Repeated New reviewed terminology request or raw NEW evidence changed.'
             }
             $locator = $request.terminologyCorrection
@@ -382,14 +382,26 @@ if ($existingWorkset -and [string]$existingWorkset.status -in @('applying', 'app
         }
         # Pending application can still contain raw NEW. Validate survival only
         # when these bytes are the recorded output, as Apply does on retry.
-        if ($existingNewSha -ceq [string]$existingWorkset.apply.outputSha256) {
+        if ([string]::Equals($existingNewSha, [string]$existingWorkset.apply.outputSha256)) {
             $newCoverage = Get-LocalizationSourceCoverage $proofNew $dynamicList $proofOld
-            $reviewSimplified = $existingWorkset['positionalLabelReview'] -ceq 'zh-cn-changes'
+            $reviewSimplified = [string]::Equals($existingWorkset['positionalLabelReview'], 'zh-cn-changes')
             Assert-LocalizationZhTwSurvival $proofOld.units $proofNew.units $proofOutput.units -Recorded $existingWorkset.new.zhTwSurvival `
                 -ReviewSimplifiedChanges:$reviewSimplified -ReviewedTerminologyEdit $termEdit -NewCoverage $newCoverage
             Assert-LocalizationWorksetPositionalOutput $proofNew $proofOutput $existingWorkset.units -ReviewSimplifiedChanges:$reviewSimplified
         }
+    } else {
+        $proofNewBytes = Get-LocalizationWorksetLegacyInput -Workset $existingWorkset -CurrentBytes $existingNewBytes -CurrentSha256 $existingNewSha `
+            -RunRoot (Split-Path -Parent $outputParent) -ReadBytes { param($path) Read-FileBytesWithHeartbeat -Path $path } -HeartbeatAction $HeartbeatAction
+        $proofNew = Get-LuaLocalizationDocument -Bytes $proofNewBytes -SourceId $sourceIdentity -HeartbeatAction $HeartbeatAction `
+            -SyntaxCompilerForTest $SyntaxCompilerForTest -LuaJitPath $LuaJitPath
     }
+    if ($existingWorkset.new.Contains('zhTwSidecar')) {
+        $proofNew.units = @($proofNew.units | Where-Object { -not $_['conditionalZhTwSidecar'] })
+    }
+    $outputCheck = if ([string]::Equals($existingNewSha, [string]$existingWorkset.apply.outputSha256)) { @{ OutputBytes = $existingNewBytes } } else { @{} }
+    $plan = Get-LocalizationWorksetApplyPlan -Workset $existingWorkset -Before $proofNew -OriginalBytes $proofNewBytes -TermEdit $termEdit `
+        -HeartbeatAction $HeartbeatAction -SyntaxCompilerForTest $SyntaxCompilerForTest -LuaJitPath $LuaJitPath
+    Assert-LocalizationWorksetApplyPlan -Plan $plan -Receipt $existingWorkset.apply @outputCheck -HeartbeatAction $HeartbeatAction
     Write-Result -Workset $existingWorkset -Value ([ordered]@{ result = 'passed'; coverageAssurance = if ($existingWorkset.new.Contains('coverage')) { 'document-proof-v2' } else { 'legacy-no-document-proof' }; status = [string]$existingWorkset.status; idempotent = $true; path = $outputFull; sha256 = Get-FileSha256 -Path $outputFull; unitCount = @($existingWorkset.units).Count })
     return
 }
@@ -397,7 +409,7 @@ if ($existingWorkset -and [string]$existingWorkset.status -in @('applying', 'app
 $oldListing = (Invoke-GitText -WorkingDirectory $repository -Arguments @('-c', 'core.quotePath=false', 'ls-tree', '-r', '--name-only', $resolvedBaseOid, '--', $normalizedModPath)).output
 $oldPaths = @(
     $oldListing -split "`r?`n" |
-        Where-Object { $_ -and [IO.Path]::GetFileName($_) -like '*_localization.lua' }
+        Where-Object { $_ -and [IO.Path]::GetFileName($_).EndsWith('_localization.lua', [StringComparison]::OrdinalIgnoreCase) }
 )
 if ($oldPaths.Count -ne 1) {
     Write-Result -Value ([ordered]@{ result = 'blocked'; status = 'blocked'; reason = 'localization_entry_not_unique'; oldCount = $oldPaths.Count })
@@ -405,7 +417,7 @@ if ($oldPaths.Count -ne 1) {
 }
 $newFiles = @(Get-ChildItem -LiteralPath $stagingRoot -File -Recurse | ForEach-Object {
     Invoke-Heartbeat
-    if ($_.Name -like '*_localization.lua') { $_ }
+    if ($_.Name.EndsWith('_localization.lua', [StringComparison]::OrdinalIgnoreCase)) { $_ }
 })
 if ($newFiles.Count -ne 1) {
     Write-Result -Value ([ordered]@{ result = 'blocked'; status = 'blocked'; reason = 'localization_entry_not_unique'; newCount = $newFiles.Count })
@@ -447,7 +459,7 @@ if ($newDocument.Contains('zhTwSidecarPath')) {
     $sidecarReason = if (-not $newDocument.zhTwSidecarLocaleBindingProven) { 'generated_sidecar_locale_binding_unproven' }
         else { 'generated_sidecar_path_unproven' }
     $sidecarEvidence = [ordered]@{ loaderPath = $loaderPath; blockedReason = $sidecarReason }
-    if ($newDocument.zhTwSidecarLocaleBindingProven -and $loaderPath -ceq $expectedLoaderPath) {
+    if ($newDocument.zhTwSidecarLocaleBindingProven -and [string]::Equals($loaderPath, $expectedLoaderPath)) {
         $sidecarPath = Assert-ContainedPath -Candidate (Join-Path $stagingRoot $sidecarPathWithinMod) -Root $stagingRoot
         $sidecarEvidence = [ordered]@{ loaderPath = $loaderPath; path = $sidecarPath; blockedReason = 'generated_sidecar_missing' }
         Assert-NoReparsePath -Path $sidecarPath -Root $stagingRoot -AllowMissing
@@ -485,13 +497,13 @@ $newOutputKeys = [Collections.Generic.HashSet[string]]::new([StringComparer]::Or
 $sharedOffsets = Get-LocalizationWorksetSharedTableOffsets -Units $newDocument.units
 foreach ($unit in @($newDocument.units)) {
     $newById[[string]$unit.unitId] = $unit
-    if ($unit.containerPath -ceq '$') { $null = $newOutputKeys.Add([string]$unit.key) }
+    if ([string]::Equals($unit.containerPath, '$')) { $null = $newOutputKeys.Add([string]$unit.key) }
 }
 if ($null -ne $sidecar -and $null -ne $sidecar.values) {
     $sidecarEvidence.unpairedKeys = @($sidecar.values.Keys | Where-Object { -not $newOutputKeys.Contains($_) } | Sort-Object -CaseSensitive)
 }
 $reviewSimplified = if ($PSBoundParameters.ContainsKey('ReviewPositionalLabelChanges')) { [bool]$ReviewPositionalLabelChanges }
-    else { $null -ne $existingWorkset -and $existingWorkset['positionalLabelReview'] -ceq 'zh-cn-changes' }
+    else { $null -ne $existingWorkset -and [string]::Equals($existingWorkset['positionalLabelReview'], 'zh-cn-changes') }
 $records = [Collections.Generic.List[object]]::new()
 foreach ($newUnit in @($newDocument.units)) {
     $oldUnit = if ($oldById.ContainsKey([string]$newUnit.unitId)) { $oldById[[string]$newUnit.unitId] } else { $null }
@@ -509,7 +521,7 @@ foreach ($oldUnit in @($oldDocument.units)) {
 }
 $counts = [ordered]@{}
 foreach ($name in @('unchanged', 'localized_source', 'missing_zh_tw', 'zh_tw_only_changed', 'source_changed_translation_unchanged', 'source_and_translation_changed', 'new_key', 'deleted_key', 'blocked')) {
-    $counts[$name] = @($records | Where-Object { $_.changeType -ceq $name }).Count
+    $counts[$name] = @($records | Where-Object { [string]::Equals($_.changeType, $name) }).Count
 }
 $workset = [ordered]@{
     schemaVersion = 1
@@ -541,7 +553,7 @@ if ($workset.generatorVersion -eq 2) {
 }
 if ($reviewSimplified) { $workset.positionalLabelReview = 'zh-cn-changes' }
 $workset.immutableContractSha256 = Get-ImmutableWorksetContractSha256 -Workset $workset
-$blockedExplanation = if ($workset.status -ceq 'blocked') {
+$blockedExplanation = if ([string]::Equals($workset.status, 'blocked')) {
     $reasons = @($records | Where-Object blockedReason | ForEach-Object { $_.key + ': ' + $_.blockedReason })
     foreach ($side in @('old', 'new')) {
         if ($workset[$side].Contains('coverage')) {
@@ -553,16 +565,16 @@ $blockedExplanation = if ($workset.status -ceq 'blocked') {
 
 if ($existingWorkset) {
     $existing = $existingWorkset
-    if ($workset.status -ceq 'blocked' -and $existing.status -cne 'blocked') {
+    if ([string]::Equals($workset.status, 'blocked') -and -not [string]::Equals($existing.status, 'blocked')) {
         throw "Localization source coverage BLOCKED: $blockedExplanation"
     }
-    if ($existing.baseOid -cne $workset.baseOid -or $existing.sourceId -cne $workset.sourceId -or
-        $existing.old.sha256 -cne $workset.old.sha256 -or $existing.new.sha256 -cne $workset.new.sha256) {
+    if (-not [string]::Equals($existing.baseOid, $workset.baseOid) -or -not [string]::Equals($existing.sourceId, $workset.sourceId) -or
+        -not [string]::Equals($existing.old.sha256, $workset.old.sha256) -or -not [string]::Equals($existing.new.sha256, $workset.new.sha256)) {
         throw 'Existing localization workset belongs to a different immutable input tuple.'
     }
     if ([string]::IsNullOrWhiteSpace([string]$existing.immutableContractSha256) -or
-        (Get-ImmutableWorksetContractSha256 -Workset $existing) -cne [string]$existing.immutableContractSha256 -or
-        [string]$existing.immutableContractSha256 -cne [string]$workset.immutableContractSha256) {
+        -not [string]::Equals((Get-ImmutableWorksetContractSha256 -Workset $existing), [string]$existing.immutableContractSha256) -or
+        -not [string]::Equals([string]$existing.immutableContractSha256, [string]$workset.immutableContractSha256)) {
         throw 'Existing localization workset immutable contract changed.'
     }
     Write-Result -Workset $existing -Value ([ordered]@{ result = 'passed'; coverageAssurance = if ($existing.new.Contains('coverage') -and $existing.new.coverage.version -eq 2) { 'document-proof-v2' } else { 'legacy-no-document-proof' }; status = $existing.status; reason = $blockedExplanation; idempotent = $true; path = $outputFull; sha256 = Get-FileSha256 -Path $outputFull; unitCount = @($existing.units).Count })

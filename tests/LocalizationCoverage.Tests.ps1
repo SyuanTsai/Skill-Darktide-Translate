@@ -1036,7 +1036,7 @@ Describe 'Localization source coverage and OLD zh-tw survival' {
         Assert-RehashedCoverageOutputBlocked $f $files ($output.Replace('"被擊倒"', '"偽造"')) 'unchanged source lost its original translation'
     }
 
-    It 'Restores a decoded mood long string into CRLF and exposes caller-supplied provenance' {
+    It 'Exposes caller-supplied provenance while restoring LF into CRLF' {
         $old = [IO.File]::ReadAllText((Join-Path $fixtures 'vfx_swapper.localized.lua')) -replace '\r\n', "`n"
         $new = $old.Replace('"被擊倒"', '"新"').Replace("`n", "`r`n")
         $old = $old.Replace('"被擊倒"', "[[舊`n名稱]]")
@@ -1059,6 +1059,152 @@ Describe 'Localization source coverage and OLD zh-tw survival' {
         $w.immutableContractSha256 = Get-ImmutableWorksetContractSha256 $w
         Save-CoverageWorkset $w $f.OutputPath
         Assert-RehashedCoverageOutputBlocked $f $files $output 'coverage differs from independently scanned NEW bytes'
+    }
+
+    It 'Proves PowerShell collation differs from ordinal Lua strings: <Character>' -ForEach @(
+        @{ Character = 'U+00AD'; CodePoint = 0x00AD }
+        @{ Character = 'U+200B'; CodePoint = 0x200B }
+    ) {
+        $ignorable = [string][char]$CodePoint
+        foreach ($pair in @(@("ta${ignorable}ble", 'table'), @("zh-${ignorable}tw", 'zh-tw'), @("${ignorable}舊", '舊'))) {
+            ($pair[0] -ceq $pair[1]) | Should -BeTrue
+            [string]::Equals($pair[0], $pair[1], [StringComparison]::Ordinal) | Should -BeFalse
+        }
+
+    }
+
+    It 'Blocks a confusable positional helper at every consumer: <Character>' -ForEach @(
+        @{ Character = 'U+00AD'; CodePoint = 0x00AD }
+        @{ Character = 'U+200B'; CodePoint = 0x200B }
+    ) {
+        $valid = $oldLua.Replace('generate_translation(common,nil,nil,common_order)', '')
+        $clean = New-CoverageFixture $valid $valid
+        $null = Assert-ReadyCoverageRoundTrip $clean 0
+        $guard = $valid.Replace('~= "table"', ('~= "ta' + [char]$CodePoint + 'ble"'))
+        $f = New-CoverageFixture $valid $guard
+        $result = & (Join-Path $scripts 'New-LocalizationWorkset.ps1') @f -PassThru
+        $result.status | Should -BeExactly 'blocked'
+        $result.reason | Should -BeLike '*unsupported_generated_localization_key*'
+        Assert-CoverageConsumersBlocked $f 'unsupported_generated_localization_key'
+    }
+
+    It 'Restores an exact named locale alongside a confusable locale: <Escape>' -ForEach @(
+        @{ Escape = '\194\173' }
+        @{ Escape = '\226\128\139' }
+    ) {
+        $old = 'return { title = { en = "Title", ["zh-tw"] = "正" } }'
+        $new = $old.Replace('zh-tw', ('zh-' + $Escape + 'tw'))
+        $f = New-CoverageFixture $old $new
+        $files = Assert-ReadyCoverageRoundTrip $f 1
+        $w = Get-Content $f.OutputPath -Raw | ConvertFrom-Json -AsHashtable
+        $w.units[0].new.zhTwExpression | Should -BeNullOrEmpty
+        $w.units[0].changeType | Should -BeExactly 'zh_tw_only_changed'
+        Assert-RehashedCoverageOutputBlocked $f $files $new 'missing translation or unproven output'
+    }
+
+    It 'Classifies an ignorable Lua mood byte as a translation change: <Escape>' -ForEach @(
+        @{ Escape = '\194\173' }
+        @{ Escape = '\226\128\139' }
+    ) {
+        $mood = [IO.File]::ReadAllText((Join-Path $fixtures 'vfx_swapper.localized.lua'))
+        $old = $mood.Replace('"被擊倒"', ('"' + $Escape + '舊"'))
+        $new = $mood.Replace('"被擊倒"', '"舊"')
+        $f = New-CoverageFixture $old $new
+        Add-MoodEvidence $f
+        $files = Assert-ReadyCoverageRoundTrip $f 1
+        [IO.File]::ReadAllText($files.path) | Should -BeExactly $old
+        $w = Get-Content $f.OutputPath -Raw | ConvertFrom-Json -AsHashtable
+        ($w.units | Where-Object key -CEQ 'hide_mood_vfx_knocked_down').changeType | Should -BeExactly 'zh_tw_only_changed'
+        Assert-RehashedCoverageOutputBlocked $f $files $new 'unchanged source lost its original translation'
+    }
+
+    It 'Keeps ordinally distinct named unit IDs in the Apply inventory' {
+        $lua = 'return { title={en="Title",["zh-tw"]="正"}, ["ti\194\173tle"]={en="Other",["zh-tw"]="異"} }'
+        $f = New-CoverageFixture $lua $lua
+        $files = Assert-ReadyCoverageRoundTrip $f 0
+        $w = Get-Content -LiteralPath $f.OutputPath -Raw | ConvertFrom-Json -AsHashtable
+        $w.units.Count | Should -Be 2
+        [string]::Equals($w.units[0].unitId, $w.units[1].unitId) | Should -BeFalse
+        $w.units = @($w.units[0])
+        $w.immutableContractSha256 = Get-ImmutableWorksetContractSha256 $w
+        $w.apply = New-CoverageTestReceipt $w $files.path
+        Save-CoverageWorkset $w $f.OutputPath
+        { & (Join-Path $scripts 'Apply-LocalizationWorkset.ps1') -WorksetPath $f.OutputPath -PassThru } |
+            Should -Throw '*unit inventory mismatch*'
+    }
+
+    It 'Rejects rehashed output differences at every receipt consumer: <Family> / <Change>' -ForEach @(
+        foreach ($family in @('named', 'positional', 'mood')) {
+            foreach ($change in @('extra key', 'removed key', 'changed value')) {
+                @{ Family = $family; Change = $change }
+            }
+        }
+    ) {
+        $reason = 'differs from the deterministic edit plan'
+        switch ($Family) {
+            'named' {
+                $lua = 'return { k={en="K",["zh-tw"]="正"}, stable={en="S",["zh-tw"]="保"} }'
+                $from = 'k={en="K",["zh-tw"]="正"}, '
+                $to = switch ($Change) {
+                    'extra key' { $from + 'extra={en="Other",["zh-tw"]="多"}, ' }
+                    'removed key' { $reason = 'missing translation or unproven output'; '' }
+                    'changed value' { $from.Replace('"K"', '"Other"') }
+                }
+            }
+            'positional' {
+                $lua = ($oldLua -replace '\r\n', "`n") -creplace '(?ms)^local locale_order.*?^return locr',
+                    ('local tbl={a={"E","簡","正","F"}}' + "`n" + 'generate_translation(tbl,"p_","",{"en","zh-cn","zh-tw","fr"})' + "`nreturn locr")
+                $from = 'a={"E","簡","正","F"}'
+                $to = switch ($Change) {
+                    'extra key' { $reason = 'unexpected row'; $from + ', b={"E","簡","正","F"}' }
+                    'removed key' { $reason = 'missing translation or unproven output'; '' }
+                    'changed value' { $reason = 'differs from raw NEW fr'; $from.Replace('"F"', '"Other"') }
+                }
+            }
+            'mood' {
+                $lua = [IO.File]::ReadAllText((Join-Path $fixtures 'vfx_swapper.localized.lua'))
+                switch ($Change) {
+                    'extra key' {
+                        $from = 'return localizations'
+                        $to = 'localizations["hide_mood_vfx_extra"] = { en = "Extra", ["zh-tw"] = "多" }' + "`n" + $from
+                    }
+                    'removed key' {
+                        $reason = 'Dynamic mood output differs from raw NEW'
+                        $start = $lua.IndexOf('local MoodSettings', [StringComparison]::Ordinal)
+                        $end = $lua.IndexOf('return localizations', [StringComparison]::Ordinal)
+                        $from = $lua.Substring($start, $end - $start)
+                        $to = ''
+                    }
+                    'changed value' {
+                        $reason = 'unchanged source lost its original translation'
+                        $from = '"被擊倒"'
+                        $to = '"錯"'
+                    }
+                }
+            }
+        }
+        $f = New-CoverageFixture $lua $lua
+        if ($Family -eq 'mood') { Add-MoodEvidence $f }
+        $files = Assert-ReadyCoverageRoundTrip $f 0
+        Assert-RehashedCoverageOutputBlocked $f $files ($lua.Replace($from, $to)) $reason -CheckPending
+    }
+
+    It 'Restores one Lua newline from <Spelling>' -ForEach @(
+        @{ Spelling = 'LF'; Newline = "`n" }
+        @{ Spelling = 'CR'; Newline = "`r" }
+        @{ Spelling = 'CRLF'; Newline = "`r`n" }
+        @{ Spelling = 'LFCR'; Newline = "`n`r" }
+    ) {
+        $lua = [IO.File]::ReadAllText((Join-Path $fixtures 'vfx_swapper.localized.lua')) -replace '\r\n', "`n"
+        $old = $lua.Replace('"被擊倒"', "[[舊${Newline}名]]")
+        $new = $lua.Replace('"被擊倒"', '"新"')
+        $f = New-CoverageFixture $old $new
+        Add-MoodEvidence $f
+        $files = Assert-ReadyCoverageRoundTrip $f 1
+        [IO.File]::ReadAllText($files.path) | Should -BeExactly $new.Replace('"新"', "[[舊`n名]]")
+        $scanned = Get-LuaLocalizationDocument -Path $files.path -SourceId coverage -MoodNames @('knocked_down', 'zealot_combat_ability_dash')
+        ($scanned.units | Where-Object key -CEQ 'hide_mood_vfx_knocked_down').zhTwExpression.constantValue | Should -BeExactly "停用 舊`n名"
+        Assert-RehashedCoverageOutputBlocked $f $files ($new.Replace('"新"', "[[舊`n`n名]]")) 'unchanged source lost its original translation'
     }
 
     It 'InterT94_BlocksUnprovenLocalizedMoodLoop: <Case>' -ForEach @(
@@ -1351,6 +1497,29 @@ Describe 'Localization source coverage and OLD zh-tw survival' {
             { & (Join-Path $scripts 'Test-LocalizationWorksetReceipt.ps1') -WorksetPath $f.OutputPath -NewPath $raw -MergedPath $path `
                 -RepositoryRoot $f.RepositoryRoot -ExpectedBaseOid $f.BaseOid -ExpectedModRelativePath 'mods/Example' -PassThru } | Should -Throw '*Legacy*regenerate*'
         }
+    }
+
+    It 'Revalidates an edited legacy workset against archived raw NEW on retry' {
+        $old = 'return {keep={en="K",["zh-tw"]="保"}}'
+        $new = $old.Replace('"保"', '"新"')
+        $f = New-CoverageFixture $old $new
+        $files = Assert-ReadyCoverageRoundTrip $f 1
+        $w = Get-Content -LiteralPath $f.OutputPath -Raw | ConvertFrom-Json -AsHashtable
+        $w.old.Remove('coverage')
+        $w.new.Remove('coverage')
+        $w.new.Remove('coverageInputBase64')
+        $w.new.Remove('zhTwSurvival')
+        $w.immutableContractSha256 = Get-ImmutableWorksetContractSha256 $w
+        Save-CoverageWorkset $w $f.OutputPath
+
+        { & (Join-Path $scripts 'New-LocalizationWorkset.ps1') @f -PassThru } | Should -Throw '*requires its archived raw NEW evidence*'
+        { & (Join-Path $scripts 'Apply-LocalizationWorkset.ps1') -WorksetPath $f.OutputPath -PassThru } | Should -Throw '*requires its archived raw NEW evidence*'
+        $id = [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData([Text.Encoding]::UTF8.GetBytes($w.old.path))).Substring(0, 16).ToLowerInvariant()
+        $archive = Join-Path (Split-Path -Parent (Split-Path -Parent $f.OutputPath)) "artifacts/localization/$id"
+        $null = New-Item -ItemType Directory -Path $archive -Force
+        Copy-Item -LiteralPath $files.raw -Destination (Join-Path $archive 'new.lua')
+        (& (Join-Path $scripts 'New-LocalizationWorkset.ps1') @f -PassThru).idempotent | Should -BeTrue
+        (& (Join-Path $scripts 'Apply-LocalizationWorkset.ps1') -WorksetPath $f.OutputPath -PassThru).idempotent | Should -BeTrue
     }
 
     # Scenario: Simple constructors and finite list loops remain writable under document proof v2.

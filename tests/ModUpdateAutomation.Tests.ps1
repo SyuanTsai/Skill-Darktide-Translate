@@ -1980,6 +1980,7 @@ function Complete-Stage {
     [pscustomobject]@{ result = 'passed'; status = $State.status; data = $Data }
 }
 '@
+        Import-Module (Join-Path $skillRoot 'scripts/PathSafety.psm1') -Force
         $module = New-Module -ScriptBlock ([scriptblock]::Create($stubs + "`n" + $functionAst.Extent.Text))
         try {
             $installRoot = Join-Path $TestDrive 'schema14-none-install'
@@ -2043,6 +2044,7 @@ function Suspend-Stage {
 }
 '@
         Import-Module (Join-Path (Join-Path $skillRoot 'scripts') 'LuaLocalizationScanner.psm1') -Force
+        Import-Module (Join-Path $skillRoot 'scripts/PathSafety.psm1') -Force
         $module = New-Module -ScriptBlock ([scriptblock]::Create($stubs + "`n" + $functionAst.Extent.Text))
         try {
             $installRoot = Join-Path $TestDrive 'schema14-non-code-localization'
@@ -2108,6 +2110,7 @@ function Suspend-Stage {
 }
 '@
         Import-Module (Join-Path (Join-Path $skillRoot 'scripts') 'LuaLocalizationScanner.psm1') -Force
+        Import-Module (Join-Path $skillRoot 'scripts/PathSafety.psm1') -Force
         $module = New-Module -ScriptBlock ([scriptblock]::Create($stubs + "`n" + $functionAst.Extent.Text))
         try {
             $planPath = Join-Path $TestDrive 'schema14-explicit-none-plan.json'
@@ -2230,7 +2233,7 @@ function Suspend-Stage {
     It 'UnitT147_RechecksTheRawLocalizationPathBeforeResumeReads' {
         $runner = Get-Content -LiteralPath $runnerPath -Raw
 
-        $runner | Should -Match '(?m)\$worktreeFile = Assert-ContainedPath[^\r\n]+\r?\n\s*\$worktreeFile = Assert-NoReparsePath -Path \$worktreeFile -Root \(\[string\]\$State\.worktreePath\) -Label ''Raw worktree localization input''\r?\n\s*\$rawBytes = Read-FileBytesWithHeartbeat -Path \$worktreeFile\r?\n\s*if \(\(Get-Sha256Bytes -Bytes \$rawBytes\) -cne \[string\]\$workset\.new\.sha256\) \{ throw '
+        $runner | Should -Match '(?m)\$worktreeFile = Assert-ContainedPath[^\r\n]+\r?\n\s*\$worktreeFile = Assert-NoReparsePath -Path \$worktreeFile -Root \(\[string\]\$State\.worktreePath\) -Label ''Raw worktree localization input''\r?\n\s*\$rawBytes = Read-FileBytesWithHeartbeat -Path \$worktreeFile\r?\n\s*if \(-not \[string\]::Equals\(\(Get-Sha256Bytes -Bytes \$rawBytes\), \[string\]\$workset\.new\.sha256\)\) \{ throw '
     }
 
     # Scenario: The completed extraction tree is swapped for a junction before install resumes.
@@ -3433,7 +3436,7 @@ function Get-SourceTupleContractSha256 {
         $reviewFunction = $runner.Substring($reviewStart, $reviewEnd - $reviewStart)
 
         $viewIndex = $reviewFunction.IndexOf("'headRefOid,reviews,reviewRequests,comments'", [StringComparison]::Ordinal)
-        $noneIndex = $reviewFunction.IndexOf('$State.localizationMode -eq ''none''', [StringComparison]::Ordinal)
+        $noneIndex = $reviewFunction.IndexOf('[string]::Equals($State.localizationMode, ''none'')', [StringComparison]::Ordinal)
         $viewIndex | Should -BeGreaterOrEqual 0
         $noneIndex | Should -BeGreaterThan $viewIndex
         $reviewFunction | Should -Match 'reviewThreads\(first:100\)'

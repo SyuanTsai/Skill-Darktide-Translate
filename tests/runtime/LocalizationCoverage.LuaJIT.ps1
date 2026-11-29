@@ -181,12 +181,16 @@ if ($SelfTest) {
         $count++
 
         $longMoodPath = Join-Path $root 'long-mood.lua'
-        $longMood = ([IO.File]::ReadAllText($moodPath) -replace '\r\n', "`n").Replace('"被擊倒"', "[[舊`n名稱]]").Replace("`n", "`r`n")
-        [IO.File]::WriteAllText($longMoodPath, $longMood)
-        $doc = Get-LuaLocalizationDocument -Path $longMoodPath -SourceId runtime -MoodNames @($fixtureList.rows.name) -LuaJitPath $LuaJitPath
-        if (-not (Get-LocalizationSourceCoverage $doc $fixtureList).keyPathsProven) { throw 'CRLF mood long string did not pass static coverage.' }
-        Assert-ScannerRuntimeInventory $doc $longMoodPath $fixtureList.sourcePath
-        $count++
+        $moodLua = [IO.File]::ReadAllText($moodPath) -replace '\r\n', "`n"
+        foreach ($newline in @("`n", "`r", "`r`n", "`n`r")) {
+            [IO.File]::WriteAllText($longMoodPath, $moodLua.Replace('"被擊倒"', "[[舊${newline}名]]"))
+            $doc = Get-LuaLocalizationDocument -Path $longMoodPath -SourceId runtime -MoodNames @($fixtureList.rows.name) -LuaJitPath $LuaJitPath
+            if (-not (Get-LocalizationSourceCoverage $doc $fixtureList).keyPathsProven) { throw 'Mood long string did not pass static coverage.' }
+            $unit = $doc.units | Where-Object key -CEQ 'hide_mood_vfx_knocked_down'
+            if (-not [string]::Equals($unit.zhTwExpression.constantValue, "停用 舊`n名")) { throw 'Scanner did not decode exactly one mood newline.' }
+            Assert-ScannerRuntimeInventory $doc $longMoodPath $fixtureList.sourcePath
+            $count++
+        }
 
         if ($RealDynamicListMapPath -and -not $RealModRoot) { throw 'RealDynamicListMapPath requires RealModRoot.' }
         if ($RealModRoot) {
@@ -257,6 +261,68 @@ if ($SelfTest) {
         $expected += '}'
         & $PSCommandPath -MergedPath $path -ExpectedLua $expected -LuaJitPath $LuaJitPath
         $count++
+
+        $guardPath = Join-Path $root 'different-guard.lua'
+        $guard = [IO.File]::ReadAllText($oldPath).Replace('~= "table"', ('~= "ta' + [char]0x00AD + 'ble"'))
+        [IO.File]::WriteAllText($guardPath, $guard)
+        $guardDoc = Get-LuaLocalizationDocument -Path $guardPath -SourceId runtime -LuaJitPath $LuaJitPath
+        $guardProof = Get-LocalizationSourceCoverage $guardDoc
+        if ($guardProof.keyPathsProven -or -not @($guardProof.blockedUnits | Where-Object reason -CEQ 'unsupported_generated_localization_key').Count) {
+            throw 'Scanner proved a different Lua helper guard.'
+        }
+        $guardExpected = '{title={en="Loadout Monitor",["zh-tw"]="配裝監控"}'
+        foreach ($i in 1..4) { $guardExpected += ',player_Feats_order_' + $i + '={en="Slot: ' + $i + '",["zh-tw"]="欄位：' + $i + '"}' }
+        & $PSCommandPath -MergedPath $guardPath -ExpectedLua ($guardExpected + '}') -LuaJitPath $LuaJitPath
+        $count++
+
+        $moodExpected = '{title={en="VFX Swapper",["zh-tw"]="特效切換"},' +
+            'hide_mood_vfx_knocked_down={en="Disable knocked down",["zh-tw"]="停用 MOOD_NAME"},' +
+            'hide_mood_vfx_zealot_combat_ability_dash={en="Disable zealot combat ability dash",["zh-tw"]="停用 有信者之怒"}}'
+        foreach ($case in @(
+            @{
+                Key = 'title'; Mood = $false
+                Old = 'return { title = { en = "Title", ["zh-tw"] = "正" } }'
+                New = 'return { title = { en = "Title", ["zh-\194\173tw"] = "正" } }'
+                OldExpected = '{title={en="Title",["zh-tw"]="正"}}'
+                NewExpected = '{title={en="Title"}}'
+            }
+            @{
+                Key = 'hide_mood_vfx_knocked_down'; Mood = $true
+                Old = $moodLua.Replace('"被擊倒"', '"\194\173舊"')
+                New = $moodLua.Replace('"被擊倒"', '"舊"')
+                OldExpected = $moodExpected.Replace('MOOD_NAME', '\194\173舊')
+                NewExpected = $moodExpected.Replace('MOOD_NAME', '舊')
+            }
+        )) {
+            $fixtureOld = Join-Path $mod 'Example_localization.lua'
+            [IO.File]::WriteAllText($fixtureOld, $case.Old)
+            [IO.File]::WriteAllText($path, $case.New)
+            [IO.File]::WriteAllText($raw, $case.New)
+            & git -C $repo add -- mods
+            & git -C $repo commit --quiet -m 'ordinal runtime fixture'
+            if ($LASTEXITCODE) { throw 'Cannot record ordinal runtime fixture OLD.' }
+            $fixture = $f.Clone()
+            $fixture.BaseOid = (& git -C $repo rev-parse HEAD).Trim()
+            Remove-Item -LiteralPath $fixture.OutputPath
+            $moodSource = if ($case.Mood) { $fixtureList.sourcePath } else { '' }
+            if ($case.Mood) { $fixture.DynamicListMapPath = Join-Path $fixtures 'mood-map.json' }
+            & $PSCommandPath -MergedPath $fixtureOld -ExpectedLua $case.OldExpected -MoodSourcePath $moodSource -LuaJitPath $LuaJitPath
+            & $PSCommandPath -MergedPath $raw -ExpectedLua $case.NewExpected -MoodSourcePath $moodSource -LuaJitPath $LuaJitPath
+            $created = & (Join-Path $scripts 'New-LocalizationWorkset.ps1') @fixture -LuaJitPath $LuaJitPath -PassThru
+            if ($created.status -cne 'ready') { throw "Scanner blocked an ordinal restoration fixture: $($case.Key)" }
+            $w = Get-Content -LiteralPath $fixture.OutputPath -Raw | ConvertFrom-Json -AsHashtable
+            $unit = $w.units | Where-Object { [string]::Equals($_.key, $case.Key) }
+            if ($unit.changeType -cne 'zh_tw_only_changed' -or $unit.action -cne 'RESTORE_OLD_ZH_TW' -or
+                (-not $case.Mood -and $null -ne $unit.new.zhTwExpression)) {
+                throw "Scanner overlooked a Lua string difference: $($case.Key)"
+            }
+            $applied = & (Join-Path $scripts 'Apply-LocalizationWorkset.ps1') -WorksetPath $fixture.OutputPath -LuaJitPath $LuaJitPath -PassThru
+            $receipt = & (Join-Path $scripts 'Test-LocalizationWorksetReceipt.ps1') -WorksetPath $fixture.OutputPath -NewPath $raw -MergedPath $path `
+                -RepositoryRoot $repo -ExpectedBaseOid $fixture.BaseOid -ExpectedModRelativePath 'mods/Example' -LuaJitPath $LuaJitPath -PassThru
+            if ($applied.editCount -ne 1 -or $receipt.result -cne 'passed') { throw "Ordinal restoration did not verify: $($case.Key)" }
+            & $PSCommandPath -MergedPath $path -ExpectedLua $case.OldExpected -MoodSourcePath $moodSource -LuaJitPath $LuaJitPath
+            $count++
+        }
         "passed LuaJIT standalone syntax/binding/runtime cases: $count"
     }
     finally {

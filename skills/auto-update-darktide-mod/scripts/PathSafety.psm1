@@ -161,6 +161,13 @@ function Get-PortablePathComparison {
     $comparison
 }
 
+function Get-PortableOrdinalPathSet {
+    param([Parameter(ValueFromPipeline)][string] $Path)
+    begin { $paths = [Collections.Generic.SortedSet[string]]::new([StringComparer]::Ordinal) }
+    process { $null = $paths.Add($Path) }
+    end { $paths }
+}
+
 function Resolve-PortableContainedPath {
     [OutputType([string])]
     param(
@@ -294,7 +301,7 @@ function Enter-PortableFileLock {
         [string] $Label = 'coordination'
     )
 
-    if ([string]::IsNullOrWhiteSpace($Leaf) -or $Leaf -cne [IO.Path]::GetFileName($Leaf)) {
+    if ([string]::IsNullOrWhiteSpace($Leaf) -or -not [string]::Equals($Leaf, [IO.Path]::GetFileName($Leaf))) {
         throw [ArgumentException]::new('Lock leaf must be one file name.')
     }
     $rootFull = Resolve-PortableTrustedRoot -Path $Root
@@ -520,6 +527,6 @@ function Publish-PortableLeaseFile {
     }
 }
 
-Export-ModuleMember -Function Get-PortablePathComparison, Resolve-PortableContainedPath, Test-PortableReparseItem,
+Export-ModuleMember -Function Get-PortablePathComparison, Get-PortableOrdinalPathSet, Resolve-PortableContainedPath, Test-PortableReparseItem,
     Test-PortablePhysicalIdentity, Resolve-PortableTrustedRoot, Enter-PortableFileLock, Get-PortableLockPrimitive,
     Get-PortablePlatformName, Get-PortableLeaseFileState, Get-PortableTransactionResidue, Publish-PortableLeaseFile

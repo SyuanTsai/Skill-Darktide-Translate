@@ -1657,7 +1657,7 @@ return localization
         $validator | Should -Match 'replacementBase64'
         $validator | Should -Match 'immutableContractSha256'
         $validator | Should -Match 'outside approved localization workset edits'
-        $validator | Should -Match '\[string\]\$workset\.apply\.status\s+-cne\s+''applied'''
+        $validator | Should -Match '-not \[string\]::Equals\(\[string\]\$workset\.apply\.status, ''applied''\)'
         $validator | Should -Match 'Test-LocalizationWorksetReceipt\.ps1'
         $runner | Should -Match 'Localization workset SHA-256'
         $runner | Should -Match 'Localization workset deletion receipt SHA-256'

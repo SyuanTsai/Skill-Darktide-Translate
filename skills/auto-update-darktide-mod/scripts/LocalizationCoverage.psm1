@@ -41,7 +41,7 @@ function Get-LocalizationDynamicListEvidence {
         sourcePath = $source; sourceSha256 = [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($sourceBytes)).ToLowerInvariant()
         rows = $rows
         missingNames = @($rows | Where-Object { $null -eq $_.candidateZhTw } | ForEach-Object name)
-        extraNames = @($map.entries.Keys | Where-Object { $_ -cnotin $keys } | Sort-Object -CaseSensitive)
+        extraNames = @($map.entries.Keys | Where-Object { -not @($keys).Contains($_) } | Sort-Object -CaseSensitive)
     }
 }
 
@@ -55,11 +55,11 @@ function Get-LocalizationWorksetDynamicList {
     }
     $recorded = if ($null -ne $new) { $new } else { $old }
     if ($null -ne $old -and $null -ne $new -and
-        ($old | ConvertTo-Json -Depth 40 -Compress) -cne ($new | ConvertTo-Json -Depth 40 -Compress)) {
+        -not [string]::Equals(($old | ConvertTo-Json -Depth 40 -Compress), ($new | ConvertTo-Json -Depth 40 -Compress))) {
         throw 'Localization source coverage BLOCKED: dynamic_list_evidence_conflict'
     }
     if ($null -ne $recorded) {
-        if ($Path -and [IO.Path]::GetFullPath($Path) -cne $recorded.path) {
+        if ($Path -and -not [string]::Equals([IO.Path]::GetFullPath($Path), $recorded.path)) {
             throw 'Localization source coverage BLOCKED: dynamic_list_evidence_path_changed'
         }
         $Path = $recorded.path
@@ -69,7 +69,7 @@ function Get-LocalizationWorksetDynamicList {
         if ($_.Exception.Message -cnotmatch '^dynamic_list_(source_(missing|unproven)|map_missing|mapping_invalid)') { throw }
         $actual = [ordered]@{ path = [IO.Path]::GetFullPath($Path); blockedReason = $_.Exception.Message }
     }
-    if ($null -ne $recorded -and ($recorded | ConvertTo-Json -Depth 40 -Compress) -cne ($actual | ConvertTo-Json -Depth 40 -Compress)) {
+    if ($null -ne $recorded -and -not [string]::Equals(($recorded | ConvertTo-Json -Depth 40 -Compress), ($actual | ConvertTo-Json -Depth 40 -Compress))) {
         $reason = if ($null -ne $actual -and $actual['blockedReason']) { $actual.blockedReason } else { 'dynamic_list_evidence_hash_mismatch' }
         throw "Localization source coverage BLOCKED: $reason"
     }
@@ -87,11 +87,11 @@ function Get-LocalizationSourceCoverage {
     })
     $uncovered = @($Document.sourceInventory.languageFieldsOutsideUnits)
     $prefixes = @($Document['gameLocalizedPassthroughPrefixes'] | Where-Object { $_ })
-    $dynamic = 'MoodSettings.mood_types' -cin $Document.sourceInventory.dynamicSources
+    $dynamic = @($Document.sourceInventory.dynamicSources).Contains('MoodSettings.mood_types')
     $reasons = [Collections.Generic.List[string]]::new()
     foreach ($reason in $Document.documentBlockedReasons) { $reasons.Add($reason) }
     if ($Document.ioDofileLoaderCallCount -gt 0 -and -not $Document.isIoDofileOnlyLoader) { $reasons.Add('mixed_io_dofile_loader') }
-    if ($null -ne $PreviousDocument -and $PreviousDocument.preludeCanonical -cne $Document.preludeCanonical) {
+    if ($null -ne $PreviousDocument -and -not [string]::Equals($PreviousDocument.preludeCanonical, $Document.preludeCanonical)) {
         $oldById = [Collections.Generic.Dictionary[string, object]]::new([StringComparer]::Ordinal)
         foreach ($unit in $PreviousDocument.units) { $oldById[$unit.unitId] = $unit }
         foreach ($unit in $Document.units) {
@@ -123,7 +123,7 @@ function Get-LocalizationSourceCoverage {
         elseif ($DynamicList.missingNames.Count -or $DynamicList.extraNames.Count) {
             $reasons.Add('dynamic_list_mapping_incomplete: ' + ((@($DynamicList.missingNames) + @($DynamicList.extraNames)) -join ', '))
         }
-        elseif ('hide_mood_vfx_' -cin $prefixes) {
+        elseif (@($prefixes).Contains('hide_mood_vfx_')) {
             # A terminology candidate is not a translation in the output file.
             # Keep the existing writer boundary: do not silently authorize a new
             # runtime lookup or accept the English fallback as translated output.
@@ -165,7 +165,7 @@ function Assert-LocalizationSourceCoverage {
     }
     $actual = Get-LocalizationSourceCoverage $Document $DynamicList $PreviousDocument
     if ($actual.blockedReasons.Count) { throw "Localization source coverage BLOCKED ($Side): $($actual.blockedReasons -join '; ')" }
-    if (($Recorded | ConvertTo-Json -Depth 40 -Compress) -cne ($actual | ConvertTo-Json -Depth 40 -Compress)) {
+    if (-not [string]::Equals(($Recorded | ConvertTo-Json -Depth 40 -Compress), ($actual | ConvertTo-Json -Depth 40 -Compress))) {
         throw "Localization source coverage differs from independently scanned $Side bytes."
     }
 }
@@ -187,10 +187,10 @@ function Get-LocalizationZhTwSurvival {
                 else { 'new_key_set_unproven' }
             }
             elseif ($null -eq $old.sourceExpression -or $null -eq $new.sourceExpression -or
-                $old.sourceExpression.canonical -cne $new.sourceExpression.canonical) { 'source_changed_requires_review' }
+                -not [string]::Equals($old.sourceExpression.canonical, $new.sourceExpression.canonical)) { 'source_changed_requires_review' }
             elseif ($ReviewSimplifiedChanges -and $old['positionalLocale'] -and $new['positionalLocale'] -and
-                $old['positionalZhCnValue'] -cne $new['positionalZhCnValue']) { 'positional_label_changed_requires_review' }
-            elseif (($old['generatedBinding'] | ConvertTo-Json -Compress) -cne ($new['generatedBinding'] | ConvertTo-Json -Compress)) { 'structure_changed_requires_review' }
+                -not [string]::Equals($old['positionalZhCnValue'], $new['positionalZhCnValue'])) { 'positional_label_changed_requires_review' }
+            elseif (-not [string]::Equals(($old['generatedBinding'] | ConvertTo-Json -Compress), ($new['generatedBinding'] | ConvertTo-Json -Compress))) { 'structure_changed_requires_review' }
             else { 'preserve_old_zh_tw' }
         [ordered]@{ unitId = $old.unitId; key = $old.key; reason = $reason; oldExpression = $old.zhTwExpression.raw }
     })
@@ -201,7 +201,7 @@ function Assert-LocalizationZhTwSurvival {
         [Collections.IDictionary] $ReviewedTerminologyEdit, [Collections.IDictionary] $NewCoverage)
     $actual = @(Get-LocalizationZhTwSurvival $OldUnits $NewUnits -ReviewSimplifiedChanges:$ReviewSimplifiedChanges -NewCoverage $NewCoverage)
     if ($PSBoundParameters.ContainsKey('Recorded') -and
-        (ConvertTo-Json -InputObject @($Recorded) -Depth 20 -Compress) -cne (ConvertTo-Json -InputObject $actual -Depth 20 -Compress)) {
+        -not [string]::Equals((ConvertTo-Json -InputObject @($Recorded) -Depth 20 -Compress), (ConvertTo-Json -InputObject $actual -Depth 20 -Compress))) {
         throw 'OLD zh-tw survival inventory differs from independently scanned sources.'
     }
     $outputs = [Collections.Generic.Dictionary[string, object]]::new([StringComparer]::Ordinal)
@@ -209,35 +209,35 @@ function Assert-LocalizationZhTwSurvival {
     $originals = [Collections.Generic.Dictionary[string, object]]::new([StringComparer]::Ordinal)
     foreach ($unit in $OldUnits) { $originals[$unit.unitId] = $unit }
     foreach ($unit in $NewUnits) {
-        if (-not $unit['generatedBinding'] -or $unit.generatedBinding.kind -cne 'mood-list-loop') { continue }
+        if (-not $unit['generatedBinding'] -or -not [string]::Equals($unit.generatedBinding.kind, 'mood-list-loop')) { continue }
         $output = if ($outputs.ContainsKey($unit.unitId)) { $outputs[$unit.unitId] }
-        if ($null -eq $output -or -not $output['generatedBinding'] -or $output.generatedBinding.kind -cne 'mood-list-loop' -or
-            $output.sourceExpression.canonical -cne $unit.sourceExpression.canonical) {
+        if ($null -eq $output -or -not $output['generatedBinding'] -or -not [string]::Equals($output.generatedBinding.kind, 'mood-list-loop') -or
+            -not [string]::Equals($output.sourceExpression.canonical, $unit.sourceExpression.canonical)) {
             throw "Dynamic mood output differs from raw NEW: $($unit.key)"
         }
-        if (-not $originals.ContainsKey($unit.unitId) -and $output.zhTwExpression.canonical -cne $unit.zhTwExpression.canonical) {
+        if (-not $originals.ContainsKey($unit.unitId) -and -not [string]::Equals($output.zhTwExpression.canonical, $unit.zhTwExpression.canonical)) {
             throw "Dynamic mood output differs from its in-file NEW translation: $($unit.key)"
         }
     }
     foreach ($entry in $actual) {
-        if ($entry.reason -ceq 'new_key_set_unproven') { throw 'OLD zh-tw survival BLOCKED: NEW key set unproven.' }
-        if ($entry.reason -ceq 'localization_key_no_longer_unit') { throw "OLD zh-tw survival BLOCKED: localization_key_no_longer_unit: $($entry.key)" }
-        if ($entry.reason -ceq 'deleted_in_new_source') { continue }
+        if ([string]::Equals($entry.reason, 'new_key_set_unproven')) { throw 'OLD zh-tw survival BLOCKED: NEW key set unproven.' }
+        if ([string]::Equals($entry.reason, 'localization_key_no_longer_unit')) { throw "OLD zh-tw survival BLOCKED: localization_key_no_longer_unit: $($entry.key)" }
+        if ([string]::Equals($entry.reason, 'deleted_in_new_source')) { continue }
         $output = if ($outputs.ContainsKey($entry.unitId)) { $outputs[$entry.unitId] }
         if ($null -eq $output -or $output.blockedReason -or $null -eq $output.zhTwExpression) {
             throw "OLD zh-tw survival failed: $($entry.key) (missing translation or unproven output)"
         }
         # Callers must reconstruct this edit with Get-ReviewedTerminologyEdit;
         # a request locator or a serialized receipt alone is not authorization.
-        if ($null -ne $ReviewedTerminologyEdit -and $entry.unitId -ceq $ReviewedTerminologyEdit.unitId) {
-            if ($ReviewedTerminologyEdit.operation -cne 'TERMINOLOGY_REPLACE' -or
-                $output.zhTwExpression.raw -cne [Text.UTF8Encoding]::new($false, $true).GetString($ReviewedTerminologyEdit.replacement)) {
+        if ($null -ne $ReviewedTerminologyEdit -and [string]::Equals($entry.unitId, $ReviewedTerminologyEdit.unitId)) {
+            if (-not [string]::Equals($ReviewedTerminologyEdit.operation, 'TERMINOLOGY_REPLACE') -or
+                -not [string]::Equals($output.zhTwExpression.raw, [Text.UTF8Encoding]::new($false, $true).GetString($ReviewedTerminologyEdit.replacement))) {
                 throw "OLD zh-tw survival failed: $($entry.key) (output differs from reviewed terminology replacement)"
             }
             continue
         }
-        if ($entry.reason -ceq 'preserve_old_zh_tw' -and
-            $originals[$entry.unitId].zhTwExpression.canonical -cne $output.zhTwExpression.canonical) {
+        if ([string]::Equals($entry.reason, 'preserve_old_zh_tw') -and
+            -not [string]::Equals($originals[$entry.unitId].zhTwExpression.canonical, $output.zhTwExpression.canonical)) {
             throw "OLD zh-tw survival failed: $($entry.key) (unchanged source lost its original translation)"
         }
     }
