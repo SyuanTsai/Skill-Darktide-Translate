@@ -9,7 +9,9 @@
 
 AI 只能對已被擋下的具體個案裁決。掃描器必須如實保留 `BLOCKED` 結果，個案裁決也不得悄悄改寫掃描器規則。調整語法允許清單或放行規則時，走一般實作 PR 與審查。
 
-Skill 主流程在 GitHub Actions 執行。MOD #439 解析固定版本的 LuaJIT，由呼叫端明確以 `-LuaJitPath` 傳入；流程不用環境變數傳入路徑。Skill #70 與 MOD #438 已合併，MOD 端以 LuaJIT 實載逐 key 比對既有繁中是否存續，作為不依賴 AI 的最後防線。掃描器與實載比對都只證明各自覆蓋的範圍，無法證明翻譯品質或任意函式的執行結果。對動態 proxy 略過的比對或尚未完成的 CI 驗收，依第 4 節標示。
+Skill 主流程在 GitHub Actions 執行。MOD #439 解析固定版本的 LuaJIT，由呼叫端明確以 `-LuaJitPath` 傳入，流程不用環境變數傳入路徑。Skill #70 與 MOD #438（`c8f055f`）已合併，MOD 端以 LuaJIT 實載逐 key 比對可比較的既有繁中是否存續。缺繁中欄位的 CI 負向驗收尚待完成，必要檢查設定尚未查證，動態 proxy 略過的比對為 `NOT VERIFIED`，由 SYP-718 追蹤。掃描器與實載比對都只證明各自覆蓋的範圍，無法證明翻譯品質或任意函式的執行結果。
+
+發現錯放行時，實作者或複審者須先將該個案人工標為 `BLOCKED`，記錄原始輸出與人工阻擋理由，再送獨立裁決。新發現的缺口首次登錄為 `open`。
 
 ## 2. 缺口分級
 
@@ -19,18 +21,18 @@ Skill 主流程在 GitHub Actions 執行。MOD #439 解析固定版本的 LuaJIT
 | --- | --- | --- |
 | 無聲錯放行，可由一般、非對抗的真實 MOD 寫法觸發，或位於已宣稱支援的語法範圍內，或沒有其他獨立防線 | P1 | 必修，不可容納。升級使用者。 |
 | 錯放行，須罕見或對抗性構造才觸發，或已有明確的 fail-closed 邊界與其他獨立防線，且未命中 P1 | P2 | 可附限制容納，須滿足第 3 節全部條件並取得明確裁決。 |
-| 誤擋，或僅文字訊息不實且確實停止 | P3 | 可容納，登錄與追蹤即可。放行具體被擋個案時仍須裁決。 |
+| 誤擋，或僅文字訊息不實且確實停止 | P3 | 僅登錄追蹤。放行具體被擋個案時須取得裁決。 |
 | 防線本身尚未驗證（`unverified-defense`），例如 proxy 警告後略過 | 依實際影響分級，首批為 P2 | 一律標示 `NOT VERIFIED`。只能容納明載限制的缺口，略過項目不得記為通過。 |
 
-符合 P1 任一條件的無聲錯放行優先歸 P1。若 P2 的條件無法齊備，也不得容納。
+P1／P2 的觸發判準是一般、非對抗的真實 MOD 寫法即可造成無聲錯放行時判為 P1。只有「副作用＋欄位重排」這類罕見或對抗性構造才會觸發的情形，且未命中其他 P1 條件時，判為 P2。
 
 ## 3. 容納條件
 
-P2 必須同時具備下列四項。
+正式容納 P2 缺口須同時滿足下列四項並取得明確裁決。P3 僅登錄追蹤，放行具體個案時依第 4 節取得裁決。
 
 1. **(a) 明確的 fail-closed 邊界。** 記錄可辨識的語法、輸入與證據。超出範圍即 `BLOCKED` 並交人工處理。
 2. **(b) 至少一道其他獨立防線。** 說明它處理哪些結果，例如 MOD 端 LuaJIT 實載逐 key 繁中存續比對。防線的未驗證部分不得充作通過證據。
-3. **(c) 可追溯的限制聲明。** 在 PR 描述及 Receipt 或相應文件中，說清楚未支援的輸入、目前保證與需要人工處理的情形，並記錄位置。
+3. **(c) 可追溯的限制聲明。** 在 PR 描述及 Receipt 說清楚未支援的輸入、目前保證與需要人工處理的情形，並記錄位置。Receipt 不適用時，限制聲明記於登錄檔及 PR 描述。
 4. **(d) 追蹤單。** 記錄 Jira key、具體樣本與預期結果，供後續修正及複查。
 
 判斷順序如下。
@@ -46,7 +48,7 @@ P2 必須同時具備下列四項。
 
 輸入須包含被擋下的個案與 `BLOCKED` 理由、版本與 commit、掃描器與測試輸出、已知缺口清單，以及其他防線的執行狀態。使用一般程式碼正確性、輸入驗證完整性與回歸風險描述樣本，避免以攻擊或漏洞利用作為表述方式。
 
-裁決檔固定記錄下列欄位。檔頭的決策行用 `Decision: ACCEPT_WITH_CONDITIONS` 這類單行格式，未驗證事項放在 `## NOT VERIFIED`。
+裁決檔固定記錄下列欄位。決策行採 `Decision: ACCEPT_WITH_CONDITIONS` 這類單行格式，置於標題後的第一個檔頭區塊。正文須有 `## NOT VERIFIED` 章節，逐項列出未驗證事項，或明載「無」。
 
 | 欄位 | 內容 |
 | --- | --- |
@@ -66,7 +68,7 @@ P2 必須同時具備下列四項。
 
 ## 5. 缺口登錄
 
-固定登錄位置是 Skill 內的 [references/known-gap-register.json](known-gap-register.json)。最外層為 `schemaVersion: 1` 與 `entries` 陣列。每筆必填下列欄位。
+固定登錄位置是 Skill 內的 [references/known-gap-register.json](known-gap-register.json)。最外層為 `schemaVersion: 1` 與 `entries` 陣列。每筆必填 `id`、`title`、`direction`、`class`、`severity`、`status`、`trackingIssue` 和 `reviewCondition`。首次以 `open` 登錄時，基本欄位齊全即可。`accepted` 另須填寫 (a) 至 (d) 的證據與 `decisionRef`。
 
 | 欄位 | 內容 |
 | --- | --- |
@@ -75,11 +77,11 @@ P2 必須同時具備下列四項。
 | `status` | `accepted`（現行範圍內容納）、`open`（待處理）、`fixed`（已驗證修正）或 `withdrawn`（撤回容納或範圍已移除）。 |
 | `introducedIn`、`version` | 首次適用的 Skill commit 與版本，包含適用的 Unreleased 變更。 |
 | `scope`、`failClosedBoundary`、`independentDefenses` | 適用情境、停止邊界、獨立防線陣列。安全方向的 P3 可記錄現有 `BLOCKED` 行為。 |
-| `limitDisclosure`、`trackingIssue` | PR 描述及 Receipt 或文件中的限制聲明位置，以及 Jira key。 |
-| `decisionRef` | 相對於 Skill 根目錄的裁決紀錄路徑。只追蹤 P3 時，可引用採相同格式的登錄紀錄，範圍限定為容納缺口，且無須另請獨立裁決者。 |
+| `limitDisclosure`、`trackingIssue` | PR 描述及 Receipt 的限制聲明位置，以及 Jira key。Receipt 不適用時，記錄登錄檔及 PR 描述的位置。 |
+| `decisionRef` | 相對於 Skill 根目錄的裁決紀錄路徑。已記為 `accepted` 的既有 P3 可引用採相同格式的追蹤紀錄，範圍限於登錄追蹤。放行個案須另有裁決。 |
 | `reviewCondition`、`sample`、`expected` | 複查條件、真實樣本或其縮減樣本、可觀察的預期結果。 |
 
-第一次發現即以 `open` 登錄並開追蹤單，具備容納依據後才轉為 `accepted`。每次 Skill 版本變動必須複查，追蹤項目完成、適用語法或防線改變、觸發停損時也須複查。驗證修正後記為 `fixed`，撤銷決定或移除範圍時記為 `withdrawn`，保留歷史及證據位置。原條件失效時轉回 `open` 並重新裁決。缺口的 `accepted` 狀態只表示容納該限制，個案仍依第 4 節決定。
+第一次發現即以 `open` 登錄並開追蹤單，P2 具備正式容納依據後才轉為 `accepted`。既有 P3 的 `accepted` 表示已列入追蹤。每次 Skill 版本變動必須複查，追蹤項目完成、適用語法或防線改變、觸發停損時也須複查。驗證修正後記為 `fixed`，撤銷決定或移除範圍時記為 `withdrawn`，保留歷史及證據位置。原條件失效時轉回 `open` 並重新裁決。個案放行依第 4 節決定。
 
 ## 6. 停損規則
 
@@ -95,10 +97,10 @@ SYP-700／Skill #70 歷經約 8 輪複審，逐步碰到表內元素、數字常
 
 在主儲存庫執行 `pwsh -NoProfile -File scripts/Test-KnownGapRegister.ps1`。檢查器會彙整錯誤，失敗時以非零結束。它檢查 schema 與必填欄位，以及以下不變量。
 
-- `id` 唯一，`reviewCondition` 非空。
-- P1 不可為 `accepted`。每個 `accepted` 項目都要有非空的 `failClosedBoundary`、`independentDefenses`、`limitDisclosure` 和 `trackingIssue`，對應 (a) 至 (d)。
+- JSON 物件內欄位不可重複，`id` 唯一，`reviewCondition` 非空。
+- P1 不可為 `accepted`，無聲錯放行不可為 P3，誤擋不可為 P1。每個 `accepted` 項目都要有非空的 `failClosedBoundary`、`independentDefenses`、`limitDisclosure`、`trackingIssue`、`sample`、`expected` 及 `decisionRef`。
 - `trackingIssue` 符合 `^[A-Z]+-\d+$`。
-- `decisionRef` 指向存在的裁決檔，檔案須有合法的決策行及 `## NOT VERIFIED` 章節。
+- `decisionRef` 正規化後須指向 Skill 根目錄下的現有裁決檔。禁止絕對路徑、父目錄跳轉及 reparse point。檔頭第一個區塊須有唯一且合法的決策行，正文的 `## NOT VERIFIED` 須有內容或明載「無」。`accepted` 不得引用 `REJECT` 裁決。
 
 Pester 由既有 consumer gate 探索 `tests/` 時執行相同檢查。檢查器驗證登錄格式及檔案存在性。裁決依據、防線結果與限制聲明仍須依個案複核。
 

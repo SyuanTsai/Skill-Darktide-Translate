@@ -10,7 +10,9 @@ Decision: ACCEPT_WITH_CONDITIONS
 | 欄位 | AGY CLI | Codex CLI |
 | --- | --- | --- |
 | `decider` | AGY CLI，放行（附條件）。 | Codex CLI，放行（附條件）。 |
-| `independence` | 依本案交接，AGY CLI 與實作者 Claude 異源。原文記錄了獨立唯讀檢視，未自述供應商或模型家族，細節為 `NOT VERIFIED`。 | 原文自述為 OpenAI 模型。依本案交接，實作者為 Claude，兩者來源不同。原文仍明列異源模型裁決的獨立性為 `NOT VERIFIED`，只確認自行讀碼及重現，並未以先前審查結論為證據。 |
+| `independence` | 原文記錄獨立唯讀檢視。供應商、模型家族以及與實作者的異源身分為 `NOT VERIFIED`。 | 原文自述為 OpenAI 模型，記錄自行讀碼及重現。與實作者的異源身分依原文標為 `NOT VERIFIED`。 |
+
+AGY 與 Codex 各自獨立讀碼取證。異源身分須有來源與模型家族的證據。
 
 ## 裁決輸入與範圍
 
@@ -44,16 +46,51 @@ Decision: ACCEPT_WITH_CONDITIONS
 
 兩份意見同意縮限支援範圍與附條件放行。AGY 補足 accumulator、載入器及測試環境條件，Codex 補足執行期 key 及覆寫邊界。本紀錄採條件聯集。對不透明呼叫，AGY 提出受限可保留或全面阻擋的方案，Codex 要求在允許清單中明確證明可接受形狀。
 
+## 放行條件與最終版本證據
+
+下表連到最終合併版本 `b955d06` 的測試原碼。InterT71 驗證阻擋及理由，並經由 [共用斷言](https://github.com/SyuanTsai/Skill-Darktide-Translate/blob/b955d06cabfa51e26f0951d2302ba7d343fb7023/tests/LocalizationCoverage.Tests.ps1#L45) 觸及 New、Apply、重複 Apply 和 Receipt。InterT74 對 OLD、NEW、最終輸出分別驗證，包含 Apply／Receipt 對重新計算摘要的最終輸出仍會阻擋。這些條件在合併版本的實際測試執行結果為 `NOT VERIFIED`。
+
+| 裁決者 | 放行前條件 | 最終版本證據 |
+| --- | --- | --- |
+| AGY CLI | 阻擋 #67 accumulator 透過 `_G` 的環境逃逸。 | [InterT71：global escape](https://github.com/SyuanTsai/Skill-Darktide-Translate/blob/b955d06cabfa51e26f0951d2302ba7d343fb7023/tests/LocalizationCoverage.Tests.ps1#L897) |
+| AGY CLI | 阻擋透過 `_ENV` 的環境逃逸。 | [InterT71：environment escape](https://github.com/SyuanTsai/Skill-Darktide-Translate/blob/b955d06cabfa51e26f0951d2302ba7d343fb7023/tests/LocalizationCoverage.Tests.ps1#L898) |
+| AGY CLI | 阻擋透過 `setfenv` 的環境逃逸。 | [InterT71：setfenv escape](https://github.com/SyuanTsai/Skill-Darktide-Translate/blob/b955d06cabfa51e26f0951d2302ba7d343fb7023/tests/LocalizationCoverage.Tests.ps1#L899) |
+| AGY CLI | 阻擋透過 `getfenv` 的環境逃逸。 | [InterT71：getfenv escape](https://github.com/SyuanTsai/Skill-Darktide-Translate/blob/b955d06cabfa51e26f0951d2302ba7d343fb7023/tests/LocalizationCoverage.Tests.ps1#L900) |
+| AGY CLI | 阻擋透過 `debug` 的環境逃逸。 | [InterT71：debug escape](https://github.com/SyuanTsai/Skill-Darktide-Translate/blob/b955d06cabfa51e26f0951d2302ba7d343fb7023/tests/LocalizationCoverage.Tests.ps1#L901) |
+| AGY CLI | 阻擋 `mod:add_global_localize_strings` 與其他未核准的頂層寫入或呼叫。 | [InterT71：global registration、unknown top call、unknown top write](https://github.com/SyuanTsai/Skill-Darktide-Translate/blob/b955d06cabfa51e26f0951d2302ba7d343fb7023/tests/LocalizationCoverage.Tests.ps1#L894) |
+| Codex CLI | Apply／Receipt 須拒絕無法證明身分的 computed key。 | [InterT74：computed key](https://github.com/SyuanTsai/Skill-Darktide-Translate/blob/b955d06cabfa51e26f0951d2302ba7d343fb7023/tests/LocalizationCoverage.Tests.ps1#L923) |
+| Codex CLI | Apply／Receipt 須拒絕無法證明最終值的重複 key。 | [InterT74：duplicate key](https://github.com/SyuanTsai/Skill-Darktide-Translate/blob/b955d06cabfa51e26f0951d2302ba7d343fb7023/tests/LocalizationCoverage.Tests.ps1#L925) |
+| Codex CLI | Apply／Receipt 須拒絕未證明的別名寫入。 | [InterT74：alias](https://github.com/SyuanTsai/Skill-Darktide-Translate/blob/b955d06cabfa51e26f0951d2302ba7d343fb7023/tests/LocalizationCoverage.Tests.ps1#L939) |
+| Codex CLI | Apply／Receipt 須拒絕未證明的提早回傳。 | [InterT74：early return](https://github.com/SyuanTsai/Skill-Darktide-Translate/blob/b955d06cabfa51e26f0951d2302ba7d343fb7023/tests/LocalizationCoverage.Tests.ps1#L940) |
+| Codex CLI | Apply／Receipt 須拒絕未證明的未知 helper。 | [InterT74：helper](https://github.com/SyuanTsai/Skill-Darktide-Translate/blob/b955d06cabfa51e26f0951d2302ba7d343fb7023/tests/LocalizationCoverage.Tests.ps1#L941) |
+
+## 裁決涵蓋範圍
+
+| 登錄 ID | 原裁決依據 | 登錄處置 |
+| --- | --- | --- |
+| `inline-locale-array` | AGY 第 4 節 C.3、D.2 與 Codex 第 4 節允許保留 LoadoutMonitor 內聯語系的保守誤擋並追蹤。 | P3 僅登錄追蹤。 |
+| `dynamic-mood-keys` | AGY 第 4 節 C.3、D.2 與 Codex 第 4 節列出 vfx_swapper 動態 mood 鍵的支援限制。 | P3 僅登錄追蹤。 |
+| `numeric-string-concatenation` | AGY 第 4 節 C.3 與 Codex 第 4 節將數字串接列為安全方向的誤擋。 | P3 僅登錄追蹤。 |
+| `luajit-pin-no-digest` | AGY 第 4 節 A.4 要求可攜的 LuaJIT 測試環境，Codex 第 4 節要求實載交叉驗證。原裁決未涵蓋建置產物摘要缺口。 | 未涵蓋 → `open`。 |
+| `skill-local-luajit-installer` | AGY 第 4 節 A.4、C.4 要求移除個人路徑並揭露可攜的 LuaJIT 執行條件。Skill 本機安裝腳本是由這項要求延伸的安全方向限制。 | P3 僅登錄追蹤。 |
+| `opaque-calls-and-get-mod-guard` | AGY 第 4 節 A.3 的 B-a、C.2 與 Codex 第 4 節容許在明定允許清單及揭露限制下保留受限呼叫。最終版本有 [前置變更阻擋測試](https://github.com/SyuanTsai/Skill-Darktide-Translate/blob/b955d06cabfa51e26f0951d2302ba7d343fb7023/tests/LocalizationCoverage.Tests.ps1#L979) 與 [guard 靜態樣式測試](https://github.com/SyuanTsai/Skill-Darktide-Translate/blob/b955d06cabfa51e26f0951d2302ba7d343fb7023/tests/LocalizationCoverage.Tests.ps1#L1003)。 | P2 維持 `accepted`，限文件級允許清單及 OLD／NEW 前置 token 相同的範圍。欄位重排的副作用及 guard 的實載前提依 SYP-718 複查。 |
+| `luajit-dynamic-proxy` | Codex 第 5 節觀察到 proxy 警告或略過，將該存續結果列為未驗證。原裁決未涵蓋此缺口的放行。 | 未涵蓋 → `open`。 |
+| `mod-ci-missing-zh-tw` | AGY 第 4 節 D.1 與 Codex 第 4、5 節將 MOD #438 的 CI 防線驗收及必要檢查設定列為後續追蹤。原裁決未涵蓋此缺口的放行。 | 未涵蓋 → `open`。 |
+
+三筆 `open` 缺口由 SYP-718 補齊證據與裁決。
+
 ## NOT VERIFIED
 
 `notVerified` 保留兩份原始裁決當時的未驗證事項。
 
 - **AGY CLI — NOT VERIFIED**：未執行 PowerShell、Pester、Repository 檢查或 GitHub Actions，InterT70 在 CI 的結果也未實測。未讀 MOD #438、其 CI、合併與必要檢查設定；未取得真實 MOD 的全量樣本分布、完整 Git diff／歷史及遠端 PR #70 文案。
 - **Codex CLI — NOT VERIFIED**：未確認 MOD #438 的確切 HEAD、完整 CI、必要檢查設定與合併狀態。本機分支所見的 proxy 警告略過屬未驗證的存續結果。未執行完整 Pester 或 New → Apply → Receipt 端到端流程，也未驗證審查期間的未提交修改。原文保留異源模型／供應商獨立性的自我查證限制。
+- **最終版本證據 — NOT VERIFIED**：上表引用的 InterT71、InterT74 有測試原碼，未取得 `b955d06` 的測試執行紀錄。LuaJIT 建置產物的預期摘要比對、欄位重排副作用的實載驗收與 `get_mod` guard 的實載前提仍待 SYP-718 補證。
+- **MOD #438 驗收 — NOT VERIFIED**：`c8f055f` 已合併。缺繁中欄位的 CI 負向驗收尚待完成，必要檢查設定尚未查證，動態 proxy 略過的比較結果仍待驗證。
 
 ## 最終執行結果
 
-依 SYP-700 後續交接，裁決條件已轉回 SYP-700 對話執行。`en`／`zh-tw` 改用允許清單，掃描器對無法證明的形式失敗關閉，移除 LuaJIT 測試硬編碼路徑。LuaJIT 由呼叫端以 `-LuaJitPath` 傳入，採 MOD #439 的 pinned 建置來源並驗證版本標頭。Skill #70 合併為 `b955d06`，MOD #438 合併為 `c8f055f`。#438 的 proxy 警告或略過仍不算通過，NEW 缺繁中的 CI 驗收案例依 SYP-718 追蹤。
+依 SYP-700 後續交接，裁決條件已轉回 SYP-700 對話執行。`en`／`zh-tw` 改用允許清單，掃描器對無法證明的形式失敗關閉，移除 LuaJIT 測試硬編碼路徑。LuaJIT 由呼叫端以 `-LuaJitPath` 傳入，採 MOD #439 的 pinned 建置來源並驗證版本標頭。Skill #70 合併為 `b955d06`，MOD #438 合併為 `c8f055f`。未驗證的防線與 CI 設定由 SYP-718 補證。
 
 `reviewCondition` 為 SYP-718 完成對應驗收、Skill VERSION 變動、允許清單或防線更動，或同一家族觸發停損時複查。
 
