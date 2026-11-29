@@ -62,7 +62,7 @@ The independent `tests/runtime/LocalizationCoverage.LuaJIT.ps1 -SelfTest -LuaJit
 
 ## LuaJIT pin and local manual installation
 
-`config/luajit-pin.json` inside the Skill uses the existing `schemaVersion: 1` / `luajit` configuration style. It pins commit `3bfb8fa4ab970b36d42d108ead04e92341c49998` and `expectedVersion: LuaJIT 2.1.1795687819`, matching MOD #439. The scanner checks `-E -v` before compilation, with a bounded five-second version probe and an exact version-token boundary. A matching banner is version evidence, not cryptographic proof of the build's source commit.
+`assets/luajit-pin.json` inside the Skill uses the existing `schemaVersion: 1` / `luajit` configuration style. It pins commit `3bfb8fa4ab970b36d42d108ead04e92341c49998` and `expectedVersion: LuaJIT 2.1.1795687819`, matching MOD #439. The scanner checks `-E -v` before compilation, with a bounded five-second version probe and an exact version-token boundary. A matching banner is version evidence, not cryptographic proof of the build's source commit.
 
 `expectedSha256` is explicitly `null`: #439 verifies checkout HEAD and the version banner, but supplies no portable expected binary digest. Its local installer records the actual build SHA-256 in `install-receipt.json`; that receipt hash is machine/build-specific and is not a universal pin. Cloud provenance is guaranteed by the #439 pinned build workflow (雲端由 #439 編譯保證). The Skill does not invent a binary hash or download/build LuaJIT. The pin contains no installation paths and is covered by the normal Skill source manifest.
 

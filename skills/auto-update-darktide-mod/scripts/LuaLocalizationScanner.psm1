@@ -7,7 +7,7 @@ $script:luaScannerHeartbeatProgress = 0
 Import-Module (Join-Path $PSScriptRoot 'PathSafety.psm1') -Scope Local -ErrorAction Stop
 
 function Get-LuaJitPin {
-    $path = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '../config/luajit-pin.json'))
+    $path = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '../assets/luajit-pin.json'))
     if (Test-PortableReparseItem -Path $path -Label 'LuaJIT pin') { throw 'Unsafe LuaJIT pin path.' }
     $pin = [Text.Encoding]::UTF8.GetString((Read-LuaScannerFileBytes -Path $path)) | ConvertFrom-Json
     if ($pin.schemaVersion -ne 1 -or $pin.luajit.commit -cnotmatch '^[0-9a-f]{40}$' -or

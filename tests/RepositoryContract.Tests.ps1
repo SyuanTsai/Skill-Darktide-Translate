@@ -154,7 +154,7 @@ Describe 'Darktide Translate repository contract' {
             "$skillPrefix/scripts/LocalizationWorksetContract.psm1",
             "$skillPrefix/scripts/LocalizationCoverage.psm1",
             "$skillPrefix/references/localization-coverage.md",
-            "$skillPrefix/config/luajit-pin.json",
+            "$skillPrefix/assets/luajit-pin.json",
             "$skillPrefix/scripts/New-LocalizationWorkset.ps1",
             "$skillPrefix/scripts/Apply-LocalizationWorkset.ps1",
             "$skillPrefix/scripts/Test-LocalizationWorksetReceipt.ps1",
