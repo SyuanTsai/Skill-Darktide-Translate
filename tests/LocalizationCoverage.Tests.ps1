@@ -17,14 +17,19 @@ Describe 'Localization source coverage and OLD zh-tw survival' {
         function Read-CoverageLua([string] $Text) {
             Get-LuaLocalizationDocument -Bytes ([Text.Encoding]::UTF8.GetBytes($Text)) -SourceId 'coverage'
         }
-        function New-CoverageFixture([string] $Old, [string] $New) {
+        function New-CoverageFixture([string] $Old, [string] $New, [string] $OldFile = 'Example_localization.lua',
+            [string] $NewFile = 'Example_localization.lua') {
             $root = Join-Path $TestDrive ([guid]::NewGuid().ToString('N'))
             $mod = Join-Path $root 'mods/Example'
             $run = Join-Path $root 'runs/review'
             $stage = Join-Path $run 'staging/localization-workset-input/Example'
             $null = New-Item -ItemType Directory -Path $mod, $stage, (Join-Path $run 'review-artifacts') -Force
-            [IO.File]::WriteAllText((Join-Path $mod 'Example_localization.lua'), $Old)
-            [IO.File]::WriteAllText((Join-Path $stage 'Example_localization.lua'), $New)
+            $oldPath = Join-Path $mod $OldFile
+            $newPath = Join-Path $stage $NewFile
+            $null = [IO.Directory]::CreateDirectory((Split-Path -Parent $oldPath))
+            $null = [IO.Directory]::CreateDirectory((Split-Path -Parent $newPath))
+            [IO.File]::WriteAllText($oldPath, $Old)
+            [IO.File]::WriteAllText($newPath, $New)
             & git -C $root init --quiet
             & git -C $root config user.name 'Coverage Fixture'
             & git -C $root config user.email 'coverage@example.invalid'
@@ -59,7 +64,8 @@ Describe 'Localization source coverage and OLD zh-tw survival' {
                     [Text.Encoding]::UTF8.GetBytes(($review | ConvertTo-Json -Depth 10 -Compress)))).ToLowerInvariant()
             }
         }
-        function Assert-ReadyCoverageRoundTrip($Fixture, [int] $Edits, [switch] $ApproveNewOption) {
+        function Assert-ReadyCoverageRoundTrip($Fixture, [int] $Edits, [switch] $ApproveNewOption,
+            [string] $NewFile = 'Example_localization.lua') {
             (& (Join-Path $scripts 'New-LocalizationWorkset.ps1') @Fixture -PassThru).status | Should -BeExactly 'ready'
             if ($ApproveNewOption) {
                 $w = Get-Content $Fixture.OutputPath -Raw | ConvertFrom-Json -AsHashtable
@@ -68,7 +74,7 @@ Describe 'Localization source coverage and OLD zh-tw survival' {
                 $option.suggestedZhTwExpression = '"新選項"'
                 Save-CoverageWorkset $w $Fixture.OutputPath
             }
-            $path = Join-Path $Fixture.StagingModPath 'Example_localization.lua'
+            $path = Join-Path $Fixture.StagingModPath $NewFile
             $raw = Join-Path (Split-Path -Parent $Fixture.OutputPath) 'new.lua'
             Copy-Item -LiteralPath $path -Destination $raw
             (& (Join-Path $scripts 'Apply-LocalizationWorkset.ps1') -WorksetPath $Fixture.OutputPath -PassThru).editCount | Should -Be $Edits
@@ -1259,6 +1265,16 @@ Describe 'Localization source coverage and OLD zh-tw survival' {
         Assert-CoverageConsumersBlocked $f $Reason
     }
 
+    # Scenario: An escaped final LF is part of a decoded mood key in either list form.
+    # Purpose: The complete key must satisfy the mood grammar before expansion.
+    It 'UnitT95_RejectsFinalLfInDecodedMoodKeys: <Lua>' -ForEach @(
+        @{ Lua = 'return { mood_types = table.enum("x\n") }' }
+        @{ Lua = 'return { mood_types = { ["x\n"] = true } }' }
+    ) {
+        { Get-LuaMoodListKeys -Bytes ([Text.Encoding]::UTF8.GetBytes($Lua)) } |
+            Should -Throw '*dynamic_list_source_unproven: invalid*mood*'
+    }
+
     It 'InterT96_BlocksSwappedMoodEvidenceEvenWithRehashedWorkset: <ChangedFile>' -ForEach @(
         @{ ChangedFile='mood_settings.lua' }
         @{ ChangedFile='mood-map.json' }
@@ -1499,11 +1515,16 @@ Describe 'Localization source coverage and OLD zh-tw survival' {
         }
     }
 
-    It 'Revalidates an edited legacy workset against archived raw NEW on retry' {
+    # Scenario: Staging already contains the applied result and legacy coverage has no embedded raw NEW.
+    # Purpose: New and Apply use only the archive keyed by the upstream path, including after a rename.
+    It 'InterT62_RevalidatesLegacyRetryAgainstArchivedNewPath: <NewFile>' -ForEach @(
+        @{ NewFile = 'A_localization.lua' }
+        @{ NewFile = 'B_localization.lua' }
+    ) {
         $old = 'return {keep={en="K",["zh-tw"]="保"}}'
         $new = $old.Replace('"保"', '"新"')
-        $f = New-CoverageFixture $old $new
-        $files = Assert-ReadyCoverageRoundTrip $f 1
+        $f = New-CoverageFixture $old $new 'A_localization.lua' $NewFile
+        $files = Assert-ReadyCoverageRoundTrip $f 1 -NewFile $NewFile
         $w = Get-Content -LiteralPath $f.OutputPath -Raw | ConvertFrom-Json -AsHashtable
         $w.old.Remove('coverage')
         $w.new.Remove('coverage')
@@ -1514,12 +1535,71 @@ Describe 'Localization source coverage and OLD zh-tw survival' {
 
         { & (Join-Path $scripts 'New-LocalizationWorkset.ps1') @f -PassThru } | Should -Throw '*requires its archived raw NEW evidence*'
         { & (Join-Path $scripts 'Apply-LocalizationWorkset.ps1') -WorksetPath $f.OutputPath -PassThru } | Should -Throw '*requires its archived raw NEW evidence*'
-        $id = [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData([Text.Encoding]::UTF8.GetBytes($w.old.path))).Substring(0, 16).ToLowerInvariant()
+        $relativeNew = "$($f.ModRelativePath)/$NewFile"
+        $id = [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData([Text.Encoding]::UTF8.GetBytes($relativeNew))).Substring(0, 16).ToLowerInvariant()
         $archive = Join-Path (Split-Path -Parent (Split-Path -Parent $f.OutputPath)) "artifacts/localization/$id"
         $null = New-Item -ItemType Directory -Path $archive -Force
         Copy-Item -LiteralPath $files.raw -Destination (Join-Path $archive 'new.lua')
         (& (Join-Path $scripts 'New-LocalizationWorkset.ps1') @f -PassThru).idempotent | Should -BeTrue
         (& (Join-Path $scripts 'Apply-LocalizationWorkset.ps1') -WorksetPath $f.OutputPath -PassThru).idempotent | Should -BeTrue
+    }
+
+    # Scenario: An applied receipt carries a terminology-like operation with an ignorable soft hyphen.
+    # Purpose: New must reject the invalid operation through plan reconstruction, without treating it as a terminology request.
+    It 'InterT63_MatchesTerminologyOperationOrdinallyOnNewRetry' {
+        $f = New-CoverageFixture 'return {keep={en="K",["zh-tw"]="old"}}' 'return {keep={en="K",["zh-tw"]="new"}}'
+        $null = Assert-ReadyCoverageRoundTrip $f 1
+        $w = Get-Content -LiteralPath $f.OutputPath -Raw | ConvertFrom-Json -AsHashtable
+        $w.apply.edits[0].operation = "TERMINOLOGY`u{00AD}_REPLACE"
+        Save-CoverageWorkset $w $f.OutputPath
+
+        { & (Join-Path $scripts 'New-LocalizationWorkset.ps1') @f -PassThru } |
+            Should -Throw '*differs from the deterministic edit plan*'
+    }
+
+    # Scenario: The recognized sidecar has unpaired keys whose linguistic order differs by culture.
+    # Purpose: Persist identical ordinal evidence, including the UTF-8 key, in both cultures.
+    It 'InterT64_OrdersUnpairedSidecarKeysOrdinally: <Culture>' -ForEach @(
+        @{ Culture = 'en-US' }
+        @{ Culture = 'sv-SE' }
+    ) {
+        $path = 'scripts/mods/Example/Example_localization'
+        $tail = @'
+local mod = get_mod("Example")
+local _io = Mods.lua.io
+mod.lid = Managers and Managers.localization and Managers.localization:language() or Application.user_setting("language_id") or "en"
+local lid = mod.lid
+if lid and type(lid) == "string" then
+    local _mod_directory = "./../mods/"
+    local my_lid = "Example/scripts/mods/Example/Example_localization_" .. lid
+    local file = _io.open(_mod_directory .. my_lid .. ".lua","r")
+    if file ~= nil then
+        file:close()
+        my_lid = mod:io_dofile(my_lid)
+        if my_lid.common then
+            local myl_nt = my_lid.common.player_notable_talents or my_lid.common.setting_player_notable_talents
+            if my_nt then
+                my_lid.common.mod_description = generate_notable_talents_description(myl_nt)
+            end
+            generate_translation(my_lid.common,nil,nil,lid)
+        end
+        if my_lid.talents then generate_translation(my_lid.talents,"def_",nil,lid) end
+        if my_lid.notable then generate_translation(my_lid.notable,"highlight_",nil,lid) end
+    end
+end
+return locr
+'@
+        $lua = $newLua.Replace('return locr', $tail) -replace '\r\n', "`n"
+        $f = New-CoverageFixture $lua $lua "$path.lua" "$path.lua"
+        [IO.File]::WriteAllText((Join-Path $f.StagingModPath "${path}_zh-tw.lua"), 'return { common = { ["ä"] = "first", z = "second" } }')
+        $original = [Globalization.CultureInfo]::CurrentCulture
+        try {
+            [Globalization.CultureInfo]::CurrentCulture = [Globalization.CultureInfo]::GetCultureInfo($Culture)
+            $null = & (Join-Path $scripts 'New-LocalizationWorkset.ps1') @f -PassThru
+            $w = Get-Content -LiteralPath $f.OutputPath -Raw | ConvertFrom-Json -AsHashtable
+            $w.new.zhTwSidecar.unpairedKeys -join ',' | Should -BeExactly 'z,ä'
+        }
+        finally { [Globalization.CultureInfo]::CurrentCulture = $original }
     }
 
     # Scenario: Simple constructors and finite list loops remain writable under document proof v2.

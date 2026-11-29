@@ -2980,9 +2980,13 @@ function Invoke-Git {
         ([regex]::Matches($buildText, 'Assert-StagedCheckpointBoundary')).Count | Should -Be 4
     }
 
-    # Scenario: Localization is not applicable, so C2 and C3 have no parent or checkpoint tree OID.
-    # Purpose: Keep the producer's structured KEEP contract byte-identical to the independent Gate's null-valued reconstruction.
-    It 'UnitT201_PreservesNullTreesInNotApplicableCheckpointReasons' {
+    # Scenario: A checkpoint has no targets, an ordinal mixed-case target set, or a historical Schema 14 ordering.
+    # Purpose: Preserve null trees and verify the same immutable path contract in the writer and candidate gate.
+    It 'UnitT201_ReconstructsImmutableCheckpointReasons: <Case>' -ForEach @(
+        @{ Case = 'not applicable'; Schema = 14; Mode = 'none'; Paths = @() }
+        @{ Case = 'ordinal paths'; Schema = 15; Mode = 'zh-tw'; Paths = @('mods/D/scripts/B_localization.lua', 'mods/D/scripts/a_localization.lua') }
+        @{ Case = 'stored legacy order'; Schema = 14; Mode = 'zh-tw'; Paths = @('mods/D/scripts/a_localization.lua', 'mods/D/scripts/B_localization.lua') }
+    ) {
         $tokens = $null
         $parseErrors = $null
         $ast = [Management.Automation.Language.Parser]::ParseFile($runnerPath, [ref]$tokens, [ref]$parseErrors)
@@ -2992,40 +2996,113 @@ function Invoke-Git {
             $node -is [Management.Automation.Language.FunctionDefinitionAst] -and $node.Name -eq 'New-CheckpointReason'
         }, $true))[0]
         $reasonFunction | Should -Not -BeNullOrEmpty
+        $gateAst = [Management.Automation.Language.Parser]::ParseFile($validatorPath, [ref]$tokens, [ref]$parseErrors)
+        @($parseErrors).Count | Should -Be 0
+        $gateFunctions = $gateAst.FindAll({
+            param($node)
+            $node -is [Management.Automation.Language.FunctionDefinitionAst] -and
+                $node.Name -in @('Assert-CheckpointReasonIntegrity', 'ConvertTo-InvariantString', 'Get-ContractSha256')
+        }, $true).Extent.Text
         $moduleSource = @'
 function Get-Sha256Bytes {
     param([byte[]] $Bytes)
     [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($Bytes)).ToLowerInvariant()
 }
 function Get-FileSha256 { param([string] $Path) 'a' * 64 }
+function Assert-NoReparsePath { param($Path, $Root, $Label) $Path }
+function Invoke-GitCheck { param($WorkingDirectory, $Arguments) @{ output = 'tree' } }
 function Get-SourceTupleContractSha256 {
     param([Collections.IDictionary] $Contract)
     Get-Sha256Bytes -Bytes ([Text.UTF8Encoding]::new($false).GetBytes(($Contract | ConvertTo-Json -Depth 20 -Compress)))
 }
-'@ + "`n" + $reasonFunction.Extent.Text
-        $module = New-Module -ScriptBlock ([scriptblock]::Create($moduleSource))
+'@ + "`n" + $reasonFunction.Extent.Text + "`n" + ($gateFunctions -join "`n")
+        $module = New-Module -ArgumentList (Join-Path $skillRoot 'scripts/PathSafety.psm1'), $moduleSource -ScriptBlock {
+            param($PathSafetyModule, $Source)
+            Import-Module $PathSafetyModule -Scope Local
+            . ([scriptblock]::Create($Source))
+        }
         $manifestPath = Join-Path $TestDrive 'localization-manifest.json'
-        [IO.File]::WriteAllText($manifestPath, '{"mode":"none"}', [Text.UTF8Encoding]::new($false))
+        $manifestMode = if ($Schema -ge 15 -and $Mode -eq 'zh-tw') { 'zh-tw-workset' } else { $Mode }
+        [IO.File]::WriteAllText($manifestPath, (ConvertTo-Json -InputObject @{ mode = $manifestMode }))
+        $targetJson = ConvertTo-Json -InputObject @($Paths) -Compress
         $targetSha = [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData(
-            [Text.UTF8Encoding]::new($false).GetBytes('[]'))).ToLowerInvariant()
+            [Text.UTF8Encoding]::new($false).GetBytes($targetJson))).ToLowerInvariant()
         $state = [ordered]@{
-            schemaVersion = 14
-            localizationMode = 'none'
-            evidenceTargetPaths = @()
+            schemaVersion = $Schema
+            localizationMode = $Mode
+            evidenceTargetPaths = $Paths
             evidenceTargetPathsSha256 = $targetSha
             localizationManifestPath = $manifestPath
+            repositoryRoot = $TestDrive
+            stageTimings = @{ localization = @{ artifactSha256 = 'a' * 64 } }
         }
 
-        $reason = & $module { param($value) New-CheckpointReason -State $value -Checkpoint C2 -ParentTreeOid $null -TreeOid $null } $state
-        ($null -eq $reason.parentTreeOid) | Should -BeTrue
-        ($null -eq $reason.treeOid) | Should -BeTrue
+        $tree = if ($Mode -eq 'zh-tw') { 'tree' }
+        $status = if ($Mode -eq 'zh-tw') { 'committed' } else { 'not-applicable' }
+        $code = if ($Mode -eq 'zh-tw') { 'upstream-localization-unchanged' } else { 'localization-not-applicable' }
+        $reason = & $module { param($value, $tree) New-CheckpointReason -State $value -Checkpoint C2 -ParentTreeOid $tree -TreeOid $tree } $state $tree
+        $reason.parentTreeOid | Should -BeExactly $tree
+        $reason.treeOid | Should -BeExactly $tree
         $expectedContract = [ordered]@{
-            checkpoint = 'C2'; code = 'localization-not-applicable'; disposition = 'KEEP'; localizationMode = 'none'
-            parentTreeOid = $null; treeOid = $null; targetPathsSha256 = $targetSha; targetPathCount = 0
+            checkpoint = 'C2'; code = $code; disposition = 'KEEP'; localizationMode = $Mode
+            parentTreeOid = $tree; treeOid = $tree; targetPathsSha256 = $targetSha; targetPathCount = $Paths.Count
             localizationManifestSha256 = 'a' * 64
         }
         $expectedSha = & $module { param($contract) Get-SourceTupleContractSha256 -Contract $contract } $expectedContract
-        $reason.contractSha256 | Should -Be $expectedSha
+        $reason.contractSha256 | Should -BeExactly $expectedSha
+        $c3Reason = & $module { param($value, $tree) New-CheckpointReason -State $value -Checkpoint C3 -ParentTreeOid $tree -TreeOid $tree } $state $tree
+        $chain = @{
+            c2Reason = $reason; c3Reason = $c3Reason; c2Status = $status; c3Status = $status
+            c2Oid = $tree; c3Oid = $tree; c2TreeOid = $tree; c3TreeOid = $tree
+        }
+        & $module { param($value, $chain) Assert-CheckpointReasonIntegrity -State $value -Chain $chain -Worktree $value.repositoryRoot } $state $chain |
+            Should -Match 'independently reconstructed'
+
+        $state.evidenceTargetPathsSha256 = '0' * 64
+        { & $module { param($value, $tree) New-CheckpointReason -State $value -Checkpoint C2 -ParentTreeOid $tree -TreeOid $tree } $state $tree } |
+            Should -Throw '*immutable localization target contract*'
+    }
+
+    # Scenario: An approved span uses the uppercase SHA-256 spelling emitted by Get-FileHash.
+    # Purpose: Both consumers accept the same digest while still rejecting a different digest.
+    It 'UnitT202_AcceptsUppercaseApprovedSpanDigest: <Consumer>' -ForEach @(
+        @{ Consumer = 'runner' }
+        @{ Consumer = 'candidate gate' }
+    ) {
+        $functionNames = @('Get-Sha256Bytes', 'Copy-ByteRangeWithHeartbeat')
+        if ($Consumer -eq 'runner') {
+            $path = $runnerPath
+            $functionNames += @('Invoke-ApprovedSpans', 'Write-MemoryByteRangeWithHeartbeat')
+        }
+        else {
+            $path = $validatorPath
+            $functionNames += 'Test-ApprovedSpanCandidate'
+        }
+        $tokens = $null
+        $parseErrors = $null
+        $ast = [Management.Automation.Language.Parser]::ParseFile($path, [ref]$tokens, [ref]$parseErrors)
+        @($parseErrors).Count | Should -Be 0
+        $functions = $ast.FindAll({
+            param($node)
+            $node -is [Management.Automation.Language.FunctionDefinitionAst] -and $node.Name -in $functionNames
+        }, $true).Extent.Text
+        $stubs = @'
+function Invoke-Heartbeat {}
+function Update-ActiveReservationHeartbeat { param([switch] $Force) }
+function Update-ActiveSharedCoordinationHeartbeat { param([switch] $Force) }
+'@
+        $module = New-Module -ScriptBlock ([scriptblock]::Create($stubs + "`n" + ($functions -join "`n")))
+        $indexed = [Text.Encoding]::UTF8.GetBytes('Hello')
+        $merged = [Text.Encoding]::UTF8.GetBytes('World')
+        $span = @{ startByte = 0; length = 5; oldSha256 = [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($indexed));
+            replacementBase64 = [Convert]::ToBase64String($merged) }
+        $verify = if ($Consumer -eq 'runner') {
+            { param($indexed, $merged, $span) [Text.Encoding]::UTF8.GetString((Invoke-ApprovedSpans $indexed @($span))) -ceq 'World' }
+        }
+        else { { param($indexed, $merged, $span) Test-ApprovedSpanCandidate $indexed $merged @($span) } }
+        & $module $verify $indexed $merged $span | Should -BeTrue
+        $span.oldSha256 = '0' * 64
+        { & $module $verify $indexed $merged $span } | Should -Throw '*oldSha256 does not match indexed bytes*'
     }
 
     # Scenario: build-commits failed after C1 and state retained the exact C1 OID and tree.

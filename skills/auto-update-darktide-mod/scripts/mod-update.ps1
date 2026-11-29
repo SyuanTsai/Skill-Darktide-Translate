@@ -438,10 +438,11 @@ function New-CheckpointReason {
     if (-not [string]::Equals([string]$State.localizationMode, 'none') -and -not [string]::Equals([string]$State.localizationMode, 'zh-tw')) {
         throw "$Checkpoint reason localization mode must be exactly none or zh-tw."
     }
-    $targetPaths = @($State.evidenceTargetPaths | ForEach-Object { ([string]$_).Replace('\', '/') } | Sort-Object -Unique)
-    $targetPathsJson = ConvertTo-Json -InputObject @($targetPaths) -Compress
-    $targetPathsSha256 = Get-Sha256Bytes -Bytes ([Text.UTF8Encoding]::new($false).GetBytes($targetPathsJson))
-    if (-not [string]::Equals($targetPathsSha256, [string]$State.evidenceTargetPathsSha256)) {
+    $legacyOrderSha256 = if ([int]$State.schemaVersion -eq 14) { [string]$State.evidenceTargetPathsSha256 }
+    $targetContract = Get-PortablePathSetContract -Paths $State.evidenceTargetPaths -LegacyOrderSha256 $legacyOrderSha256
+    $targetPaths = $targetContract.paths
+    $targetPathsSha256 = $targetContract.sha256
+    if (-not [string]::Equals($targetPathsSha256, [string]$State.evidenceTargetPathsSha256, [StringComparison]::OrdinalIgnoreCase)) {
         throw "$Checkpoint reason target paths differ from the immutable localization target contract."
     }
     $manifestSha256 = Get-FileSha256 -Path ([string]$State.localizationManifestPath)
@@ -3966,7 +3967,7 @@ function Invoke-ApprovedSpans {
             Count = $length
         }
         Copy-ByteRangeWithHeartbeat @copyRangeParameters
-        if (-not [string]::Equals((Get-Sha256Bytes -Bytes $oldBytes), [string]$span.oldSha256)) { throw 'Approved span oldSha256 does not match indexed bytes.' }
+        if (-not [string]::Equals((Get-Sha256Bytes -Bytes $oldBytes), [string]$span.oldSha256, [StringComparison]::OrdinalIgnoreCase)) { throw 'Approved span oldSha256 does not match indexed bytes.' }
         $replacement = [Convert]::FromBase64String([string]$span.replacementBase64)
         $memory = [IO.MemoryStream]::new()
         try {
@@ -4147,14 +4148,9 @@ function Invoke-LocalizationWorkset {
     $State.localizationMode = 'zh-tw'
     $State.localizationFiles = $records
     $State.localizationRemovedPaths = @()
-    $targetSet = [Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
-    $null = $targetSet.Add([string]$workset.old.path)
-    $null = $targetSet.Add([string]$relative)
-    [string[]]$targetPaths = @($targetSet)
-    [Array]::Sort($targetPaths, [StringComparer]::Ordinal)
-    $State.evidenceTargetPaths = $targetPaths
-    $targetPathJson = ConvertTo-Json -InputObject @($State.evidenceTargetPaths) -Compress
-    $State.evidenceTargetPathsSha256 = Get-Sha256Bytes -Bytes ([Text.Encoding]::UTF8.GetBytes($targetPathJson))
+    $targetContract = Get-PortablePathSetContract -Paths @($workset.old.path, $relative)
+    $State.evidenceTargetPaths = $targetContract.paths
+    $State.evidenceTargetPathsSha256 = $targetContract.sha256
     $State.localizationManifestPath = $manifestPath
     $State.localizationWorkset = [ordered]@{
         path = [IO.Path]::GetFullPath($worksetPath)
@@ -4252,7 +4248,7 @@ function Invoke-Localization {
         $blobOid = (Invoke-Git -WorkingDirectory $State.worktreePath -Arguments @('-c', 'core.autocrlf=true', 'hash-object', '-w', "--path=$relative", '--', $worktreeFile)).output.Trim()
         $indexedBytes = Get-GitBlobBytes -WorkingDirectory $State.worktreePath -Object $blobOid
         $indexedSha = Get-Sha256Bytes -Bytes $indexedBytes
-        if (-not [string]::Equals($indexedSha, [string]$file.indexedSha256)) { throw 'Localization indexedSha256 does not match the Git-normalized source.' }
+        if (-not [string]::Equals($indexedSha, [string]$file.indexedSha256, [StringComparison]::OrdinalIgnoreCase)) { throw 'Localization indexedSha256 does not match the Git-normalized source.' }
         $mergedBytes = Invoke-ApprovedSpans -IndexedBytes $indexedBytes -ApprovedSpans @($file.approvedSpans)
         try {
             $null = Get-LuaLocalizationDocument -Bytes $mergedBytes -DisplayPath $relative -SourceId $relative -HeartbeatAction { Update-ActiveReservationHeartbeat } -LuaJitPath $LuaJitPath
@@ -4288,15 +4284,13 @@ function Invoke-Localization {
     $State.localizationMode = $plan.mode
     $State.localizationFiles = $records
     $State.localizationRemovedPaths = @($removedPaths | ForEach-Object { ([string]$_).Replace('\', '/') } | Get-PortableOrdinalPathSet)
-    $State.evidenceTargetPaths = @(
+    $targetPaths = @(
         @($plan.files | ForEach-Object { @($(if ($_.Contains('oldRelativePath')) { [string]$_.oldRelativePath }), [string]$_.relativePath) }) + @($State.localizationRemovedPaths) |
-            Where-Object { -not [string]::IsNullOrWhiteSpace($_) } |
-            ForEach-Object { $_.Replace('\', '/') } |
-            Get-PortableOrdinalPathSet
+            Where-Object { -not [string]::IsNullOrWhiteSpace($_) }
     )
-    $targetPathJson = ConvertTo-Json -InputObject @($State.evidenceTargetPaths) -Compress
-    $targetPathBytes = [Text.Encoding]::UTF8.GetBytes($targetPathJson)
-    $State.evidenceTargetPathsSha256 = Get-Sha256Bytes -Bytes $targetPathBytes
+    $targetContract = Get-PortablePathSetContract -Paths $targetPaths
+    $State.evidenceTargetPaths = $targetContract.paths
+    $State.evidenceTargetPathsSha256 = $targetContract.sha256
     $State.localizationManifestPath = $manifestPath
     $State.waitingReason = $null
     $State.status = 'localized'
@@ -5030,7 +5024,7 @@ function Invoke-BuildCommits {
                 foreach ($record in $State.localizationFiles) {
                     $indexObject = ":$([string]$record.relativePath)"
                     $actualIndexed = Get-GitBlobBytes -WorkingDirectory $worktree -Object $indexObject
-                    if (-not [string]::Equals((Get-Sha256Bytes -Bytes $actualIndexed), $record.indexedSha256)) { throw 'C2 index bytes do not match the immutable indexed localization artifact.' }
+                    if (-not [string]::Equals((Get-Sha256Bytes -Bytes $actualIndexed), $record.indexedSha256, [StringComparison]::OrdinalIgnoreCase)) { throw 'C2 index bytes do not match the immutable indexed localization artifact.' }
                 }
                 $null = Assert-StagedCheckpointBoundary -WorkingDirectory $worktree -Checkpoint 'C2' -AllowedPaths $targets
                 $c2Expected = @($State.localizationFiles | ForEach-Object {

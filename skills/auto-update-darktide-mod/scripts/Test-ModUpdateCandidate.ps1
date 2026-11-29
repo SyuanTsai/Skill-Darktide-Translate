@@ -682,10 +682,11 @@ function Assert-CheckpointReasonIntegrity {
     if (-not [string]::Equals([string]$State.localizationMode, 'none') -and -not [string]::Equals([string]$State.localizationMode, 'zh-tw')) {
         throw 'Checkpoint reason localization mode must be exactly none or zh-tw.'
     }
-    $targetPaths = @($State.evidenceTargetPaths | ForEach-Object { ([string]$_).Replace('\', '/') } | Get-PortableOrdinalPathSet)
-    $targetJson = ConvertTo-Json -InputObject @($targetPaths) -Compress
-    $targetSha = Get-Sha256Bytes -Bytes ([Text.UTF8Encoding]::new($false).GetBytes($targetJson))
-    if (-not [string]::Equals($targetSha, [string]$State.evidenceTargetPathsSha256)) { throw 'Checkpoint reason target path contract cannot be reconstructed.' }
+    $legacyOrderSha256 = if ([int]$State.schemaVersion -eq 14) { [string]$State.evidenceTargetPathsSha256 }
+    $targetContract = Get-PortablePathSetContract -Paths $State.evidenceTargetPaths -LegacyOrderSha256 $legacyOrderSha256
+    $targetPaths = $targetContract.paths
+    $targetSha = $targetContract.sha256
+    if (-not [string]::Equals($targetSha, [string]$State.evidenceTargetPathsSha256, [StringComparison]::OrdinalIgnoreCase)) { throw 'Checkpoint reason target path contract cannot be reconstructed.' }
     $manifestPath = Assert-NoReparsePath -Path ([string]$State.localizationManifestPath) -Root ([string]$State.repositoryRoot) -Label 'Checkpoint localization manifest'
     $manifestSha = Get-FileSha256 -Path $manifestPath
     if (-not [string]::Equals($manifestSha, [string]$State.stageTimings.localization.artifactSha256)) { throw 'Checkpoint reason localization manifest changed.' }
@@ -1150,7 +1151,7 @@ function Test-ApprovedSpanCandidate {
         $mergedCursor += $unchangedLength
         $oldBytes = [byte[]]::new($length)
         Copy-ByteRangeWithHeartbeat -Source $Indexed -SourceOffset $start -Destination $oldBytes -DestinationOffset 0 -Count $length
-        if (-not [string]::Equals((Get-Sha256Bytes -Bytes $oldBytes), [string]$span.oldSha256)) {
+        if (-not [string]::Equals((Get-Sha256Bytes -Bytes $oldBytes), [string]$span.oldSha256, [StringComparison]::OrdinalIgnoreCase)) {
             throw 'Approved localization oldSha256 does not match indexed bytes.'
         }
         $replacement = [Convert]::FromBase64String([string]$span.replacementBase64)
@@ -1720,7 +1721,7 @@ Add-ValidationCheck -Name 'artifact-sha256' -Action {
         if ($artifact.Contains('status') -and $artifact.status -eq 'not-applicable') { continue }
         if (-not (Test-Path -LiteralPath $artifact.path -PathType Leaf) -or (Get-FileSha256 -Path $artifact.path) -ne $artifact.sha256) { throw ("Git evidence artifact SHA-256 mismatch: {0}" -f ([string]$artifact.path)) }
     }
-    if (-not [string]::Equals((Get-FileSha256 -Path $state.localizationManifestPath), $state.stageTimings.localization.artifactSha256)) { throw 'Localization manifest SHA-256 differs from its completed-stage receipt.' }
+    if (-not [string]::Equals((Get-FileSha256 -Path $state.localizationManifestPath), $state.stageTimings.localization.artifactSha256, [StringComparison]::OrdinalIgnoreCase)) { throw 'Localization manifest SHA-256 differs from its completed-stage receipt.' }
     'manifest and evidence sha256 values verified'
 }
 
@@ -1733,15 +1734,16 @@ Add-ValidationCheck -Name 'raw-install-provenance' -Action {
     if ($sourceFiles.Count -ne $installedFiles.Count) { throw 'Raw install file count differs from extraction.' }
     for ($index = 0; $index -lt $sourceFiles.Count; $index++) {
         if (($index -band 0x3FF) -eq 0) { Invoke-Heartbeat }
-        if (-not [string]::Equals($sourceFiles[$index].path, $installedFiles[$index].path) -or $sourceFiles[$index].size -ne $installedFiles[$index].size -or -not [string]::Equals($sourceFiles[$index].sha256, $installedFiles[$index].sha256)) { throw 'Raw install differs from immutable extraction.' }
+        if (-not [string]::Equals($sourceFiles[$index].path, $installedFiles[$index].path) -or $sourceFiles[$index].size -ne $installedFiles[$index].size -or -not [string]::Equals($sourceFiles[$index].sha256, $installedFiles[$index].sha256, [StringComparison]::OrdinalIgnoreCase)) { throw 'Raw install differs from immutable extraction.' }
     }
     "$($sourceFiles.Count) raw archive files preserved"
 }
 
 Add-ValidationCheck -Name 'target-path-binding' -Action {
+    # Bind the exact persisted sequence as well as the path set checked by the checkpoint reasons.
     $targetJson = ConvertTo-Json -InputObject @($state.evidenceTargetPaths) -Compress
     $actualSha = Get-Sha256Bytes -Bytes ([Text.Encoding]::UTF8.GetBytes($targetJson))
-    if (-not [string]::Equals($actualSha, $state.evidenceTargetPathsSha256)) { throw 'Evidence target path SHA-256 cannot be reconstructed.' }
+    if (-not [string]::Equals($actualSha, $state.evidenceTargetPathsSha256, [StringComparison]::OrdinalIgnoreCase)) { throw 'Evidence target path SHA-256 cannot be reconstructed.' }
     foreach ($record in @($state.localizationFiles)) {
         if (-not @($state.evidenceTargetPaths).Contains($record.relativePath)) { throw 'Active localization path is outside evidenceTargetPaths.' }
     }
@@ -1816,9 +1818,9 @@ Add-ValidationCheck -Name 'install-normalization' -Action {
         $rawPath = Assert-NoReparsePath -Path (Join-Path $state.installRoot $installPath) -Root $worktree -Label 'Installed candidate file'
         $raw = Read-FileBytesWithHeartbeat -Path $rawPath
         $candidateBytes = Get-GitBlobBytes -WorkingDirectory $worktree -Object ([string]$candidateByPath[$candidatePath].blobOid)
-        $same = [string]::Equals((Get-Sha256Bytes -Bytes $raw), (Get-Sha256Bytes -Bytes $candidateBytes))
+        $same = [string]::Equals((Get-Sha256Bytes -Bytes $raw), (Get-Sha256Bytes -Bytes $candidateBytes), [StringComparison]::OrdinalIgnoreCase)
         if (-not $same -and -not (Test-CrlfNormalizationOnly -RawBytes $raw -IndexedBytes $candidateBytes)) { throw "Candidate changed bytes beyond CRLF-to-LF for $installPath" }
-        if (-not [string]::Equals((Get-Sha256Bytes -Bytes $candidateBytes), $normalizationFile.indexedSha256) -and -not @($localizationRelativePaths).Contains($installPath)) { throw "Candidate blob differs from normalization evidence for $installPath" }
+        if (-not [string]::Equals((Get-Sha256Bytes -Bytes $candidateBytes), $normalizationFile.indexedSha256, [StringComparison]::OrdinalIgnoreCase) -and -not @($localizationRelativePaths).Contains($installPath)) { throw "Candidate blob differs from normalization evidence for $installPath" }
     }
     'install, Git normalization, and candidate tree agree'
 }
@@ -1973,14 +1975,14 @@ Add-ValidationCheck -Name 'localization-byte-boundary' -Action {
         $indexedPath = Join-Path ([string]$record.artifactDirectory) 'indexed.lua'
         $mergedPath = Join-Path ([string]$record.artifactDirectory) 'merged.lua'
         $decisionsPath = Join-Path ([string]$record.artifactDirectory) 'decisions.json'
-        if (-not [string]::Equals((Get-FileSha256 -Path $decisionsPath), $record.decisionsSha256)) { throw 'Localization decisions artifact SHA-256 changed.' }
+        if (-not [string]::Equals((Get-FileSha256 -Path $decisionsPath), $record.decisionsSha256, [StringComparison]::OrdinalIgnoreCase)) { throw 'Localization decisions artifact SHA-256 changed.' }
         $decision = Get-Content -LiteralPath $decisionsPath -Raw | ConvertFrom-Json -AsHashtable
         $raw = Read-FileBytesWithHeartbeat -Path $newPath
         $indexed = Read-FileBytesWithHeartbeat -Path $indexedPath
         $merged = Read-FileBytesWithHeartbeat -Path $mergedPath
-        if (-not [string]::Equals((Get-Sha256Bytes -Bytes $raw), $record.rawSha256)) { throw 'Raw localization artifact sha256 mismatch.' }
-        if (-not [string]::Equals((Get-Sha256Bytes -Bytes $indexed), $record.indexedSha256)) { throw 'Indexed localization artifact sha256 mismatch.' }
-        if (-not [string]::Equals((Get-Sha256Bytes -Bytes $merged), $record.mergedSha256)) { throw 'Merged localization artifact sha256 mismatch.' }
+        if (-not [string]::Equals((Get-Sha256Bytes -Bytes $raw), $record.rawSha256, [StringComparison]::OrdinalIgnoreCase)) { throw 'Raw localization artifact sha256 mismatch.' }
+        if (-not [string]::Equals((Get-Sha256Bytes -Bytes $indexed), $record.indexedSha256, [StringComparison]::OrdinalIgnoreCase)) { throw 'Indexed localization artifact sha256 mismatch.' }
+        if (-not [string]::Equals((Get-Sha256Bytes -Bytes $merged), $record.mergedSha256, [StringComparison]::OrdinalIgnoreCase)) { throw 'Merged localization artifact sha256 mismatch.' }
         try {
             $null = Get-LuaLocalizationDocument -Bytes $merged -DisplayPath ([string]$record.relativePath) -SourceId ([string]$record.relativePath) -HeartbeatAction $HeartbeatAction -LuaJitPath $LuaJitPath
         }
@@ -1990,13 +1992,13 @@ Add-ValidationCheck -Name 'localization-byte-boundary' -Action {
         $relativeToMod = ([string]$record.relativePath).Substring(([string]$state.modRelativePath).Length).TrimStart('/')
         $rawEntry = @($rawInstall.files | Where-Object { [string]::Equals($_.path, $relativeToMod) })
         $normalizationEntry = @($normalization.files | Where-Object { [string]::Equals($_.path, $relativeToMod) })
-        if ($rawEntry.Count -ne 1 -or -not [string]::Equals($rawEntry[0].sha256, $record.rawSha256) -or $rawEntry[0].size -ne $raw.LongLength) { throw 'Raw localization artifact differs from the raw-install manifest.' }
-        if ($normalizationEntry.Count -ne 1 -or -not [string]::Equals($normalizationEntry[0].rawSha256, $record.rawSha256) -or -not [string]::Equals($normalizationEntry[0].indexedSha256, $record.indexedSha256)) { throw 'Localization artifacts differ from Git-normalization evidence.' }
+        if ($rawEntry.Count -ne 1 -or -not [string]::Equals($rawEntry[0].sha256, $record.rawSha256, [StringComparison]::OrdinalIgnoreCase) -or $rawEntry[0].size -ne $raw.LongLength) { throw 'Raw localization artifact differs from the raw-install manifest.' }
+        if ($normalizationEntry.Count -ne 1 -or -not [string]::Equals($normalizationEntry[0].rawSha256, $record.rawSha256, [StringComparison]::OrdinalIgnoreCase) -or -not [string]::Equals($normalizationEntry[0].indexedSha256, $record.indexedSha256, [StringComparison]::OrdinalIgnoreCase)) { throw 'Localization artifacts differ from Git-normalization evidence.' }
         $null = Test-ApprovedSpanCandidate -Indexed $indexed -Merged $merged -ApprovedSpans @($decision.approvedSpans)
         $targetPath = Join-Path $worktree ([string]$record.relativePath)
-        if (-not [string]::Equals((Get-FileSha256 -Path $targetPath), $record.mergedSha256)) { throw 'Worktree localization target differs from merged artifact.' }
+        if (-not [string]::Equals((Get-FileSha256 -Path $targetPath), $record.mergedSha256, [StringComparison]::OrdinalIgnoreCase)) { throw 'Worktree localization target differs from merged artifact.' }
         $candidateBlob = Get-GitBlobBytes -WorkingDirectory $worktree -Object ('{0}:{1}' -f ([string]$chain.fOid), ([string]$record.relativePath))
-        if (-not [string]::Equals((Get-Sha256Bytes -Bytes $candidateBlob), $record.mergedSha256)) { throw 'F localization blob differs from the approved merged artifact.' }
+        if (-not [string]::Equals((Get-Sha256Bytes -Bytes $candidateBlob), $record.mergedSha256, [StringComparison]::OrdinalIgnoreCase)) { throw 'F localization blob differs from the approved merged artifact.' }
     }
     foreach ($removedPath in @($state.localizationRemovedPaths)) {
         if (-not @($state.evidenceTargetPaths).Contains($removedPath)) { throw 'Removed localization target is outside evidenceTargetPaths.' }

@@ -941,6 +941,17 @@ function Invoke-ByteEdits {
     $result
 }
 
+function Get-LocalizationWorksetRawNewArchivePath {
+    param([Collections.IDictionary] $Workset, [string] $RunRoot, [scriptblock] $HeartbeatAction)
+
+    $stagingRoot = [IO.Path]::GetFullPath([string]$Workset.new.root)
+    $stagedPath = Resolve-PortableContainedPath -Root $stagingRoot -Path ([string]$Workset.new.path)
+    $relativeToMod = [IO.Path]::GetRelativePath($stagingRoot, $stagedPath).Replace('\', '/')
+    $relativeNew = ([string]$Workset.modRelativePath).TrimEnd('/') + '/' + $relativeToMod
+    $pathHash = Get-Sha256Bytes -Bytes ([Text.Encoding]::UTF8.GetBytes($relativeNew)) -HeartbeatAction $HeartbeatAction
+    Join-Path $RunRoot ('artifacts/localization/' + $pathHash.Substring(0, 16) + '/new.lua')
+}
+
 function Get-LocalizationWorksetLegacyInput {
     param([Collections.IDictionary] $Workset, [byte[]] $CurrentBytes, [string] $CurrentSha256,
         [string] $RunRoot, [scriptblock] $ReadBytes, [scriptblock] $HeartbeatAction)
@@ -949,8 +960,7 @@ function Get-LocalizationWorksetLegacyInput {
         $CurrentBytes.LongLength -eq [int64]$Workset.new.size) {
         return ,$CurrentBytes
     }
-    $pathHash = Get-Sha256Bytes -Bytes ([Text.Encoding]::UTF8.GetBytes([string]$Workset.old.path)) -HeartbeatAction $HeartbeatAction
-    $rawPath = Join-Path $RunRoot ('artifacts/localization/' + $pathHash.Substring(0, 16) + '/new.lua')
+    $rawPath = Get-LocalizationWorksetRawNewArchivePath -Workset $Workset -RunRoot $RunRoot -HeartbeatAction $HeartbeatAction
     if (Test-PortableReparseItem -Path $rawPath -TrustedRoot $RunRoot -Label 'Raw NEW localization evidence') {
         throw 'Legacy localization retry raw NEW evidence contains a symlink or reparse point.'
     }
@@ -1111,6 +1121,7 @@ function Assert-LocalizationWorksetApplyPlan {
 }
 
 Export-ModuleMember -Function Get-LocalizationWorksetApplyPlan, Assert-LocalizationWorksetApplyPlan, Get-LocalizationWorksetLegacyInput,
+    Get-LocalizationWorksetRawNewArchivePath,
     Get-ImmutableWorksetContractSha256, Get-LocalizationTranslationBinding, Get-LocalizationGitBlobBytes,
     Get-UnitSnapshotJson, Assert-LocalizationTranslationBinding, Assert-LocalizationDocumentMetadata,
     Get-ReviewedTerminologyContext, Get-ReviewedTerminologyEdit,

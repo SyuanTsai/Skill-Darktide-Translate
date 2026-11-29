@@ -635,7 +635,7 @@ function Get-FullyLocaleResolvedExpressionPart {
     if (($EndIndex - $StartIndex) -eq 3 -and $Tokens[$StartIndex + 2].type -ceq 'string' -and
         (Test-DirectLocalizeCallRange -Tokens $Tokens -StartIndex $StartIndex -EndIndex $EndIndex)) {
         $key = ConvertFrom-LuaKeyString -Literal ([string]$Tokens[$StartIndex + 2].text)
-        if ($key -cmatch '^loc_[A-Za-z0-9_]+$') {
+        if ($key -cmatch '\Aloc_[A-Za-z0-9_]+\z') {
             return [pscustomobject]@{ valid = $true; hasLocalize = $true }
         }
     }
@@ -1406,7 +1406,7 @@ function Get-LuaLimitedFormatOutputs {
         -not [int]::TryParse($tokens[$loop + 5].text, [ref]$last) -or
         $last -lt $first -or ($last - [long]$first) -ge 128) { return }
     $format = ConvertFrom-LuaKeyString -Literal $tokens[$keyStart + 4].text
-    if ($format -cnotmatch '^[^%]*%s[^%]*$') { return }
+    if ($format -cnotmatch '\A[^%]*%s[^%]*\z') { return }
     for ($value = [long]$first; $value -le $last; $value++) {
         $literal = $value.ToString([Globalization.CultureInfo]::InvariantCulture)
         [pscustomobject]@{
@@ -1832,7 +1832,7 @@ function Get-LuaLiteralListLoop {
     foreach ($field in $fields.fields) {
         try { $prefix = ConvertFrom-LuaKeyString $tokens[$field.valueStartIndex].text -RequireUtf8 }
         catch { return }
-        if ($prefix -cnotmatch '^[A-Za-z0-9_]+$' -or -not $seenPrefixes.Add($prefix)) { return }
+        if ($prefix -cnotmatch '\A[A-Za-z0-9_]+\z' -or -not $seenPrefixes.Add($prefix)) { return }
         $prefixes.Add($prefix)
     }
 
@@ -1848,7 +1848,7 @@ function Get-LuaLiteralListLoop {
             -not [string]::Equals($tokens[$position + 5].text, ']')) { return }
         try { $suffix = ConvertFrom-LuaKeyString $tokens[$position + 4].text -RequireUtf8 }
         catch { return }
-        if ($suffix -cnotmatch '^_[A-Za-z0-9_]+$' -or -not $seenSuffixes.Add($suffix)) { return }
+        if ($suffix -cnotmatch '\A_[A-Za-z0-9_]+\z' -or -not $seenSuffixes.Add($suffix)) { return }
 
         $fieldIndex = $position + 6
         $isOverlay = [string]::Equals($tokens[$fieldIndex].text, '[')
@@ -2420,7 +2420,7 @@ end
             -not [string]::Equals($tokens[$index + 1].text, '=') -or $tokens[$index + 2].type -cne 'string') { continue }
         $pathToken = $tokens[$index + 2].text
         $path = ConvertFrom-LuaKeyString -Literal $pathToken
-        if ($path -cnotmatch '^[A-Za-z0-9_-]+/scripts/mods/[A-Za-z0-9_-]+/(?<stem>[A-Za-z0-9_-]+)_localization_$') { continue }
+        if ($path -cnotmatch '\A[A-Za-z0-9_-]+/scripts/mods/[A-Za-z0-9_-]+/(?<stem>[A-Za-z0-9_-]+)_localization_\z') { continue }
         $start = $index - 15
         if ($start -lt 0 -or -not [string]::Equals($tokens[$start].text, 'if') -or $Context.layout.depths[$start] -ne 0) { continue }
         $end = $Context.layout.closes[$start]
@@ -3064,7 +3064,8 @@ function Test-LuaNonStringTokenSequence {
         $changedLiteral = $true
         $sourceText = ConvertFrom-LuaKeyString -Literal ([string]$sourceToken.text)
         $translationText = ConvertFrom-LuaKeyString -Literal ([string]$translationToken.text)
-        if (($index -le $localizeEnd -or $sourceText -cmatch '^loc_[A-Za-z0-9_]+$') -and
+        # Keep locale-like literals protected even if the decoded key ends in LF.
+        if (($index -le $localizeEnd -or $sourceText -cmatch '\Aloc_[A-Za-z0-9_]+\n?\z') -and
             -not [string]::Equals($sourceText, $translationText)) { return $false }
     }
     if (-not $changedLiteral) { return $true }
@@ -3157,7 +3158,7 @@ function Get-LuaMoodListKeys {
     else { throw 'dynamic_list_source_unproven: unsupported mood_types structure' }
     $seen = [Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
     foreach ($key in $keys) {
-        if ($key -cnotmatch '^[a-z][a-z0-9_]*$' -or -not $seen.Add($key)) { throw "dynamic_list_source_unproven: invalid or duplicate mood $key" }
+        if ($key -cnotmatch '\A[a-z][a-z0-9_]*\z' -or -not $seen.Add($key)) { throw "dynamic_list_source_unproven: invalid or duplicate mood $key" }
     }
     if ($keys.Count -eq 0) { throw 'dynamic_list_source_unproven: empty mood_types' }
     @($keys | Sort-Object -CaseSensitive)

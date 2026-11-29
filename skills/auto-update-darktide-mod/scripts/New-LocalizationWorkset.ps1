@@ -357,15 +357,14 @@ if ($existingWorkset -and @('applying', 'applied').Contains([string]$existingWor
         $terminologyRequested = @('TerminologyRequestPath', 'ExpectedNexusId', 'ExpectedMainFileId').Where({ $PSBoundParameters.ContainsKey($_) }).Count -gt 0
         $recordedTerminology = $existingWorkset.apply.Contains('terminologyCorrection')
         if ($recordedTerminology -ne $terminologyRequested -or
-            (-not $terminologyRequested -and @($existingWorkset.apply.edits | Where-Object operation -CEQ 'TERMINOLOGY_REPLACE').Count)) {
+            (-not $terminologyRequested -and @($existingWorkset.apply.edits | Where-Object { [string]::Equals($_.operation, 'TERMINOLOGY_REPLACE') }).Count)) {
             throw 'Repeated New requires the same reviewed terminology request and trusted Nexus and MAIN file IDs.'
         }
         if ($terminologyRequested) {
             $runRoot = Split-Path -Parent $outputParent
             $requestFull = Assert-ContainedPath -Candidate $TerminologyRequestPath -Root $runRoot
             Assert-NoReparsePath -Path $requestFull -Root $runRoot
-            $targetSha = Get-Sha256Bytes ([Text.Encoding]::UTF8.GetBytes($existingWorkset.old.path))
-            $rawPath = Join-Path $runRoot ('artifacts/localization/' + $targetSha.Substring(0, 16) + '/new.lua')
+            $rawPath = Get-LocalizationWorksetRawNewArchivePath -Workset $existingWorkset -RunRoot $runRoot -HeartbeatAction $HeartbeatAction
             Assert-NoReparsePath -Path $rawPath -Root $runRoot
             $request = Get-ReviewedTerminologyContext -Workset $existingWorkset -RequestPath $requestFull -RawNewPath $rawPath `
                 -RunRoot $runRoot -BaseOid $resolvedBaseOid -ModRelativePath $normalizedModPath -NexusId $ExpectedNexusId -MainFileId $ExpectedMainFileId
@@ -500,7 +499,9 @@ foreach ($unit in @($newDocument.units)) {
     if ([string]::Equals($unit.containerPath, '$')) { $null = $newOutputKeys.Add([string]$unit.key) }
 }
 if ($null -ne $sidecar -and $null -ne $sidecar.values) {
-    $sidecarEvidence.unpairedKeys = @($sidecar.values.Keys | Where-Object { -not $newOutputKeys.Contains($_) } | Sort-Object -CaseSensitive)
+    [string[]]$unpairedKeys = @($sidecar.values.Keys | Where-Object { -not $newOutputKeys.Contains($_) })
+    [Array]::Sort($unpairedKeys, [StringComparer]::Ordinal)
+    $sidecarEvidence.unpairedKeys = $unpairedKeys
 }
 $reviewSimplified = if ($PSBoundParameters.ContainsKey('ReviewPositionalLabelChanges')) { [bool]$ReviewPositionalLabelChanges }
     else { $null -ne $existingWorkset -and [string]::Equals($existingWorkset['positionalLabelReview'], 'zh-cn-changes') }
