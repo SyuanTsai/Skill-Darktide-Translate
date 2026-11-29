@@ -14,33 +14,122 @@ Describe 'Localization source coverage and OLD zh-tw survival' {
         Import-Module (Join-Path $scripts 'LocalizationWorksetContract.psm1') -Force
         $oldLua = [IO.File]::ReadAllText((Join-Path $fixtures 'LoadoutMonitor.old.lua'))
         $newLua = [IO.File]::ReadAllText((Join-Path $fixtures 'LoadoutMonitor.new.lua'))
+        $translationRepositoryTemplate = Join-Path $TestDrive 'translation-template'
+        New-TestTranslationRepositoryTemplate -RepositoryRoot $translationRepositoryTemplate
+        $coverageBaseRepositories = [Collections.Generic.Dictionary[string, object]]::new([StringComparer]::Ordinal)
         function Read-CoverageLua([string] $Text) {
             Get-LuaLocalizationDocument -Bytes ([Text.Encoding]::UTF8.GetBytes($Text)) -SourceId 'coverage'
         }
-        function New-CoverageFixture([string] $Old, [string] $New) {
+        function New-CoverageFixture([string] $Old, [string] $New, [string] $OldFile = 'Example_localization.lua',
+            [string] $NewFile = 'Example_localization.lua') {
             $root = Join-Path $TestDrive ([guid]::NewGuid().ToString('N'))
             $mod = Join-Path $root 'mods/Example'
+            $cacheKey = $OldFile + "`0" + $Old
+            $base = $null
+            if ($coverageBaseRepositories.TryGetValue($cacheKey, [ref]$base)) {
+                $snapshot = [IO.MemoryStream]::new($base.bytes, $false)
+                try { [IO.Compression.ZipFile]::ExtractToDirectory($snapshot, $root) }
+                finally { $snapshot.Dispose() }
+            }
+            else {
+                Copy-Item -LiteralPath $translationRepositoryTemplate -Destination $root -Recurse -Force
+                $oldPath = Join-Path $mod $OldFile
+                $null = [IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($oldPath))
+                [IO.File]::WriteAllText($oldPath, $Old)
+                & git -C $root add -- mods
+                if ($LASTEXITCODE) { throw 'Cannot stage OLD localization in coverage fixture.' }
+                & git -C $root commit --quiet -m fixture
+                if ($LASTEXITCODE) { throw 'Cannot initialize coverage fixture.' }
+                $oid = (& git -C $root rev-parse HEAD).Trim()
+                if ($LASTEXITCODE) { throw 'Cannot resolve coverage fixture base commit.' }
+                # Cache only the committed OLD repository. Each case gets a new
+                # extraction and creates its own staging and review artifacts.
+                $snapshot = [IO.MemoryStream]::new()
+                try {
+                    [IO.Compression.ZipFile]::CreateFromDirectory($root, $snapshot, [IO.Compression.CompressionLevel]::NoCompression, $false)
+                    $base = @{ oid = $oid; bytes = $snapshot.ToArray() }
+                    $coverageBaseRepositories.Add($cacheKey, $base)
+                }
+                finally { $snapshot.Dispose() }
+            }
+
             $run = Join-Path $root 'runs/review'
             $stage = Join-Path $run 'staging/localization-workset-input/Example'
-            $null = New-Item -ItemType Directory -Path $mod, $stage, (Join-Path $run 'review-artifacts') -Force
-            [IO.File]::WriteAllText((Join-Path $mod 'Example_localization.lua'), $Old)
-            [IO.File]::WriteAllText((Join-Path $stage 'Example_localization.lua'), $New)
-            & git -C $root init --quiet
-            & git -C $root config user.name 'Coverage Fixture'
-            & git -C $root config user.email 'coverage@example.invalid'
-            & git -C $root config core.autocrlf false
-            Add-TestTranslationRules $root
-            & git -C $root add -- mods
-            & git -C $root commit --quiet -m fixture
-            if ($LASTEXITCODE) { throw 'Cannot initialize coverage fixture.' }
+            $newPath = Join-Path $stage $NewFile
+            $null = [IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($newPath))
+            $null = [IO.Directory]::CreateDirectory((Join-Path $run 'review-artifacts'))
+            [IO.File]::WriteAllText($newPath, $New)
             @{
-                RepositoryRoot = $root; BaseOid = (& git -C $root rev-parse HEAD).Trim()
+                RepositoryRoot = $root; BaseOid = $base.oid
                 ModRelativePath = 'mods/Example'; StagingModPath = $stage; SourceId = 'coverage'
                 OutputPath = Join-Path $run 'review-artifacts/localization-workset.json'
             }
         }
         function Save-CoverageWorkset($Workset, [string] $Path) {
             $Workset | ConvertTo-Json -Depth 40 | Set-Content -LiteralPath $Path -Encoding utf8
+        }
+        function Add-MoodEvidence($Fixture) {
+            $Fixture.DynamicListMapPath = Join-Path $Fixture.RepositoryRoot 'mood-map.json'
+            Copy-Item (Join-Path $fixtures 'mood-map.json') $Fixture.DynamicListMapPath
+            Copy-Item (Join-Path $fixtures 'mood_settings.lua') $Fixture.RepositoryRoot
+        }
+        function New-CoverageTestReceipt($Workset, [string] $OutputPath) {
+            $review = @($Workset.units | ForEach-Object {
+                [ordered]@{ unitId = $_.unitId; reviewStatus = $_.reviewStatus; suggestedZhTwExpression = $_.suggestedZhTwExpression }
+            })
+            [ordered]@{
+                status = 'applied'; edits = @(); inputSha256 = $Workset.new.sha256
+                outputSha256 = (Get-FileHash $OutputPath).Hash.ToLowerInvariant()
+                outputSize = ([IO.File]::ReadAllBytes($OutputPath)).Length
+                reviewContractSha256 = [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData(
+                    [Text.Encoding]::UTF8.GetBytes(($review | ConvertTo-Json -Depth 10 -Compress)))).ToLowerInvariant()
+            }
+        }
+        function Assert-ReadyCoverageRoundTrip($Fixture, [int] $Edits, [switch] $ApproveNewOption,
+            [string] $NewFile = 'Example_localization.lua') {
+            (& (Join-Path $scripts 'New-LocalizationWorkset.ps1') @Fixture -PassThru).status | Should -BeExactly 'ready'
+            if ($ApproveNewOption) {
+                $w = Get-Content $Fixture.OutputPath -Raw | ConvertFrom-Json -AsHashtable
+                $option = $w.units | Where-Object key -CEQ 'new_option'
+                $option.reviewStatus = 'approved'
+                $option.suggestedZhTwExpression = '"新選項"'
+                Save-CoverageWorkset $w $Fixture.OutputPath
+            }
+            $path = Join-Path $Fixture.StagingModPath $NewFile
+            $raw = Join-Path (Split-Path -Parent $Fixture.OutputPath) 'new.lua'
+            Copy-Item -LiteralPath $path -Destination $raw
+            (& (Join-Path $scripts 'Apply-LocalizationWorkset.ps1') -WorksetPath $Fixture.OutputPath -PassThru).editCount | Should -Be $Edits
+            (& (Join-Path $scripts 'Apply-LocalizationWorkset.ps1') -WorksetPath $Fixture.OutputPath -PassThru).idempotent | Should -BeTrue
+            (& (Join-Path $scripts 'New-LocalizationWorkset.ps1') @Fixture -PassThru).idempotent | Should -BeTrue
+            (& (Join-Path $scripts 'Test-LocalizationWorksetReceipt.ps1') -WorksetPath $Fixture.OutputPath -NewPath $raw -MergedPath $path `
+                -RepositoryRoot $Fixture.RepositoryRoot -ExpectedBaseOid $Fixture.BaseOid -ExpectedModRelativePath 'mods/Example' -PassThru).result |
+                Should -BeExactly 'passed'
+            @{ path = $path; raw = $raw }
+        }
+        function Assert-RehashedCoverageOutputBlocked($Fixture, $Files, [string] $Output, [string] $Reason, [switch] $CheckPending) {
+            [IO.File]::WriteAllText($Files.path, $Output)
+            $w = Get-Content $Fixture.OutputPath -Raw | ConvertFrom-Json -AsHashtable
+            $w.apply.outputSha256 = (Get-FileHash $Files.path).Hash.ToLowerInvariant()
+            $w.apply.outputSize = ([IO.File]::ReadAllBytes($Files.path)).Length
+            $w.immutableContractSha256 = Get-ImmutableWorksetContractSha256 $w
+            if ($CheckPending) {
+                $w.status = 'applying'
+                $w.apply.status = 'pending'
+                Save-CoverageWorkset $w $Fixture.OutputPath
+                { & (Join-Path $scripts 'New-LocalizationWorkset.ps1') @Fixture -PassThru } | Should -Throw "*$Reason*"
+                { & (Join-Path $scripts 'Apply-LocalizationWorkset.ps1') -WorksetPath $Fixture.OutputPath -PassThru } |
+                    Should -Throw "*$Reason*"
+                (Get-Content $Fixture.OutputPath -Raw | ConvertFrom-Json -AsHashtable).apply.status | Should -BeExactly 'pending'
+                $w.status = 'applied'
+                $w.apply.status = 'applied'
+            }
+            Save-CoverageWorkset $w $Fixture.OutputPath
+            { & (Join-Path $scripts 'New-LocalizationWorkset.ps1') @Fixture -PassThru } | Should -Throw "*$Reason*"
+            { & (Join-Path $scripts 'Apply-LocalizationWorkset.ps1') -WorksetPath $Fixture.OutputPath -PassThru } |
+                Should -Throw "*$Reason*"
+            { & (Join-Path $scripts 'Test-LocalizationWorksetReceipt.ps1') -WorksetPath $Fixture.OutputPath -NewPath $Files.raw -MergedPath $Files.path `
+                -RepositoryRoot $Fixture.RepositoryRoot -ExpectedBaseOid $Fixture.BaseOid -ExpectedModRelativePath 'mods/Example' -PassThru } |
+                Should -Throw "*$Reason*"
         }
         function Assert-CoverageConsumersBlocked($Fixture, [string] $Reason) {
             $w = Get-Content $Fixture.OutputPath -Raw | ConvertFrom-Json -AsHashtable
@@ -61,17 +150,8 @@ Describe 'Localization source coverage and OLD zh-tw survival' {
                 Should -Throw $applyReason
             { & (Join-Path $scripts 'New-LocalizationWorkset.ps1') @Fixture -PassThru } |
                 Should -Throw "*coverage BLOCKED*${Reason}*"
-            $review = @($w.units | ForEach-Object {
-                [ordered]@{ unitId = $_.unitId; reviewStatus = $_.reviewStatus; suggestedZhTwExpression = $_.suggestedZhTwExpression }
-            })
             $w.status = 'applied'
-            $w.apply = [ordered]@{
-                status = 'applied'; edits = @(); inputSha256 = $w.new.sha256
-                outputSha256 = (Get-FileHash $path -Algorithm SHA256).Hash.ToLowerInvariant()
-                outputSize = ([IO.File]::ReadAllBytes($path)).Length
-                reviewContractSha256 = [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData(
-                    [Text.Encoding]::UTF8.GetBytes(($review | ConvertTo-Json -Depth 10 -Compress)))).ToLowerInvariant()
-            }
+            $w.apply = New-CoverageTestReceipt $w $path
             $w.immutableContractSha256 = Get-ImmutableWorksetContractSha256 $w
             Save-CoverageWorkset $w $Fixture.OutputPath
             { & (Join-Path $scripts 'Apply-LocalizationWorkset.ps1') -WorksetPath $Fixture.OutputPath -PassThru } |
@@ -98,6 +178,55 @@ Describe 'Localization source coverage and OLD zh-tw survival' {
             $null = & (Join-Path $scripts 'Apply-LocalizationWorkset.ps1') -WorksetPath $f.OutputPath -PassThru
             @{ fixture = $f; path = $path; raw = $raw }
         }
+        function Save-CoverageFixtureBaseline($Fixture, $Files) {
+            @{
+                fixture = $Fixture; path = $Files.path; raw = $Files.raw
+                worksetBytes = [IO.File]::ReadAllBytes($Fixture.OutputPath)
+                outputBytes = [IO.File]::ReadAllBytes($Files.path)
+            }
+        }
+
+        function Restore-CoverageFixtureBaseline($Baseline) {
+            # The workset binds absolute paths. Restore the bytes at those paths
+            # before the case makes its own changes.
+            [IO.File]::WriteAllBytes($Baseline.fixture.OutputPath, $Baseline.worksetBytes)
+            [IO.File]::WriteAllBytes($Baseline.path, $Baseline.outputBytes)
+            @{ fixture = $Baseline.fixture.Clone(); path = $Baseline.path; raw = $Baseline.raw }
+        }
+
+        function New-UnchangedCoverageBaseline([string] $Lua) {
+            $fixture = New-CoverageFixture $Lua $Lua
+            (& (Join-Path $scripts 'New-LocalizationWorkset.ps1') @fixture -PassThru).status | Should -BeExactly 'ready'
+            $path = Join-Path $fixture.StagingModPath 'Example_localization.lua'
+            $raw = Join-Path (Split-Path -Parent $fixture.OutputPath) 'new.lua'
+            [IO.File]::Copy($path, $raw)
+            $null = & (Join-Path $scripts 'Apply-LocalizationWorkset.ps1') -WorksetPath $fixture.OutputPath -PassThru
+            Save-CoverageFixtureBaseline $fixture @{ path = $path; raw = $raw }
+        }
+
+        $appliedCoverageFixture = New-AppliedCoverageFixture
+        $appliedCoverageBaseline = Save-CoverageFixtureBaseline $appliedCoverageFixture.fixture $appliedCoverageFixture
+
+        $validBoundaryLua = 'return {hidden={en="Hidden",["zh-tw"]="TW"}}'
+        $boundaryBaseline = New-UnchangedCoverageBaseline $validBoundaryLua
+        $validSyntaxLua = 'local mod=get_mod("Example"); return {k={en="K",["zh-tw"]="TW"}}'
+        $syntaxBaseline = New-UnchangedCoverageBaseline $validSyntaxLua
+
+        $positionalRows = @('local tbl={a={"E","簡","正","F"}}',
+            'generate_translation(tbl,"p_","",{"en","zh-cn","zh-tw","fr"})', 'return locr') -join "`n"
+        $roundTripSources = @{
+            named = 'return { k={en="K",["zh-tw"]="正"}, stable={en="S",["zh-tw"]="保"} }'
+            positional = ($oldLua -replace '\r\n', "`n") -creplace '(?ms)^local locale_order.*?^return locr', $positionalRows
+            mood = [IO.File]::ReadAllText((Join-Path $fixtures 'vfx_swapper.localized.lua'))
+        }
+        $roundTripBaselines = @{}
+        foreach ($family in @('named', 'positional', 'mood')) {
+            $lua = $roundTripSources[$family]
+            $fixture = New-CoverageFixture $lua $lua
+            if ($family -eq 'mood') { Add-MoodEvidence $fixture }
+            $files = Assert-ReadyCoverageRoundTrip $fixture 0
+            $roundTripBaselines[$family] = Save-CoverageFixtureBaseline $fixture $files
+        }
     }
 
     BeforeEach {
@@ -107,7 +236,7 @@ Describe 'Localization source coverage and OLD zh-tw survival' {
     # Scenario: OLD has positional, named and numeric translations; upstream has no repository zh-tw.
     # Purpose: Reconstruct each source family and verify the main-file output and repeat application.
     It 'InterT10_RestoresAllOldTranslationsWithoutSidecarsAndIsIdempotent' {
-        $a = New-AppliedCoverageFixture
+        $a = Restore-CoverageFixtureBaseline $appliedCoverageBaseline
         $w = Get-Content $a.fixture.OutputPath -Raw | ConvertFrom-Json -AsHashtable
         $w.new.coverage.unitCount | Should -Be 8
         @($w.new.coverage.categories | Where-Object method -CEQ 'positional-array').unitCount | Should -Be 3
@@ -128,7 +257,7 @@ Describe 'Localization source coverage and OLD zh-tw survival' {
         @{ Case = 'numeric translation'; From = '["zh-tw"] = "欄位："..tostring(i),'; To = ''; Key = 'player_Feats_order_1' }
         @{ Case = 'locale mapping'; From = ', "zh-tw"'; To = ''; Key = 'def_executioner' }
     ) {
-        $a = New-AppliedCoverageFixture
+        $a = Restore-CoverageFixtureBaseline $appliedCoverageBaseline
         $text = [IO.File]::ReadAllText($a.path)
         $text.Contains($From) | Should -BeTrue
         [IO.File]::WriteAllText($a.path, $text.Replace($From, $To))
@@ -152,7 +281,7 @@ Describe 'Localization source coverage and OLD zh-tw survival' {
         @{ Case = 'omitted unit'; OmitUnit = $true; DuplicateUnit = $false }
         @{ Case = 'duplicate unit'; OmitUnit = $false; DuplicateUnit = $true }
     ) {
-        $a = New-AppliedCoverageFixture
+        $a = Restore-CoverageFixtureBaseline $appliedCoverageBaseline
         $w = Get-Content $a.fixture.OutputPath -Raw | ConvertFrom-Json -AsHashtable
         if ($OmitUnit) { $w.units = @($w.units | Where-Object key -CNE 'title') }
         elseif ($DuplicateUnit) { $w.units = @($w.units) + @($w.units[0]) }
@@ -717,8 +846,8 @@ Describe 'Localization source coverage and OLD zh-tw survival' {
     }
 
     # Scenario: Every helper call uses a real inline locale array, with no local locale binding.
-    # Purpose: Record currently blocked writeback under #67 for both migrated and already-inline OLD sources.
-    It 'InterT46_CurrentlyBlocksRealInlineLocaleWriteback: <Case>' -ForEach @(
+    # Purpose: Restore the third column into inline arrays, including a migration from local lists.
+    It 'InterT46_RestoresInlineLocaleWriteback: <Case>' -ForEach @(
         @{ Case = 'OLD literal-local locales'; InlineOld = $false }
         @{ Case = 'OLD inline locales'; InlineOld = $true }
     ) {
@@ -733,11 +862,87 @@ Describe 'Localization source coverage and OLD zh-tw survival' {
             $old | Should -Not -Match 'locale_order|common_order'
         }
         $f = New-CoverageFixture $old $lua
-        (& (Join-Path $scripts 'New-LocalizationWorkset.ps1') @f -PassThru).status | Should -BeExactly 'blocked'
+        $files = Assert-ReadyCoverageRoundTrip $f 8 -ApproveNewOption
+        $output = [IO.File]::ReadAllText($files.path)
+        $doc = Read-CoverageLua $output
+        ($doc.units | Where-Object key -CEQ 'def_executioner').positionalZhTwValue | Should -BeExactly '處'
+        ($doc.units | Where-Object key -CEQ 'highlight_shout').positionalZhTwValue | Should -BeExactly '吼'
+        $invalid = $output -replace '(\{"en","zh-cn"),\s*"zh-tw"\}', '$1}'
+        Assert-RehashedCoverageOutputBlocked $f $files $invalid 'generated_locale_length_mismatch'
+    }
+
+    It 'InterT92_BlocksUnprovenInlineLocaleCalls: <Case>' -ForEach @(
+        @{ Case='number'; Locale='{"en",2}'; Extra=''; Reason='generated_locale_order_unproven' }
+        @{ Case='nested table'; Locale='{"en",{"zh-cn"}}'; Extra=''; Reason='generated_locale_order_unproven' }
+        @{ Case='varargs'; Locale='{"en",...}'; Extra=''; Reason='generated_locale_order_unproven' }
+        @{ Case='call in table'; Locale='{"en",get_locale()}'; Extra=''; Reason='generated_locale_order_unproven' }
+        @{ Case='concatenation in locale list'; Locale='{"en","zh-cn",1 .. "x"}'; Extra=''; Reason='generated_locale_order_unproven' }
+        @{ Case='decoded duplicate'; Locale='{"en","\101n"}'; Extra=''; Reason='duplicate_generated_locale' }
+        @{ Case='empty'; Locale='{}'; Extra=''; Reason='missing_en_source_expression' }
+        @{ Case='width mismatch'; Locale='{"en","zh-cn","zh-tw","fr"}'; Extra=''; Reason='generated_locale_length_mismatch' }
+        @{ Case='call makes list'; Locale='get_locales()'; Extra=''; Reason='unsupported_generated_localization_call' }
+        @{ Case='shadowed helper'; Locale='{"en","zh-cn","zh-tw"}'; Extra='local generate_translation = false'; Reason='generated_helper_binding_unproven' }
+        @{ Case='reassigned helper'; Locale='{"en","zh-cn","zh-tw"}'; Extra='generate_translation = function() end'; Reason='generated_helper_binding_unproven' }
+        @{ Case='static metadata collision'; Locale='{"en","zh-cn","zh-tw"}'; Extra='locr.def_executioner = {metadata = true}'; Reason='inline_positional_key_collision' }
+        @{ Case='opaque prelude callback'; Locale='{"en","zh-cn","zh-tw"}'; Extra='locr.extra = {en=f()}'; Reason='generated_prerequisite_opaque_expression' }
+        @{ Case='conditional runtime sidecar'; Locale='{"en","zh-cn","zh-tw"}'; Extra='if my_lid.talents then generate_translation(my_lid.talents,"def_",nil,lid) end'; Reason='unsupported_generated_localization_call' }
+    ) {
+        $lua = $oldLua.Replace('generate_translation(def_abb,"def_","",locale_order)', "$Extra`ngenerate_translation(def_abb," + '"def_","",' + $Locale + ')')
+        $f = New-CoverageFixture $oldLua $lua
+        $result = & (Join-Path $scripts 'New-LocalizationWorkset.ps1') @f -PassThru
+        $result.status | Should -BeExactly 'blocked'
+        $result.reason | Should -BeLike "*$Reason*"
+        Assert-CoverageConsumersBlocked $f $Reason
+    }
+
+    It 'Rejects rehashed changes to newly generated inline rows: <Case>' -ForEach @(
+        @{ Case='missing row'; Replacement=''; Reason='differs from raw NEW: p_a' }
+        @{ Case='changed zh-tw'; Replacement='a={"E","簡","錯"}'; Reason='differs from raw NEW zh-tw: p_a' }
+        @{ Case='changed English'; Replacement='a={"Other","簡","正"}'; Reason='differs from raw NEW en: p_a' }
+        @{ Case='added row'; Replacement='a={"E","簡","正"}, b={"E","簡","正"}'; Reason='differs from raw NEW: unexpected row' }
+    ) {
+        $old = ($oldLua -replace '\r\n', "`n") -creplace '(?ms)^for i = 1,4 do\n.*?^end\n.*?^return locr', 'return locr'
+        $row = 'a={"E","簡","正"}'
+        $generated = "local tbl={$row}`n" + 'generate_translation(tbl,"p_","",{"en","zh-cn","zh-tw"})' + "`n"
+        $new = $old.Replace('return locr', $generated + 'return locr')
+        $f = New-CoverageFixture $old $new
+        $result = & (Join-Path $scripts 'New-LocalizationWorkset.ps1') @f -PassThru
+        $result.status | Should -BeExactly 'blocked'
+        $result.reason | Should -BeLike '*p_a: generated_positional_locale_requires_review*'
+        $path = Join-Path $f.StagingModPath 'Example_localization.lua'
+        $raw = Join-Path (Split-Path -Parent $f.OutputPath) 'new.lua'
+        Copy-Item -LiteralPath $path -Destination $raw
+        # Exercise the output proof even when the initial review gate is bypassed.
         $w = Get-Content $f.OutputPath -Raw | ConvertFrom-Json -AsHashtable
-        ($w.new.coverage.blockedReasons -join ',') | Should -BeLike '*unsupported_generated_localization_call*'
-        @($w.new.coverage.blockedUnits | Where-Object reason -CEQ 'unsupported_generated_localization_call').Count | Should -Be 3
-        Assert-CoverageConsumersBlocked $f 'unsupported_generated_localization_call'
+        $w.new.coverage.keyPathsProven | Should -BeTrue
+        @($w.new.zhTwSurvival | Where-Object key -CEQ 'p_a').Count | Should -Be 0
+        ($w.units | Where-Object key -CEQ 'p_a').action = 'NONE'
+        $w.status = 'applied'
+        $w.apply = New-CoverageTestReceipt $w $path
+        Save-CoverageWorkset $w $f.OutputPath
+        $output = if ($Replacement) { $new.Replace($row, $Replacement) } else { $new.Replace($generated, '') }
+        $files = @{ path = $path; raw = $raw }
+        Assert-RehashedCoverageOutputBlocked $f $files $output $Reason -CheckPending
+    }
+
+    # Scenario: A clean positional round trip is followed by a rehashed change in French.
+    # Purpose: Check that validation covers locales beyond the writeback target.
+    It 'InterT65_RejectsARehashedPositionalChangeInAnAdditionalLocale' {
+        $files = Restore-CoverageFixtureBaseline $roundTripBaselines.positional
+        $lua = $roundTripSources.positional
+        Assert-RehashedCoverageOutputBlocked $files.fixture $files ($lua.Replace('"F"', '"Autre"')) 'differs from raw NEW fr: p_a'
+    }
+
+    It 'Blocks concatenation in positional generator prerequisites: <Case>' -ForEach @(
+        @{ Case='row value'; From='{"ES","刽","處"}'; To='{1 .. "ES","刽","處"}'; Reason='generated_row_not_literal' }
+        @{ Case='prefix'; From='"def_","",locale_order'; To='1 .. "def_","",locale_order'; Reason='unsupported_generated_localization_call' }
+        @{ Case='suffix'; From='"def_","",locale_order'; To='"def_",1 .. "_suffix",locale_order'; Reason='unsupported_generated_localization_call' }
+    ) {
+        $f = New-CoverageFixture $oldLua ($oldLua.Replace($From, $To))
+        $result = & (Join-Path $scripts 'New-LocalizationWorkset.ps1') @f -PassThru
+        $result.status | Should -BeExactly 'blocked'
+        $result.reason | Should -BeLike "*$Reason*"
+        Assert-CoverageConsumersBlocked $f $Reason
     }
 
     # Scenario: A map selects a nested source using either a relative or absolute path.
@@ -876,6 +1081,312 @@ Describe 'Localization source coverage and OLD zh-tw survival' {
         Assert-CoverageConsumersBlocked $f 'dynamic_candidates_require_review'
     }
 
+    It 'InterT93_RestoresOneMoodNameWithoutInstallingCandidates: <SourceForm>' -ForEach @(
+        @{ SourceForm='literal table' }
+        @{ SourceForm='Darktide enum' }
+    ) {
+        $old = [IO.File]::ReadAllText((Join-Path $fixtures 'vfx_swapper.localized.lua'))
+        $new = $old.Replace('"被擊倒"', '"倒下"')
+        if ($SourceForm -ceq 'Darktide enum') { $new = $new.Replace('or label),', 'or label)') }
+        $f = New-CoverageFixture $old $new
+        Add-MoodEvidence $f
+        if ($SourceForm -ceq 'Darktide enum') {
+            [IO.File]::WriteAllText((Join-Path $f.RepositoryRoot 'mood_settings.lua'),
+                'return { mood_types = table.enum("knocked_down", "zealot_combat_ability_dash") }')
+        }
+        $files = Assert-ReadyCoverageRoundTrip $f 1
+        $output = [IO.File]::ReadAllText($files.path)
+        $output | Should -BeExactly $new.Replace('"倒下"', '"被擊倒"')
+        $w = Get-Content $f.OutputPath -Raw | ConvertFrom-Json -AsHashtable
+        $w.new.coverage.moodExtraNames | Should -Be @('inactive_mood')
+        $w.new.coverage.dynamicList.rows[0].candidateZhTw | Should -BeExactly '倒地'
+        $w.new.coverage.dynamicList.rows[0].reviewStatus | Should -BeExactly 'pending'
+        $moods = @($w.units | Where-Object key -CLike 'hide_mood_vfx_*')
+        $moods.Count | Should -Be 2
+        $moods[0].new.zhTwExpression.constantValue | Should -BeExactly '停用 倒下'
+        $moods[1].new.zhTwExpression.constantValue | Should -BeExactly '停用 有信者之怒'
+        $moods[1].new.sourceExpression.constantValue | Should -BeExactly 'Disable zealot combat ability dash'
+        @($w.new.zhTwSurvival | Where-Object { $_.key -clike 'hide_mood_vfx_*' -and $_.reason -ceq 'preserve_old_zh_tw' }).Count | Should -Be 2
+        Assert-RehashedCoverageOutputBlocked $f $files ($output.Replace('"被擊倒"', '"偽造"')) 'unchanged source lost its original translation'
+    }
+
+    It 'Exposes caller-supplied provenance while restoring LF into CRLF' {
+        $old = [IO.File]::ReadAllText((Join-Path $fixtures 'vfx_swapper.localized.lua')) -replace '\r\n', "`n"
+        $new = $old.Replace('"被擊倒"', '"新"').Replace("`n", "`r`n")
+        $old = $old.Replace('"被擊倒"', "[[舊`n名稱]]")
+        $f = New-CoverageFixture $old $new
+        Add-MoodEvidence $f
+        $review = & (Join-Path $scripts 'New-LocalizationWorkset.ps1') @f -PassThru
+        $review.moodListProvenance | Should -BeExactly 'caller-supplied, not runtime-bound'
+        $files = Assert-ReadyCoverageRoundTrip $f 1
+        $output = [IO.File]::ReadAllText($files.path)
+        $output | Should -BeExactly $new.Replace('"新"', "[[舊`r`n名稱]]")
+        $w = Get-Content $f.OutputPath -Raw | ConvertFrom-Json -AsHashtable
+        $w.old.coverage.moodListProvenance | Should -BeExactly 'caller-supplied, not runtime-bound'
+        $w.new.coverage.moodListProvenance | Should -BeExactly 'caller-supplied, not runtime-bound'
+        $review = & (Join-Path $scripts 'New-LocalizationWorkset.ps1') @f -PassThru
+        $review.moodListProvenance | Should -BeExactly 'caller-supplied, not runtime-bound'
+        $scanned = Get-LuaLocalizationDocument -Path $files.path -SourceId coverage -MoodNames @('knocked_down', 'zealot_combat_ability_dash')
+        ($scanned.units | Where-Object key -CEQ 'hide_mood_vfx_knocked_down').zhTwExpression.constantValue | Should -BeExactly "停用 舊`n名稱"
+
+        $w.new.coverage.moodListProvenance = 'runtime-bound'
+        $w.immutableContractSha256 = Get-ImmutableWorksetContractSha256 $w
+        Save-CoverageWorkset $w $f.OutputPath
+        Assert-RehashedCoverageOutputBlocked $f $files $output 'coverage differs from independently scanned NEW bytes'
+    }
+
+    It 'Proves PowerShell collation differs from ordinal Lua strings: <Character>' -ForEach @(
+        @{ Character = 'U+00AD'; CodePoint = 0x00AD }
+        @{ Character = 'U+200B'; CodePoint = 0x200B }
+    ) {
+        $ignorable = [string][char]$CodePoint
+        foreach ($pair in @(@("ta${ignorable}ble", 'table'), @("zh-${ignorable}tw", 'zh-tw'), @("${ignorable}舊", '舊'))) {
+            ($pair[0] -ceq $pair[1]) | Should -BeTrue
+            [string]::Equals($pair[0], $pair[1], [StringComparison]::Ordinal) | Should -BeFalse
+        }
+
+    }
+
+    It 'Blocks a confusable positional helper at every consumer: <Character>' -ForEach @(
+        @{ Character = 'U+00AD'; CodePoint = 0x00AD }
+        @{ Character = 'U+200B'; CodePoint = 0x200B }
+    ) {
+        $valid = $oldLua.Replace('generate_translation(common,nil,nil,common_order)', '')
+        $clean = New-CoverageFixture $valid $valid
+        $null = Assert-ReadyCoverageRoundTrip $clean 0
+        $guard = $valid.Replace('~= "table"', ('~= "ta' + [char]$CodePoint + 'ble"'))
+        $f = New-CoverageFixture $valid $guard
+        $result = & (Join-Path $scripts 'New-LocalizationWorkset.ps1') @f -PassThru
+        $result.status | Should -BeExactly 'blocked'
+        $result.reason | Should -BeLike '*unsupported_generated_localization_key*'
+        Assert-CoverageConsumersBlocked $f 'unsupported_generated_localization_key'
+    }
+
+    It 'Restores an exact named locale alongside a confusable locale: <Escape>' -ForEach @(
+        @{ Escape = '\194\173' }
+        @{ Escape = '\226\128\139' }
+    ) {
+        $old = 'return { title = { en = "Title", ["zh-tw"] = "正" } }'
+        $new = $old.Replace('zh-tw', ('zh-' + $Escape + 'tw'))
+        $f = New-CoverageFixture $old $new
+        $files = Assert-ReadyCoverageRoundTrip $f 1
+        $w = Get-Content $f.OutputPath -Raw | ConvertFrom-Json -AsHashtable
+        $w.units[0].new.zhTwExpression | Should -BeNullOrEmpty
+        $w.units[0].changeType | Should -BeExactly 'zh_tw_only_changed'
+        Assert-RehashedCoverageOutputBlocked $f $files $new 'missing translation or unproven output'
+    }
+
+    It 'Classifies an ignorable Lua mood byte as a translation change: <Escape>' -ForEach @(
+        @{ Escape = '\194\173' }
+        @{ Escape = '\226\128\139' }
+    ) {
+        $mood = [IO.File]::ReadAllText((Join-Path $fixtures 'vfx_swapper.localized.lua'))
+        $old = $mood.Replace('"被擊倒"', ('"' + $Escape + '舊"'))
+        $new = $mood.Replace('"被擊倒"', '"舊"')
+        $f = New-CoverageFixture $old $new
+        Add-MoodEvidence $f
+        $files = Assert-ReadyCoverageRoundTrip $f 1
+        [IO.File]::ReadAllText($files.path) | Should -BeExactly $old
+        $w = Get-Content $f.OutputPath -Raw | ConvertFrom-Json -AsHashtable
+        ($w.units | Where-Object key -CEQ 'hide_mood_vfx_knocked_down').changeType | Should -BeExactly 'zh_tw_only_changed'
+        Assert-RehashedCoverageOutputBlocked $f $files $new 'unchanged source lost its original translation'
+    }
+
+    It 'Keeps ordinally distinct named unit IDs in the Apply inventory' {
+        $lua = 'return { title={en="Title",["zh-tw"]="正"}, ["ti\194\173tle"]={en="Other",["zh-tw"]="異"} }'
+        $f = New-CoverageFixture $lua $lua
+        $files = Assert-ReadyCoverageRoundTrip $f 0
+        $w = Get-Content -LiteralPath $f.OutputPath -Raw | ConvertFrom-Json -AsHashtable
+        $w.units.Count | Should -Be 2
+        [string]::Equals($w.units[0].unitId, $w.units[1].unitId) | Should -BeFalse
+        $w.units = @($w.units[0])
+        $w.immutableContractSha256 = Get-ImmutableWorksetContractSha256 $w
+        $w.apply = New-CoverageTestReceipt $w $files.path
+        Save-CoverageWorkset $w $f.OutputPath
+        { & (Join-Path $scripts 'Apply-LocalizationWorkset.ps1') -WorksetPath $f.OutputPath -PassThru } |
+            Should -Throw '*unit inventory mismatch*'
+    }
+
+    # Scenario: An applied workset is rehashed after a change in a named, positional, or mood unit.
+    # Purpose: Require every consumer to reconstruct proof of the exact output.
+    It 'InterT66_RejectsRehashedOutputDifferencesAtEveryReceiptConsumer: <Family> / <Change>' -ForEach @(
+        foreach ($family in @('named', 'positional', 'mood')) {
+            foreach ($change in @('extra key', 'removed key', 'changed value')) {
+                @{ Family = $family; Change = $change }
+            }
+        }
+    ) {
+        $lua = $roundTripSources[$Family]
+        $reason = 'differs from the deterministic edit plan'
+        switch ($Family) {
+            'named' {
+                $from = 'k={en="K",["zh-tw"]="正"}, '
+                $to = switch ($Change) {
+                    'extra key' { $from + 'extra={en="Other",["zh-tw"]="多"}, ' }
+                    'removed key' { $reason = 'missing translation or unproven output'; '' }
+                    'changed value' { $from.Replace('"K"', '"Other"') }
+                }
+            }
+            'positional' {
+                $from = 'a={"E","簡","正","F"}'
+                $to = switch ($Change) {
+                    'extra key' { $reason = 'unexpected row'; $from + ', b={"E","簡","正","F"}' }
+                    'removed key' { $reason = 'missing translation or unproven output'; '' }
+                    'changed value' { $reason = 'differs from raw NEW fr'; $from.Replace('"F"', '"Other"') }
+                }
+            }
+            'mood' {
+                switch ($Change) {
+                    'extra key' {
+                        $from = 'return localizations'
+                        $to = 'localizations["hide_mood_vfx_extra"] = { en = "Extra", ["zh-tw"] = "多" }' + "`n" + $from
+                    }
+                    'removed key' {
+                        $reason = 'Dynamic mood output differs from raw NEW'
+                        $start = $lua.IndexOf('local MoodSettings', [StringComparison]::Ordinal)
+                        $end = $lua.IndexOf('return localizations', [StringComparison]::Ordinal)
+                        $from = $lua.Substring($start, $end - $start)
+                        $to = ''
+                    }
+                    'changed value' {
+                        $reason = 'unchanged source lost its original translation'
+                        $from = '"被擊倒"'
+                        $to = '"錯"'
+                    }
+                }
+            }
+        }
+        $files = Restore-CoverageFixtureBaseline $roundTripBaselines[$Family]
+        if ($Family -eq 'mood') { Add-MoodEvidence $files.fixture }
+        Assert-RehashedCoverageOutputBlocked $files.fixture $files ($lua.Replace($from, $to)) $reason -CheckPending
+    }
+
+    It 'Restores one Lua newline from <Spelling>' -ForEach @(
+        @{ Spelling = 'LF'; Newline = "`n" }
+        @{ Spelling = 'CR'; Newline = "`r" }
+        @{ Spelling = 'CRLF'; Newline = "`r`n" }
+        @{ Spelling = 'LFCR'; Newline = "`n`r" }
+    ) {
+        $lua = [IO.File]::ReadAllText((Join-Path $fixtures 'vfx_swapper.localized.lua')) -replace '\r\n', "`n"
+        $old = $lua.Replace('"被擊倒"', "[[舊${Newline}名]]")
+        $new = $lua.Replace('"被擊倒"', '"新"')
+        $f = New-CoverageFixture $old $new
+        Add-MoodEvidence $f
+        $files = Assert-ReadyCoverageRoundTrip $f 1
+        [IO.File]::ReadAllText($files.path) | Should -BeExactly $new.Replace('"新"', "[[舊`n名]]")
+        $scanned = Get-LuaLocalizationDocument -Path $files.path -SourceId coverage -MoodNames @('knocked_down', 'zealot_combat_ability_dash')
+        ($scanned.units | Where-Object key -CEQ 'hide_mood_vfx_knocked_down').zhTwExpression.constantValue | Should -BeExactly "停用 舊`n名"
+        Assert-RehashedCoverageOutputBlocked $f $files ($new.Replace('"新"', "[[舊`n`n名]]")) 'unchanged source lost its original translation'
+    }
+
+    It 'InterT94_BlocksUnprovenLocalizedMoodLoop: <Case>' -ForEach @(
+        @{ Case='missing name'; From='knocked_down = "被擊倒",'; To=''; Reason='dynamic_mood_name_missing' }
+        @{ Case='empty name'; From='"被擊倒"'; To='""'; Reason='dynamic_mood_name_value_unproven' }
+        @{ Case='blank name'; From='"被擊倒"'; To='" \t"'; Reason='dynamic_mood_name_value_unproven' }
+        @{ Case='number name'; From='"被擊倒"'; To='3'; Reason='dynamic_mood_name_value_unproven' }
+        @{ Case='nil name'; From='"被擊倒"'; To='nil'; Reason='dynamic_mood_name_value_unproven' }
+        @{ Case='computed name'; From='"被擊倒"'; To='"被" .. "擊倒"'; Reason='dynamic_mood_name_value_unproven' }
+        @{ Case='duplicate decoded name'; From='knocked_down = "被擊倒",'; To='knocked_down = "被擊倒", ["\107nocked_down"] = "其他",'; Reason='dynamic_mood_name_duplicate' }
+        @{ Case='extra body statement'; From='local label ='; To='local unused = 1; local label ='; Reason='dynamic_mood_loop_unproven' }
+        @{ Case='different gsub'; From='"_", " "'; To='"_", "-"'; Reason='dynamic_mood_loop_unproven' }
+        @{ Case='different English prefix'; From='"Disable "'; To='"Hide "'; Reason='dynamic_mood_loop_unproven' }
+        @{ Case='different key prefix'; From='"hide_mood_vfx_"'; To='"other_mood_"'; Reason='dynamic_mood_loop_unproven' }
+        @{ Case='different zh-tw prefix'; From='"停用 "'; To='"關閉 "'; Reason='dynamic_mood_loop_unproven' }
+        @{ Case='reordered fields'; From='en = "Disable " .. label,'; To='["zh-tw"] = "停用 " .. (mood_names_zh_tw[mood_type] or label), en = "Disable " .. label,'; Reason='dynamic_mood_loop_unproven' }
+        @{ Case='shadowed pairs'; From='local MoodSettings'; To='local pairs = false; local MoodSettings'; Reason='document_prerequisite_shadowed: pairs' }
+        @{ Case='shadowed string'; From='local MoodSettings'; To='local string = false; local MoodSettings'; Reason='document_prerequisite_shadowed: string' }
+        @{ Case='shadowed MoodSettings'; From='for mood_type'; To='local MoodSettings = {mood_types={}}; for mood_type'; Reason='dynamic_mood_loop_unproven' }
+        @{ Case='mutated names'; From='for mood_type'; To='mood_names_zh_tw.knocked_down = "替換"; for mood_type'; Reason='dynamic_mood_name_table_unproven' }
+        @{ Case='key collision'; From='for mood_type'; To='localizations.hide_mood_vfx_knocked_down = { metadata = true }; for mood_type'; Reason='dynamic_mood_key_collision' }
+        @{ Case='opaque prelude callback'; From='en = "VFX Swapper"'; To='en = f()'; Reason='generated_prerequisite_opaque_expression' }
+    ) {
+        $lua = [IO.File]::ReadAllText((Join-Path $fixtures 'vfx_swapper.localized.lua'))
+        $new = $lua.Replace($From, $To)
+        if ($Case -ceq 'reordered fields') {
+            $new = $new -replace '(?m)^\s*\["zh-tw"\] = "停用 " \.\. \(mood_names_zh_tw\[mood_type\] or label\),\r?\n', ''
+        }
+        $f = New-CoverageFixture $lua $new
+        Add-MoodEvidence $f
+        $result = & (Join-Path $scripts 'New-LocalizationWorkset.ps1') @f -PassThru
+        $result.status | Should -BeExactly 'blocked'
+        $result.reason | Should -BeLike "*$Reason*"
+        Assert-CoverageConsumersBlocked $f $Reason
+    }
+
+    It 'InterT95_BlocksUnprovenMoodListSource: <Case>' -ForEach @(
+        @{ Case='missing'; Lua=''; Reason='dynamic_list_source_missing' }
+        @{ Case='computed list'; Lua='return { mood_types = get_moods() }'; Reason='dynamic_list_source_unproven' }
+        @{ Case='computed value'; Lua='return { mood_types = {knocked_down=3-1} }'; Reason='dynamic_list_source_unproven' }
+        @{ Case='discarded table'; Lua='local unused={mood_types={knocked_down=true}}; return {}'; Reason='dynamic_list_source_unproven' }
+        @{ Case='enum trailing comma'; Lua='return { mood_types = table.enum("knocked_down",) }'; Reason='dynamic_list_source_unproven' }
+    ) {
+        $localized = [IO.File]::ReadAllText((Join-Path $fixtures 'vfx_swapper.localized.lua'))
+        $f = New-CoverageFixture $localized $localized
+        Add-MoodEvidence $f
+        $source = Join-Path $f.RepositoryRoot 'mood_settings.lua'
+        if ($Lua) { [IO.File]::WriteAllText($source, $Lua) } else { Remove-Item -LiteralPath $source }
+        $result = & (Join-Path $scripts 'New-LocalizationWorkset.ps1') @f -PassThru
+        $result.status | Should -BeExactly 'blocked'
+        $result.reason | Should -BeLike "*$Reason*"
+        Assert-CoverageConsumersBlocked $f $Reason
+    }
+
+    # Scenario: An escaped final LF is part of a decoded mood key in either list form.
+    # Purpose: The complete key must satisfy the mood grammar before expansion.
+    It 'UnitT95_RejectsFinalLfInDecodedMoodKeys: <Lua>' -ForEach @(
+        @{ Lua = 'return { mood_types = table.enum("x\n") }' }
+        @{ Lua = 'return { mood_types = { ["x\n"] = true } }' }
+    ) {
+        { Get-LuaMoodListKeys -Bytes ([Text.Encoding]::UTF8.GetBytes($Lua)) } |
+            Should -Throw '*dynamic_list_source_unproven: invalid*mood*'
+    }
+
+    It 'InterT96_BlocksSwappedMoodEvidenceEvenWithRehashedWorkset: <ChangedFile>' -ForEach @(
+        @{ ChangedFile='mood_settings.lua' }
+        @{ ChangedFile='mood-map.json' }
+    ) {
+        $lua = $roundTripSources.mood
+        $files = Restore-CoverageFixtureBaseline $roundTripBaselines.mood
+        $f = $files.fixture
+        Add-MoodEvidence $f
+        $evidencePath = Join-Path $f.RepositoryRoot $ChangedFile
+        [IO.File]::AppendAllText($evidencePath, " `n")
+        Assert-RehashedCoverageOutputBlocked $f $files $lua 'dynamic_list_evidence_hash_mismatch'
+    }
+
+    It 'InterT97_AcceptsConstantNumericConcatenationAndRejectsRehashedNonconstantOutput' {
+        $lua = 'return {metadata=1 .. "x", group={label=2 .. "y"}, k={en=("Slot " .. 0007) .. "/" .. 99999999999999,["zh-tw"]="保"}}'
+        $f = New-CoverageFixture $lua $lua
+        $files = Assert-ReadyCoverageRoundTrip $f 0
+        (Read-CoverageLua $lua).units[0].sourceExpression.constantValue | Should -BeExactly 'Slot 7/99999999999999'
+        Assert-RehashedCoverageOutputBlocked $f $files ($lua.Replace('1 .. "x"', '1 .. f()')) 'unproven_source_field'
+    }
+
+    It 'InterT98_BlocksUnprovenNumericConcatenation: <Case>' -ForEach @(
+        @{ Case='call'; Field='metadata=1 .. f()'; Reason='unproven_source_field' }
+        @{ Case='nested call'; Field='k2={en=(1 .. "x") .. f()}'; Reason='unproven_language_expression' }
+        @{ Case='opaque call argument'; Field='k2={en=f(1 .. "x")}'; Reason='unproven_language_expression' }
+        @{ Case='identifier'; Field='metadata=1 .. a'; Reason='unproven_source_field' }
+        @{ Case='computed key'; Field='["a"..1]={en="A"}'; Reason='unproven_computed_key' }
+        @{ Case='unkeyed constructor field'; Field='1 .. "x"'; Reason='unproven_source_field' }
+        @{ Case='nested unkeyed constructor field'; Field='metadata={1 .. "x"}'; Reason='unproven_source_field' }
+        @{ Case='named field beneath an unkeyed constructor field'; Field='{metadata=1 .. "x"}'; Reason='unproven_source_field' }
+        @{ Case='no separator'; Field='metadata=1.."x"'; Reason='lexical_error_invalid_or_unsupported_number' }
+        @{ Case='decimal fraction'; Field='metadata=1.5 .. "x"'; Reason='unproven_source_field' }
+        @{ Case='hex'; Field='metadata=0x2 .. "x"'; Reason='unproven_source_field' }
+        @{ Case='exponent'; Field='metadata=1e2 .. "x"'; Reason='unproven_source_field' }
+        @{ Case='negative'; Field='metadata=-1 .. "x"'; Reason='unproven_source_field' }
+        @{ Case='15-digit integer'; Field='metadata=100000000000000 .. "x"'; Reason='unproven_source_field' }
+        @{ Case='standalone language number'; Field='k2={en=1}'; Reason='unproven_language_expression' }
+    ) {
+        $old = 'return {k={en="K",["zh-tw"]="保"}}'
+        $f = New-CoverageFixture $old ('return {k={en="K",["zh-tw"]="保"},' + $Field + '}')
+        $result = & (Join-Path $scripts 'New-LocalizationWorkset.ps1') @f -PassThru
+        $result.status | Should -BeExactly 'blocked'
+        $result.reason | Should -BeLike "*$Reason*"
+        Assert-CoverageConsumersBlocked $f $Reason
+    }
+
     # Scenario: Unsupported return shapes and hidden statements formerly looked like deleted keys.
     # Purpose: New, Apply and Receipt all fail closed, even after a forged ready/applied status.
     It 'InterT71_BlocksDocumentWhitelistGaps: <Case>' -ForEach @(
@@ -943,12 +1454,11 @@ Describe 'Localization source coverage and OLD zh-tw survival' {
             foreach ($side in @('OLD', 'NEW', 'OUTPUT')) { @{ Case=$case.Case; Lua=$case.Lua; Reason=$case.Reason; Side=$side } }
         }
     ) {
-        $safe = 'return {hidden={en="Hidden",["zh-tw"]="TW"}}'
-        $old = if ($Side -ceq 'OLD') { $Lua } else { $safe }
-        $new = if ($Side -ceq 'NEW') { $Lua } else { $safe }
-        $f = New-CoverageFixture $old $new
-        $result = & (Join-Path $scripts 'New-LocalizationWorkset.ps1') @f -PassThru
         if ($Side -cne 'OUTPUT') {
+            $old = if ($Side -ceq 'OLD') { $Lua } else { $validBoundaryLua }
+            $new = if ($Side -ceq 'NEW') { $Lua } else { $validBoundaryLua }
+            $f = New-CoverageFixture $old $new
+            $result = & (Join-Path $scripts 'New-LocalizationWorkset.ps1') @f -PassThru
             $result.status | Should -BeExactly 'blocked'
             $w = Get-Content $f.OutputPath -Raw | ConvertFrom-Json -AsHashtable
             if ($Side -ceq 'NEW') {
@@ -957,11 +1467,10 @@ Describe 'Localization source coverage and OLD zh-tw survival' {
             Assert-CoverageConsumersBlocked $f $Reason
         }
         else {
-            $result.status | Should -BeExactly 'ready'
-            $path = Join-Path $f.StagingModPath 'Example_localization.lua'
-            $raw = Join-Path (Split-Path -Parent $f.OutputPath) 'new.lua'
-            Copy-Item $path $raw
-            $null = & (Join-Path $scripts 'Apply-LocalizationWorkset.ps1') -WorksetPath $f.OutputPath -PassThru
+            $baseline = Restore-CoverageFixtureBaseline $boundaryBaseline
+            $f = $baseline.fixture
+            $path = $baseline.path
+            $raw = $baseline.raw
             [IO.File]::WriteAllText($path, $Lua)
             $w = Get-Content $f.OutputPath -Raw | ConvertFrom-Json -AsHashtable
             $w.apply.outputSha256 = (Get-FileHash $path).Hash.ToLowerInvariant()
@@ -1070,6 +1579,93 @@ Describe 'Localization source coverage and OLD zh-tw survival' {
         }
     }
 
+    # Scenario: Staging already contains the applied result and legacy coverage has no embedded raw NEW.
+    # Purpose: New and Apply use only the archive keyed by the upstream path, including after a rename.
+    It 'InterT62_RevalidatesLegacyRetryAgainstArchivedNewPath: <NewFile>' -ForEach @(
+        @{ NewFile = 'A_localization.lua' }
+        @{ NewFile = 'B_localization.lua' }
+    ) {
+        $old = 'return {keep={en="K",["zh-tw"]="保"}}'
+        $new = $old.Replace('"保"', '"新"')
+        $f = New-CoverageFixture $old $new 'A_localization.lua' $NewFile
+        $files = Assert-ReadyCoverageRoundTrip $f 1 -NewFile $NewFile
+        $w = Get-Content -LiteralPath $f.OutputPath -Raw | ConvertFrom-Json -AsHashtable
+        $w.old.Remove('coverage')
+        $w.new.Remove('coverage')
+        $w.new.Remove('coverageInputBase64')
+        $w.new.Remove('zhTwSurvival')
+        $w.immutableContractSha256 = Get-ImmutableWorksetContractSha256 $w
+        Save-CoverageWorkset $w $f.OutputPath
+
+        { & (Join-Path $scripts 'New-LocalizationWorkset.ps1') @f -PassThru } | Should -Throw '*requires its archived raw NEW evidence*'
+        { & (Join-Path $scripts 'Apply-LocalizationWorkset.ps1') -WorksetPath $f.OutputPath -PassThru } | Should -Throw '*requires its archived raw NEW evidence*'
+        $relativeNew = "$($f.ModRelativePath)/$NewFile"
+        $id = [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData([Text.Encoding]::UTF8.GetBytes($relativeNew))).Substring(0, 16).ToLowerInvariant()
+        $archive = Join-Path (Split-Path -Parent (Split-Path -Parent $f.OutputPath)) "artifacts/localization/$id"
+        $null = New-Item -ItemType Directory -Path $archive -Force
+        Copy-Item -LiteralPath $files.raw -Destination (Join-Path $archive 'new.lua')
+        (& (Join-Path $scripts 'New-LocalizationWorkset.ps1') @f -PassThru).idempotent | Should -BeTrue
+        (& (Join-Path $scripts 'Apply-LocalizationWorkset.ps1') -WorksetPath $f.OutputPath -PassThru).idempotent | Should -BeTrue
+    }
+
+    # Scenario: An applied receipt carries a terminology-like operation with an ignorable soft hyphen.
+    # Purpose: New must reject the invalid operation through plan reconstruction, without treating it as a terminology request.
+    It 'InterT63_MatchesTerminologyOperationOrdinallyOnNewRetry' {
+        $f = New-CoverageFixture 'return {keep={en="K",["zh-tw"]="old"}}' 'return {keep={en="K",["zh-tw"]="new"}}'
+        $null = Assert-ReadyCoverageRoundTrip $f 1
+        $w = Get-Content -LiteralPath $f.OutputPath -Raw | ConvertFrom-Json -AsHashtable
+        $w.apply.edits[0].operation = "TERMINOLOGY`u{00AD}_REPLACE"
+        Save-CoverageWorkset $w $f.OutputPath
+
+        { & (Join-Path $scripts 'New-LocalizationWorkset.ps1') @f -PassThru } |
+            Should -Throw '*differs from the deterministic edit plan*'
+    }
+
+    # Scenario: The recognized sidecar has unpaired keys whose linguistic order differs by culture.
+    # Purpose: Persist identical ordinal evidence, including the UTF-8 key, in both cultures.
+    It 'InterT64_OrdersUnpairedSidecarKeysOrdinally: <Culture>' -ForEach @(
+        @{ Culture = 'en-US' }
+        @{ Culture = 'sv-SE' }
+    ) {
+        $path = 'scripts/mods/Example/Example_localization'
+        $tail = @'
+local mod = get_mod("Example")
+local _io = Mods.lua.io
+mod.lid = Managers and Managers.localization and Managers.localization:language() or Application.user_setting("language_id") or "en"
+local lid = mod.lid
+if lid and type(lid) == "string" then
+    local _mod_directory = "./../mods/"
+    local my_lid = "Example/scripts/mods/Example/Example_localization_" .. lid
+    local file = _io.open(_mod_directory .. my_lid .. ".lua","r")
+    if file ~= nil then
+        file:close()
+        my_lid = mod:io_dofile(my_lid)
+        if my_lid.common then
+            local myl_nt = my_lid.common.player_notable_talents or my_lid.common.setting_player_notable_talents
+            if my_nt then
+                my_lid.common.mod_description = generate_notable_talents_description(myl_nt)
+            end
+            generate_translation(my_lid.common,nil,nil,lid)
+        end
+        if my_lid.talents then generate_translation(my_lid.talents,"def_",nil,lid) end
+        if my_lid.notable then generate_translation(my_lid.notable,"highlight_",nil,lid) end
+    end
+end
+return locr
+'@
+        $lua = $newLua.Replace('return locr', $tail) -replace '\r\n', "`n"
+        $f = New-CoverageFixture $lua $lua "$path.lua" "$path.lua"
+        [IO.File]::WriteAllText((Join-Path $f.StagingModPath "${path}_zh-tw.lua"), 'return { common = { ["ä"] = "first", z = "second" } }')
+        $original = [Globalization.CultureInfo]::CurrentCulture
+        try {
+            [Globalization.CultureInfo]::CurrentCulture = [Globalization.CultureInfo]::GetCultureInfo($Culture)
+            $null = & (Join-Path $scripts 'New-LocalizationWorkset.ps1') @f -PassThru
+            $w = Get-Content -LiteralPath $f.OutputPath -Raw | ConvertFrom-Json -AsHashtable
+            $w.new.zhTwSidecar.unpairedKeys -join ',' | Should -BeExactly 'z,ä'
+        }
+        finally { [Globalization.CultureInfo]::CurrentCulture = $original }
+    }
+
     # Scenario: Simple constructors and finite list loops remain writable under document proof v2.
     # Purpose: Consumers must pass with the injected compiler; real runtime checks live in the standalone harness.
     It 'InterT75_CrossChecksSupportedFormsWithInjectedCompiler: <Case>' -ForEach @(
@@ -1102,7 +1698,7 @@ Describe 'Localization source coverage and OLD zh-tw survival' {
     # Scenario: Verify all projected OLD translations in the positional/numeric fixture.
     # Purpose: Consumer survival is checked here; the standalone harness checks exact runtime values.
     It 'InterT70_ChecksEveryOldZhTwKeyAndExactRuntimeInventory' {
-        $a = New-AppliedCoverageFixture
+        $a = Restore-CoverageFixtureBaseline $appliedCoverageBaseline
         $oldPath = Join-Path $fixtures 'LoadoutMonitor.old.lua'
         $old = Get-LuaLocalizationDocument -Path $oldPath -SourceId 'coverage'
         $actual = Get-LuaLocalizationDocument -Path $a.path -SourceId 'coverage'
@@ -1153,10 +1749,11 @@ Describe 'Localization source coverage and OLD zh-tw survival' {
             if ([Text.Encoding]::UTF8.GetString($Bytes) -ceq $rejectedText) { $verdict } else { 'valid' }
         }.GetNewClosure()
         $PSDefaultParameterValues['*:SyntaxCompilerForTest'] = { $compiler }.GetNewClosure()
-        $valid = 'local mod=get_mod("Example"); return {k={en="K",["zh-tw"]="TW"}}'
-        $f = New-CoverageFixture $(if ($Side -ceq 'OLD') { $Lua } else { $valid }) $(if ($Side -ceq 'NEW') { $Lua } else { $valid })
-        $result = & (Join-Path $scripts 'New-LocalizationWorkset.ps1') @f -PassThru
         if ($Side -cne 'OUTPUT') {
+            $old = if ($Side -ceq 'OLD') { $Lua } else { $validSyntaxLua }
+            $new = if ($Side -ceq 'NEW') { $Lua } else { $validSyntaxLua }
+            $f = New-CoverageFixture $old $new
+            $result = & (Join-Path $scripts 'New-LocalizationWorkset.ps1') @f -PassThru
             $result.status | Should -BeExactly 'blocked'
             $w = Get-Content $f.OutputPath -Raw | ConvertFrom-Json -AsHashtable
             $w[$Side.ToLowerInvariant()].coverage.blockedReasons | Should -Contain $Reason
@@ -1164,11 +1761,10 @@ Describe 'Localization source coverage and OLD zh-tw survival' {
             Assert-CoverageConsumersBlocked $f $Reason
         }
         else {
-            $result.status | Should -BeExactly 'ready'
-            $path = Join-Path $f.StagingModPath 'Example_localization.lua'
-            $raw = Join-Path (Split-Path -Parent $f.OutputPath) 'new.lua'
-            Copy-Item $path $raw
-            $null = & (Join-Path $scripts 'Apply-LocalizationWorkset.ps1') -WorksetPath $f.OutputPath -PassThru
+            $baseline = Restore-CoverageFixtureBaseline $syntaxBaseline
+            $f = $baseline.fixture
+            $path = $baseline.path
+            $raw = $baseline.raw
             [IO.File]::WriteAllText($path, $Lua)
             $w = Get-Content $f.OutputPath -Raw | ConvertFrom-Json -AsHashtable
             $w.apply.outputSha256 = (Get-FileHash $path).Hash.ToLowerInvariant()

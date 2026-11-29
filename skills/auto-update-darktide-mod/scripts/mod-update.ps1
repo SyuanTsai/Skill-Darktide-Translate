@@ -435,31 +435,32 @@ function New-CheckpointReason {
         [AllowNull()][string] $ParentTreeOid,
         [AllowNull()][string] $TreeOid
     )
-    if ([string]$State.localizationMode -cne 'none' -and [string]$State.localizationMode -cne 'zh-tw') {
+    if (-not [string]::Equals([string]$State.localizationMode, 'none') -and -not [string]::Equals([string]$State.localizationMode, 'zh-tw')) {
         throw "$Checkpoint reason localization mode must be exactly none or zh-tw."
     }
-    $targetPaths = @($State.evidenceTargetPaths | ForEach-Object { ([string]$_).Replace('\', '/') } | Sort-Object -Unique)
-    $targetPathsJson = ConvertTo-Json -InputObject @($targetPaths) -Compress
-    $targetPathsSha256 = Get-Sha256Bytes -Bytes ([Text.UTF8Encoding]::new($false).GetBytes($targetPathsJson))
-    if ($targetPathsSha256 -cne [string]$State.evidenceTargetPathsSha256) {
+    $legacyOrderSha256 = if ([int]$State.schemaVersion -eq 14) { [string]$State.evidenceTargetPathsSha256 }
+    $targetContract = Get-PortablePathSetContract -Paths $State.evidenceTargetPaths -LegacyOrderSha256 $legacyOrderSha256
+    $targetPaths = $targetContract.paths
+    $targetPathsSha256 = $targetContract.sha256
+    if (-not [string]::Equals($targetPathsSha256, [string]$State.evidenceTargetPathsSha256, [StringComparison]::OrdinalIgnoreCase)) {
         throw "$Checkpoint reason target paths differ from the immutable localization target contract."
     }
     $manifestSha256 = Get-FileSha256 -Path ([string]$State.localizationManifestPath)
     $manifest = Get-Content -LiteralPath ([string]$State.localizationManifestPath) -Raw | ConvertFrom-Json -AsHashtable
-    $expectedManifestMode = if ([int]$State.schemaVersion -ge 15 -and [string]$State.localizationMode -ceq 'zh-tw') {
+    $expectedManifestMode = if ([int]$State.schemaVersion -ge 15 -and [string]::Equals([string]$State.localizationMode, 'zh-tw')) {
         'zh-tw-workset'
     }
     else { [string]$State.localizationMode }
-    if ([string]$manifest.mode -cne $expectedManifestMode) {
+    if (-not [string]::Equals([string]$manifest.mode, $expectedManifestMode)) {
         throw "$Checkpoint reason localization mode contradicts its immutable manifest."
     }
     $contractParentTreeOid = if ([string]::IsNullOrWhiteSpace($ParentTreeOid)) { $null } else { $ParentTreeOid }
     $contractTreeOid = if ([string]::IsNullOrWhiteSpace($TreeOid)) { $null } else { $TreeOid }
-    $isNotApplicable = [string]$State.localizationMode -ceq 'none'
-    $isKeep = $isNotApplicable -or $contractParentTreeOid -ceq $contractTreeOid
+    $isNotApplicable = [string]::Equals([string]$State.localizationMode, 'none')
+    $isKeep = $isNotApplicable -or [string]::Equals($contractParentTreeOid, $contractTreeOid)
     $code = if ($isNotApplicable) { 'localization-not-applicable' }
-        elseif ($Checkpoint -ceq 'C2' -and $isKeep) { 'upstream-localization-unchanged' }
-        elseif ($Checkpoint -ceq 'C2') { 'upstream-localization-changed' }
+        elseif ([string]::Equals($Checkpoint, 'C2') -and $isKeep) { 'upstream-localization-unchanged' }
+        elseif ([string]::Equals($Checkpoint, 'C2')) { 'upstream-localization-changed' }
         elseif ($isKeep) { 'approved-localization-unchanged' }
         else { 'approved-localization-changed' }
     $contract = [ordered]@{
@@ -2750,8 +2751,8 @@ function Assert-Schema15BaseLocalizationEligibility {
     $lineSeparatorPattern = '{0}?{1}' -f [char]13, [char]10
     $localizationPaths = @(
         $listing -split $lineSeparatorPattern |
-            Where-Object { $_ -and [IO.Path]::GetFileName($_) -like '*_localization.lua' } |
-            Sort-Object -Unique
+            Where-Object { $_ -and [IO.Path]::GetFileName($_).EndsWith('_localization.lua', [StringComparison]::OrdinalIgnoreCase) } |
+            Get-PortableOrdinalPathSet
     )
     if ($localizationPaths.Count -eq 0) { return }
     if ($localizationPaths.Count -ne 1) { throw 'AUTOMATION_BLOCKED: localization_entry_not_unique' }
@@ -3966,7 +3967,7 @@ function Invoke-ApprovedSpans {
             Count = $length
         }
         Copy-ByteRangeWithHeartbeat @copyRangeParameters
-        if ((Get-Sha256Bytes -Bytes $oldBytes) -ne [string]$span.oldSha256) { throw 'Approved span oldSha256 does not match indexed bytes.' }
+        if (-not [string]::Equals((Get-Sha256Bytes -Bytes $oldBytes), [string]$span.oldSha256, [StringComparison]::OrdinalIgnoreCase)) { throw 'Approved span oldSha256 does not match indexed bytes.' }
         $replacement = [Convert]::FromBase64String([string]$span.replacementBase64)
         $memory = [IO.MemoryStream]::new()
         try {
@@ -3995,7 +3996,7 @@ function Invoke-LocalizationWorkset {
     $completed = Get-CompletedStageResult -State $State -Name 'localization'
     if ($completed) {
         if ($terminologyPath -and (-not $State.localizationWorkset.Contains('terminologyRequest') -or
-                (Get-FileSha256 -Path $terminologyPath) -cne [string]$State.localizationWorkset.terminologyRequest.sha256)) {
+                -not [string]::Equals((Get-FileSha256 -Path $terminologyPath), [string]$State.localizationWorkset.terminologyRequest.sha256))) {
             throw 'Completed localization does not bind the supplied reviewed terminology request.'
         }
         return $completed
@@ -4031,7 +4032,7 @@ function Invoke-LocalizationWorkset {
     if ($terminologyPath) {
         $tuplePath = Assert-NoReparsePath -Path (Join-Path $reviewArtifacts 'source-tuple.json') -Root ([string]$State.runRoot) -Label 'Source tuple'
         $tupleBytes = Read-FileBytesWithHeartbeat -Path $tuplePath
-        if ((Get-Sha256Bytes -Bytes $tupleBytes) -cne [string]$State.sourceTuple.sha256) {
+        if (-not [string]::Equals((Get-Sha256Bytes -Bytes $tupleBytes), [string]$State.sourceTuple.sha256)) {
             throw 'Source tuple SHA-256 changed before reviewed terminology localization.'
         }
         $tuple = [Text.Encoding]::UTF8.GetString($tupleBytes) | ConvertFrom-Json -AsHashtable
@@ -4054,18 +4055,18 @@ function Invoke-LocalizationWorkset {
         $generationParameters.ReviewPositionalLabelChanges = $ReviewPositionalLabelChanges
     }
     $generation = & $generator @generationParameters
-    if ($generation.status -eq 'automation-excluded') {
+    if ([string]::Equals($generation.status, 'automation-excluded')) {
         $State.status = 'automation-excluded'
         $State.waitingReason = [ordered]@{ code = 'localization_entry_is_loader'; message = 'The unique localization entry is a loader and cannot be automated.' }
         $artifactSha = if (Test-Path -LiteralPath $worksetPath -PathType Leaf) { Get-FileSha256 -Path $worksetPath } else { $null }
         return Suspend-Stage -State $State -Context $stage -Result 'waiting-input' -ArtifactSha256 $artifactSha -OutputStage 'localization-workset' -Data $State.waitingReason
     }
-    if ($generation.status -eq 'blocked') { throw ('Localization workset generation is blocked: {0}' -f ([string]($generation.reason))) }
+    if ([string]::Equals($generation.status, 'blocked')) { throw ('Localization workset generation is blocked: {0}' -f ([string]($generation.reason))) }
     $null = Assert-NoReparsePath -Path $worksetPath -Root ([string]$State.repositoryRoot) -Label 'Localization workset'
     $workset = Get-Content -LiteralPath $worksetPath -Raw | ConvertFrom-Json -AsHashtable
     $pending = @($workset.units | Where-Object {
-        $_.action -ceq 'AI_REQUIRED' -and $_.reviewStatus -cne 'approved' -and
-        -not ($_.reviewStatus -ceq 'preserved' -and $null -eq $_.suggestedZhTwExpression)
+        [string]::Equals($_.action, 'AI_REQUIRED') -and -not [string]::Equals($_.reviewStatus, 'approved') -and
+        -not ([string]::Equals($_.reviewStatus, 'preserved') -and $null -eq $_.suggestedZhTwExpression)
     })
     if ($pending.Count -gt 0) {
         $State.status = 'waiting-input'
@@ -4087,7 +4088,7 @@ function Invoke-LocalizationWorkset {
     $worktreeFile = Assert-ContainedPath -Candidate (Join-Path ([string]$State.worktreePath) $relative) -Root ([string]$State.worktreePath) -Label 'Localization worktree target'
     $worktreeFile = Assert-NoReparsePath -Path $worktreeFile -Root ([string]$State.worktreePath) -Label 'Raw worktree localization input'
     $rawBytes = Read-FileBytesWithHeartbeat -Path $worktreeFile
-    if ((Get-Sha256Bytes -Bytes $rawBytes) -cne [string]$workset.new.sha256) { throw 'Raw worktree localization differs from the workset NEW input.' }
+    if (-not [string]::Equals((Get-Sha256Bytes -Bytes $rawBytes), [string]$workset.new.sha256)) { throw 'Raw worktree localization differs from the workset NEW input.' }
     $localizationRoot = Join-Path ([string]$State.artifactsRoot) 'localization'
     $safeId = (Get-Sha256Bytes -Bytes ([Text.Encoding]::UTF8.GetBytes($relative))).Substring(0, 16)
     $artifactDirectory = Join-Path $localizationRoot $safeId
@@ -4096,14 +4097,14 @@ function Invoke-LocalizationWorkset {
         # Apply must use immutable raw NEW even if a prior attempt already changed staging.
         $rawPath = Assert-NoReparsePath -Path $rawPath -Root ([string]$State.runRoot) -Label 'Reviewed terminology raw NEW evidence' -AllowMissing
         if (Test-Path -LiteralPath $rawPath) {
-            if ((Get-FileSha256 -Path $rawPath) -cne [string]$workset.new.sha256) { throw 'Reviewed terminology raw NEW evidence changed.' }
+            if (-not [string]::Equals((Get-FileSha256 -Path $rawPath), [string]$workset.new.sha256)) { throw 'Reviewed terminology raw NEW evidence changed.' }
         }
         else { Write-ByteFile -Path $rawPath -Bytes $rawBytes }
         $terminologyParameters.NewPath = $rawPath
     }
     $applier = Join-Path $PSScriptRoot 'Apply-LocalizationWorkset.ps1'
     $applied = & $applier -LuaJitPath $LuaJitPath -WorksetPath $worksetPath @terminologyParameters -HeartbeatAction { Update-ActiveReservationHeartbeat } -PassThru
-    if ($applied.result -cne 'passed') { throw 'Localization workset apply did not pass.' }
+    if (-not [string]::Equals($applied.result, 'passed')) { throw 'Localization workset apply did not pass.' }
     $null = Assert-NoReparsePath -Path $worksetPath -Root ([string]$State.repositoryRoot) -Label 'Applied localization workset'
     $workset = Get-Content -LiteralPath $worksetPath -Raw | ConvertFrom-Json -AsHashtable
     $null = Assert-NoReparsePath -Path $stagedLocalization -Root ([string]$State.repositoryRoot) -Label 'Applied localization output'
@@ -4147,14 +4148,9 @@ function Invoke-LocalizationWorkset {
     $State.localizationMode = 'zh-tw'
     $State.localizationFiles = $records
     $State.localizationRemovedPaths = @()
-    $targetSet = [Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
-    $null = $targetSet.Add([string]$workset.old.path)
-    $null = $targetSet.Add([string]$relative)
-    [string[]]$targetPaths = @($targetSet)
-    [Array]::Sort($targetPaths, [StringComparer]::Ordinal)
-    $State.evidenceTargetPaths = $targetPaths
-    $targetPathJson = ConvertTo-Json -InputObject @($State.evidenceTargetPaths) -Compress
-    $State.evidenceTargetPathsSha256 = Get-Sha256Bytes -Bytes ([Text.Encoding]::UTF8.GetBytes($targetPathJson))
+    $targetContract = Get-PortablePathSetContract -Paths @($workset.old.path, $relative)
+    $State.evidenceTargetPaths = $targetContract.paths
+    $State.evidenceTargetPathsSha256 = $targetContract.sha256
     $State.localizationManifestPath = $manifestPath
     $State.localizationWorkset = [ordered]@{
         path = [IO.Path]::GetFullPath($worksetPath)
@@ -4199,7 +4195,7 @@ function Invoke-Localization {
                 if (Test-LuaTableFieldAssignment -Text $descriptorText -Key 'mod_localization') {
                     [IO.Path]::GetRelativePath($installRoot, $descriptorPath).Replace('\', '/')
                 }
-            } | Sort-Object -Unique
+            } | Get-PortableOrdinalPathSet
         )
         if ($registeredModFiles.Count -ne 0) {
             $State.status = 'waiting-input'
@@ -4219,8 +4215,8 @@ function Invoke-Localization {
     else {
         Get-Content -LiteralPath $LocalizationPlanPath -Raw | ConvertFrom-Json -AsHashtable
     }
-    if ($plan.mode -notin @('none', 'zh-tw')) { throw 'Localization plan mode must be none or zh-tw.' }
-    if ($plan.mode -eq 'none' -and @($plan.files).Count -ne 0) { throw 'Localization mode none cannot contain files.' }
+    if (-not @('none', 'zh-tw').Contains($plan.mode)) { throw 'Localization plan mode must be none or zh-tw.' }
+    if ([string]::Equals($plan.mode, 'none') -and @($plan.files).Count -ne 0) { throw 'Localization mode none cannot contain files.' }
     $removedPaths = @()
     if ($plan.Contains('removedPaths')) { $removedPaths = @($plan.removedPaths) }
     # Containment inside the canonical MOD directory must not be widened by a
@@ -4229,7 +4225,7 @@ function Invoke-Localization {
         [IO.Path]::GetFullPath([string]$State.worktreePath),
         [IO.Path]::GetFullPath((Join-Path ([string]$State.worktreePath) ([string]$State.modRelativePath)))
     )
-    if ($plan.mode -eq 'none' -and $removedPaths.Count -ne 0) { throw 'Localization mode none cannot contain removed paths.' }
+    if ([string]::Equals($plan.mode, 'none') -and $removedPaths.Count -ne 0) { throw 'Localization mode none cannot contain removed paths.' }
     foreach ($removedPath in $removedPaths) {
         $removedRelative = ([string]$removedPath).Replace('\', '/')
         if (-not $removedRelative.StartsWith($State.modRelativePath + '/', $modContainmentComparison)) {
@@ -4252,7 +4248,7 @@ function Invoke-Localization {
         $blobOid = (Invoke-Git -WorkingDirectory $State.worktreePath -Arguments @('-c', 'core.autocrlf=true', 'hash-object', '-w', "--path=$relative", '--', $worktreeFile)).output.Trim()
         $indexedBytes = Get-GitBlobBytes -WorkingDirectory $State.worktreePath -Object $blobOid
         $indexedSha = Get-Sha256Bytes -Bytes $indexedBytes
-        if ($indexedSha -ne [string]$file.indexedSha256) { throw 'Localization indexedSha256 does not match the Git-normalized source.' }
+        if (-not [string]::Equals($indexedSha, [string]$file.indexedSha256, [StringComparison]::OrdinalIgnoreCase)) { throw 'Localization indexedSha256 does not match the Git-normalized source.' }
         $mergedBytes = Invoke-ApprovedSpans -IndexedBytes $indexedBytes -ApprovedSpans @($file.approvedSpans)
         try {
             $null = Get-LuaLocalizationDocument -Bytes $mergedBytes -DisplayPath $relative -SourceId $relative -HeartbeatAction { Update-ActiveReservationHeartbeat } -LuaJitPath $LuaJitPath
@@ -4287,16 +4283,14 @@ function Invoke-Localization {
     Write-AtomicJson -Path $manifestPath -Value ([ordered]@{ schemaVersion = 1; mode = $plan.mode; files = $records; removedPaths = $removedPaths })
     $State.localizationMode = $plan.mode
     $State.localizationFiles = $records
-    $State.localizationRemovedPaths = @($removedPaths | ForEach-Object { ([string]$_).Replace('\', '/') } | Sort-Object -Unique)
-    $State.evidenceTargetPaths = @(
+    $State.localizationRemovedPaths = @($removedPaths | ForEach-Object { ([string]$_).Replace('\', '/') } | Get-PortableOrdinalPathSet)
+    $targetPaths = @(
         @($plan.files | ForEach-Object { @($(if ($_.Contains('oldRelativePath')) { [string]$_.oldRelativePath }), [string]$_.relativePath) }) + @($State.localizationRemovedPaths) |
-            Where-Object { -not [string]::IsNullOrWhiteSpace($_) } |
-            ForEach-Object { $_.Replace('\', '/') } |
-            Sort-Object -Unique
+            Where-Object { -not [string]::IsNullOrWhiteSpace($_) }
     )
-    $targetPathJson = ConvertTo-Json -InputObject @($State.evidenceTargetPaths) -Compress
-    $targetPathBytes = [Text.Encoding]::UTF8.GetBytes($targetPathJson)
-    $State.evidenceTargetPathsSha256 = Get-Sha256Bytes -Bytes $targetPathBytes
+    $targetContract = Get-PortablePathSetContract -Paths $targetPaths
+    $State.evidenceTargetPaths = $targetContract.paths
+    $State.evidenceTargetPathsSha256 = $targetContract.sha256
     $State.localizationManifestPath = $manifestPath
     $State.waitingReason = $null
     $State.status = 'localized'
@@ -4413,21 +4407,21 @@ function New-GitEvidenceBatch {
 
 function Assert-EvidenceChangedPathAllowlists {
     param([Parameter(Mandatory)][Collections.IDictionary] $State)
-    $targets = @($State.evidenceTargetPaths | ForEach-Object { ([string]$_).Replace('\', '/') } | Sort-Object -Unique)
-    $metadata = @($State.metadataPaths | ForEach-Object { ([string]$_).Replace('\', '/') } | Sort-Object -Unique)
+    $targets = @($State.evidenceTargetPaths | ForEach-Object { ([string]$_).Replace('\', '/') } | Get-PortableOrdinalPathSet)
+    $metadata = @($State.metadataPaths | ForEach-Object { ([string]$_).Replace('\', '/') } | Get-PortableOrdinalPathSet)
     $chain = $State.evidenceChain
     $ranges = @(
         [ordered]@{ name = 'c1-parent'; baseOid = $chain.c1ParentOid; headOid = $chain.c1Oid; allowlist = 'mod-non-target' },
         [ordered]@{ name = 'c0-c1'; baseOid = $chain.c0Oid; headOid = $chain.c1Oid; allowlist = 'mod-non-target' }
     )
-    if ([string]$State.localizationMode -ceq 'zh-tw') {
+    if ([string]::Equals([string]$State.localizationMode, 'zh-tw')) {
         $ranges += @(
             [ordered]@{ name = 'c2-parent'; baseOid = $chain.c2ParentOid; headOid = $chain.c2Oid; allowlist = 'target-only' },
             [ordered]@{ name = 'c1-c2'; baseOid = $chain.c1Oid; headOid = $chain.c2Oid; allowlist = 'target-only' },
             [ordered]@{ name = 'c3-parent'; baseOid = $chain.c3ParentOid; headOid = $chain.c3Oid; allowlist = 'target-only' },
             [ordered]@{ name = 'c2-c3'; baseOid = $chain.c2Oid; headOid = $chain.c3Oid; allowlist = 'target-only' }
         )
-        if ([string]$chain.fOid -cne [string]$chain.c3Oid) {
+        if (-not [string]::Equals([string]$chain.fOid, [string]$chain.c3Oid)) {
             $ranges += [ordered]@{ name = 'c3-f'; baseOid = $chain.c3Oid; headOid = $chain.fOid; allowlist = 'metadata-only' }
         }
     }
@@ -4450,15 +4444,15 @@ function Assert-EvidenceChangedPathAllowlists {
         $paths = @(
             $diffOutput -split $lineSeparatorPattern |
                 Where-Object { $_ } |
-                Sort-Object -Unique
+                Get-PortableOrdinalPathSet
         )
         foreach ($path in $paths) {
             $inMod = $path.StartsWith(([string]$State.modRelativePath + '/'), [StringComparison]::Ordinal)
             $allowed = switch ([string]$range.allowlist) {
-                'mod-non-target' { $inMod -and $path -cnotin $targets }
-                'target-only' { $path -cin $targets }
-                'metadata-only' { $path -cin $metadata }
-                'mod-or-metadata' { $inMod -or $path -cin $metadata }
+                'mod-non-target' { $inMod -and -not @($targets).Contains($path) }
+                'target-only' { @($targets).Contains($path) }
+                'metadata-only' { $metadata.Contains($path) }
+                'mod-or-metadata' { $inMod -or $metadata.Contains($path) }
                 default { $false }
             }
             if (-not $allowed) { throw ('Coordinator changed-path allowlist rejected {0}: {1}' -f ([string]($range.name)), ([string]$path)) }
@@ -4990,20 +4984,20 @@ function Invoke-BuildCommits {
         $targets = @($State.evidenceTargetPaths)
         if ($resumeRank -lt 1) {
             $null = Invoke-Git -WorkingDirectory $worktree -Arguments @('reset', '--quiet', 'HEAD', '--', $State.modRelativePath)
-            $c1NormalizationRecords = @($normalization.files | Where-Object { [string]$_.repositoryPath -cnotin $targets })
+            $c1NormalizationRecords = @($normalization.files | Where-Object { -not $targets.Contains([string]$_.repositoryPath) })
             Normalize-GitCaseVariantWorktreePaths -WorkingDirectory $worktree -ModRelativePath ([string]$State.modRelativePath) -Records $c1NormalizationRecords
             $null = Invoke-Git -WorkingDirectory $worktree -Arguments @('-c', 'core.autocrlf=true', 'add', '-A', '--', $State.modRelativePath)
             foreach ($target in $targets) {
                 $null = Invoke-Git -WorkingDirectory $worktree -Arguments @('reset', '--quiet', 'HEAD', '--', $target)
             }
             $c1Boundary = Assert-StagedCheckpointBoundary -WorkingDirectory $worktree -Checkpoint 'C1' -AllowedRoot ([string]$State.modRelativePath) -ExcludedPaths $targets
-            $c1Expected = @($normalization.files | Where-Object { [string]$_.repositoryPath -cnotin $targets } |
+            $c1Expected = @($normalization.files | Where-Object { -not $targets.Contains([string]$_.repositoryPath) } |
                 ForEach-Object { [ordered]@{ path = [string]$_.repositoryPath; sha256 = [string]$_.indexedSha256 } })
             $c1ExpectedPaths = @($c1Expected | ForEach-Object { [string]$_.path })
-            $c1Absent = @($c1Boundary.stagedPaths | Where-Object { [string]$_ -cnotin $c1ExpectedPaths })
+            $c1Absent = @($c1Boundary.stagedPaths | Where-Object { -not $c1ExpectedPaths.Contains([string]$_) })
             $null = Assert-CheckpointIndexState -WorkingDirectory $worktree -Checkpoint 'C1' -ExpectedRecords $c1Expected -AbsentPaths $c1Absent
             $c1Staged = Invoke-Git -WorkingDirectory $worktree -Arguments @('diff', '--cached', '--quiet') -AllowFailure
-            if ($c1Staged.exitCode -eq 0 -and $State.localizationMode -eq 'none') { throw 'The archive is already current; an empty non-localization evidence commit is not allowed.' }
+            if ($c1Staged.exitCode -eq 0 -and [string]::Equals($State.localizationMode, 'none')) { throw 'The archive is already current; an empty non-localization evidence commit is not allowed.' }
             if ($c1Staged.exitCode -notin @(0, 1)) { throw 'Unable to inspect the C1 index.' }
             $State.evidenceChain.c1ParentOid = (Invoke-Git -WorkingDirectory $worktree -Arguments @('rev-parse', 'HEAD')).output.Trim()
             $State.evidenceChain.c1ParentTreeOid = (Invoke-Git -WorkingDirectory $worktree -Arguments @('rev-parse', 'HEAD^{tree}')).output.Trim()
@@ -5019,7 +5013,7 @@ function Invoke-BuildCommits {
             $resumeRank = 1
         }
 
-        if ($State.localizationMode -eq 'zh-tw') {
+        if ([string]::Equals($State.localizationMode, 'zh-tw')) {
             if ($resumeRank -lt 2) {
                 $State.evidenceChain.c2ParentOid = (Invoke-Git -WorkingDirectory $worktree -Arguments @('rev-parse', 'HEAD')).output.Trim()
                 $State.evidenceChain.c2ParentTreeOid = (Invoke-Git -WorkingDirectory $worktree -Arguments @('rev-parse', 'HEAD^{tree}')).output.Trim()
@@ -5030,14 +5024,14 @@ function Invoke-BuildCommits {
                 foreach ($record in $State.localizationFiles) {
                     $indexObject = ":$([string]$record.relativePath)"
                     $actualIndexed = Get-GitBlobBytes -WorkingDirectory $worktree -Object $indexObject
-                    if ((Get-Sha256Bytes -Bytes $actualIndexed) -ne $record.indexedSha256) { throw 'C2 index bytes do not match the immutable indexed localization artifact.' }
+                    if (-not [string]::Equals((Get-Sha256Bytes -Bytes $actualIndexed), $record.indexedSha256, [StringComparison]::OrdinalIgnoreCase)) { throw 'C2 index bytes do not match the immutable indexed localization artifact.' }
                 }
                 $null = Assert-StagedCheckpointBoundary -WorkingDirectory $worktree -Checkpoint 'C2' -AllowedPaths $targets
                 $c2Expected = @($State.localizationFiles | ForEach-Object {
                     [ordered]@{ path = [string]$_.relativePath; sha256 = [string]$_.indexedSha256 }
                 })
                 $c2ExpectedPaths = @($c2Expected | ForEach-Object { [string]$_.path })
-                $null = Assert-CheckpointIndexState -WorkingDirectory $worktree -Checkpoint 'C2' -ExpectedRecords $c2Expected -AbsentPaths @($targets | Where-Object { [string]$_ -cnotin $c2ExpectedPaths })
+                $null = Assert-CheckpointIndexState -WorkingDirectory $worktree -Checkpoint 'C2' -ExpectedRecords $c2Expected -AbsentPaths @($targets | Where-Object { -not $c2ExpectedPaths.Contains([string]$_) })
                 $null = Invoke-Git -WorkingDirectory $worktree -Arguments @('commit', '--allow-empty', '-m', "chore($($State.modSlug)): checkpoint upstream localization [C2]")
                 $State.evidenceChain.c2Oid = (Invoke-Git -WorkingDirectory $worktree -Arguments @('rev-parse', 'HEAD')).output.Trim()
                 $State.evidenceChain.c2TreeOid = (Invoke-Git -WorkingDirectory $worktree -Arguments @('rev-parse', 'HEAD^{tree}')).output.Trim()
@@ -5065,7 +5059,7 @@ function Invoke-BuildCommits {
                 $c3Expected = @($State.localizationFiles | ForEach-Object {
                     [ordered]@{ path = [string]$_.relativePath; sha256 = [string]$_.mergedSha256 }
                 })
-                $null = Assert-CheckpointIndexState -WorkingDirectory $worktree -Checkpoint 'C3' -ExpectedRecords $c3Expected -AbsentPaths @($targets | Where-Object { [string]$_ -cnotin $c3Targets })
+                $null = Assert-CheckpointIndexState -WorkingDirectory $worktree -Checkpoint 'C3' -ExpectedRecords $c3Expected -AbsentPaths @($targets | Where-Object { -not $c3Targets.Contains([string]$_) })
                 $null = Invoke-Git -WorkingDirectory $worktree -Arguments @('commit', '--allow-empty', '-m', "feat($($State.modSlug)): restore approved zh-tw localization [C3]")
                 $State.evidenceChain.c3Oid = (Invoke-Git -WorkingDirectory $worktree -Arguments @('rev-parse', 'HEAD')).output.Trim()
                 $State.evidenceChain.c3TreeOid = (Invoke-Git -WorkingDirectory $worktree -Arguments @('rev-parse', 'HEAD^{tree}')).output.Trim()
@@ -5117,7 +5111,7 @@ function Invoke-BuildCommits {
             [ordered]@{ name = 'c0C1NameStatus'; artifactName = 'c0-c1.name-status.txt'; baseOid = $State.evidenceChain.c0Oid; headOid = $State.evidenceChain.c1Oid; treeOid = $State.evidenceChain.c1TreeOid; arguments = @('diff', '--name-status', '--no-renames', ('{0}..{1}' -f ([string]$State.evidenceChain.c0Oid), ([string]$State.evidenceChain.c1Oid))) }
             [ordered]@{ name = 'c1ParentNameStatus'; artifactName = 'c1-parent.name-status.txt'; baseOid = $State.evidenceChain.c1ParentOid; headOid = $State.evidenceChain.c1Oid; treeOid = $State.evidenceChain.c1TreeOid; arguments = @('diff', '--name-status', '--no-renames', ('{0}..{1}' -f ([string]$State.evidenceChain.c1ParentOid), ([string]$State.evidenceChain.c1Oid))) }
         )
-        if ($State.localizationMode -eq 'zh-tw') {
+        if ([string]::Equals($State.localizationMode, 'zh-tw')) {
             $evidenceTasks += @(
                 [ordered]@{ name = 'c1C2Diff'; artifactName = 'c1-c2.diff'; baseOid = $State.evidenceChain.c1Oid; headOid = $State.evidenceChain.c2Oid; treeOid = $State.evidenceChain.c2TreeOid; arguments = @('diff', '--full-index', '--binary', '--no-ext-diff', '--no-renames', ('{0}..{1}' -f ([string]$State.evidenceChain.c1Oid), ([string]$State.evidenceChain.c2Oid))) }
                 [ordered]@{ name = 'c1C2NameStatus'; artifactName = 'c1-c2.name-status.txt'; baseOid = $State.evidenceChain.c1Oid; headOid = $State.evidenceChain.c2Oid; treeOid = $State.evidenceChain.c2TreeOid; arguments = @('diff', '--name-status', '--no-renames', ('{0}..{1}' -f ([string]$State.evidenceChain.c1Oid), ([string]$State.evidenceChain.c2Oid))) }
@@ -5219,21 +5213,21 @@ function Assert-LocalizationWorksetDeletionEvidence {
     $null = Assert-NoReparsePath -Path $receiptPath -Root ([string]$State.repositoryRoot) -Label 'Localization workset deletion receipt'
     if (-not (Test-Path -LiteralPath $receiptPath -PathType Leaf)) { throw 'Localization workset deletion receipt is missing.' }
     $receiptSha = Get-FileSha256 -Path $receiptPath
-    if ($receiptSha -cne [string]$State.localizationWorkset.deletionReceiptSha256 -or
-        $receiptSha -cne [string]$State.candidateGate.localizationWorksetDeletionReceiptSha256) {
+    if (-not [string]::Equals($receiptSha, [string]$State.localizationWorkset.deletionReceiptSha256) -or
+        -not [string]::Equals($receiptSha, [string]$State.candidateGate.localizationWorksetDeletionReceiptSha256)) {
         throw 'Localization workset deletion receipt SHA-256 is not bound to state and Candidate Gate.'
     }
     $receipt = Get-Content -LiteralPath $receiptPath -Raw | ConvertFrom-Json -AsHashtable
-    if ([string]$receipt.status -cne 'deleted' -or [string]$receipt.worksetSha256 -cne [string]$State.localizationWorkset.sha256) {
+    if (-not [string]::Equals([string]$receipt.status, 'deleted') -or -not [string]::Equals([string]$receipt.worksetSha256, [string]$State.localizationWorkset.sha256)) {
         throw 'Localization workset deletion receipt does not prove deletion of the reviewed workset.'
     }
     $reportPath = [string]$State.candidateGate.validationReportPath
     $null = Assert-NoReparsePath -Path $reportPath -Root ([string]$State.repositoryRoot) -Label 'Candidate Gate report'
-    if ((Get-FileSha256 -Path $reportPath) -cne [string]$State.candidateGate.validationReportSha256) { throw 'Candidate Gate report changed after workset deletion.' }
+    if (-not [string]::Equals((Get-FileSha256 -Path $reportPath), [string]$State.candidateGate.validationReportSha256)) { throw 'Candidate Gate report changed after workset deletion.' }
     $report = Get-Content -LiteralPath $reportPath -Raw | ConvertFrom-Json -AsHashtable
-    if (-not $report.Contains('worksetDeletion') -or [string]$report.worksetDeletion.status -cne 'deleted' -or
-        [string]$report.worksetDeletion.receiptSha256 -cne $receiptSha -or
-        [string]$report.worksetDeletion.worksetSha256 -cne [string]$State.localizationWorkset.sha256) {
+    if (-not $report.Contains('worksetDeletion') -or -not [string]::Equals([string]$report.worksetDeletion.status, 'deleted') -or
+        -not [string]::Equals([string]$report.worksetDeletion.receiptSha256, $receiptSha) -or
+        -not [string]::Equals([string]$report.worksetDeletion.worksetSha256, [string]$State.localizationWorkset.sha256)) {
         throw 'Candidate Gate report is not bound to the localization workset deletion receipt.'
     }
     [ordered]@{ status = 'deleted'; worksetSha256 = $State.localizationWorkset.sha256; receiptPath = $receiptPath; receiptSha256 = $receiptSha }
@@ -5583,7 +5577,7 @@ function Invoke-ReviewSnapshot {
                     throw 'Review feedback snapshot exceeds the bounded thread capacity or is incomplete.'
                 }
                 $snapshot['reviewThreads'] = @($threads.nodes)
-                if ($State.localizationMode -eq 'none') {
+                if ([string]::Equals($State.localizationMode, 'none')) {
                     $external = [ordered]@{ status = 'not-applicable'; reason = 'localization mode none'; headOid = $State.headOid; snapshotAt = $snapshotAt; pollingWaitSeconds = 0 }
                 }
                 else {

@@ -7,6 +7,9 @@ param(
     [string] $MergedPath,
     [string] $ExpectedLua,
     [string] $LuaJitPath,
+    [string] $MoodSourcePath,
+    [string] $RealModRoot,
+    [string] $RealDynamicListMapPath,
     [switch] $SelfTest
 )
 Set-StrictMode -Version Latest
@@ -21,6 +24,32 @@ if ($SelfTest) {
     Import-Module (Join-Path $scripts 'LuaLocalizationScanner.psm1') -Force
     Import-Module (Join-Path $scripts 'LocalizationCoverage.psm1') -Force
     $module = Get-Module LuaLocalizationScanner
+    function ConvertTo-RuntimeLuaString([string] $Value) {
+        $escaped = [regex]::Replace($Value, '[\x00-\x1f"\\]', {
+            param($match)
+            '\' + ([int][char]$match.Value[0]).ToString('000', [Globalization.CultureInfo]::InvariantCulture)
+        })
+        '"' + $escaped + '"'
+    }
+    function Assert-ScannerRuntimeInventory($Document, [string] $Source, [string] $MoodSource) {
+        $fields = @(foreach ($unit in $Document.units) {
+            if ($unit.containerPath -cne '$' -or $unit.occurrence -ne 1) {
+                throw "Runtime inventory requires a unique root unit: $($unit.unitId)"
+            }
+            $languages = @(foreach ($locale in @('en', 'zh-tw')) {
+                $expression = if ($locale -ceq 'en') { $unit.sourceExpression } else { $unit.zhTwExpression }
+                if ($null -eq $expression) { continue }
+                $value = if ($expression.Contains('constantValue')) { $expression.constantValue }
+                    else { ConvertFrom-LuaQuotedLiteral $expression.raw }
+                '[' + (ConvertTo-RuntimeLuaString $locale) + ']=' + (ConvertTo-RuntimeLuaString $value)
+            })
+            '[' + (ConvertTo-RuntimeLuaString $unit.key) + ']={' + ($languages -join ',') + '}'
+        })
+        foreach ($item in $Document.sourceInventory['numericConcatenations']) {
+            $fields += '[' + (ConvertTo-RuntimeLuaString $item.key) + ']=' + (ConvertTo-RuntimeLuaString $item.value)
+        }
+        & $PSCommandPath -MergedPath $Source -ExpectedLua ('{' + ($fields -join ',') + '}') -LuaJitPath $LuaJitPath -MoodSourcePath $MoodSource
+    }
     $previousInit = $env:LUA_INIT
     $root = Join-Path ([IO.Path]::GetTempPath()) ('syp700-runtime-' + [guid]::NewGuid().ToString('N'))
     $null = New-Item -ItemType Directory -Path $root
@@ -102,6 +131,96 @@ if ($SelfTest) {
         $stage = Join-Path $run 'staging/localization-workset-input/Example'
         $null = New-Item -ItemType Directory -Path $mod, $stage, (Join-Path $run 'review-artifacts') -Force
         $fixtures = Join-Path $PSScriptRoot '../fixtures/localization-coverage'
+        $fixtureList = Get-LocalizationDynamicListEvidence (Join-Path $fixtures 'mood-map.json')
+        $inline = [IO.File]::ReadAllText((Join-Path $fixtures 'LoadoutMonitor.old.lua'))
+        $inline = $inline -replace '(?ms)^for i = 1,4 do\r?\n.*?^end\r?\n', ''
+        $inline = $inline.Replace('locale_order)', '{"en","zh-cn","zh-tw"})').Replace('common_order)', '{"en","zh-cn"})')
+        $inlinePath = Join-Path $root 'inline.lua'
+        [IO.File]::WriteAllText($inlinePath, $inline)
+        $numericPath = Join-Path $root 'numeric.lua'
+        [IO.File]::WriteAllText($numericPath, 'return {metadata=1 .. "x", k={en=("Slot " .. 0007) .. "/" .. 99999999999999,["zh-tw"]=0 .. " / " .. (2147483648 .. " 個")}}')
+        $enumPath = Join-Path $root 'mood_settings.lua'
+        [IO.File]::WriteAllText($enumPath, 'return { mood_types = table.enum("knocked_down", "zealot_combat_ability_dash") }')
+        Copy-Item (Join-Path $fixtures 'mood-map.json') $root
+        $enumList = Get-LocalizationDynamicListEvidence (Join-Path $root 'mood-map.json')
+        $moodPath = Join-Path $fixtures 'vfx_swapper.localized.lua'
+        foreach ($case in @(
+            @{ Name='inline locale arrays'; Path=$inlinePath; List=$null; Units=4 }
+            @{ Name='numeric concatenation'; Path=$numericPath; List=$null; Units=1 }
+            @{ Name='literal mood table'; Path=$moodPath; List=$fixtureList; Units=3 }
+            @{ Name='Darktide mood enum'; Path=$moodPath; List=$enumList; Units=3 }
+        )) {
+            $names = @(if ($case.List) { $case.List.rows | ForEach-Object name })
+            $doc = Get-LuaLocalizationDocument -Path $case.Path -SourceId runtime -MoodNames $names -LuaJitPath $LuaJitPath
+            $proof = Get-LocalizationSourceCoverage $doc $case.List
+            if (-not $proof.keyPathsProven -or $proof.unitCount -ne $case.Units) {
+                throw "$($case.Name) was not fully scanned: $($proof.blockedReasons -join '; ')"
+            }
+            if ($case.Path -ceq $numericPath -and $doc.sourceInventory.numericConcatenations[0].value -cne '1x') {
+                throw 'The scanner did not compute the numeric metadata value.'
+            }
+            $moodSource = if ($case.List) { $case.List.sourcePath } else { '' }
+            "$($case.Name) scanner-to-LuaJIT comparison"
+            Assert-ScannerRuntimeInventory $doc $case.Path $moodSource
+            $count++
+        }
+        $unspaced = Get-LuaLocalizationDocument -Bytes ([Text.Encoding]::UTF8.GetBytes('return {metadata=1.."x"}')) -SourceId runtime -LuaJitPath $LuaJitPath
+        $proof = Get-LocalizationSourceCoverage $unspaced
+        if ($proof.keyPathsProven -or 'syntax_invalid' -cnotin $proof.blockedReasons) { throw 'LuaJIT accepted an unspaced numeric concatenation.' }
+        $count++
+
+        $positionalPath = Join-Path $root 'unkeyed-numeric.lua'
+        [IO.File]::WriteAllText($positionalPath, 'return {1 .. "x", k={en="E",["zh-tw"]="正"}}')
+        & $PSCommandPath -MergedPath $positionalPath -ExpectedLua '{[1]="1x", k={en="E",["zh-tw"]="正"}}' -LuaJitPath $LuaJitPath
+        $doc = Get-LuaLocalizationDocument -Path $positionalPath -SourceId runtime -LuaJitPath $LuaJitPath
+        $proof = Get-LocalizationSourceCoverage $doc
+        if ($proof.keyPathsProven -or $doc.documentBlockedReasons.Count -or
+            $proof.unprovenFields.reason -cnotcontains 'unproven_source_field') {
+            throw 'Lua-valid numeric concatenation in an unkeyed constructor field must block static coverage.'
+        }
+        $count++
+
+        $longMoodPath = Join-Path $root 'long-mood.lua'
+        $moodLua = [IO.File]::ReadAllText($moodPath) -replace '\r\n', "`n"
+        foreach ($newline in @("`n", "`r", "`r`n", "`n`r")) {
+            [IO.File]::WriteAllText($longMoodPath, $moodLua.Replace('"被擊倒"', "[[舊${newline}名]]"))
+            $doc = Get-LuaLocalizationDocument -Path $longMoodPath -SourceId runtime -MoodNames @($fixtureList.rows.name) -LuaJitPath $LuaJitPath
+            if (-not (Get-LocalizationSourceCoverage $doc $fixtureList).keyPathsProven) { throw 'Mood long string did not pass static coverage.' }
+            $unit = $doc.units | Where-Object key -CEQ 'hide_mood_vfx_knocked_down'
+            if (-not [string]::Equals($unit.zhTwExpression.constantValue, "停用 舊`n名")) { throw 'Scanner did not decode exactly one mood newline.' }
+            Assert-ScannerRuntimeInventory $doc $longMoodPath $fixtureList.sourcePath
+            $count++
+        }
+
+        if ($RealDynamicListMapPath -and -not $RealModRoot) { throw 'RealDynamicListMapPath requires RealModRoot.' }
+        if ($RealModRoot) {
+            $realList = Get-LocalizationWorksetDynamicList $null $RealDynamicListMapPath
+            foreach ($name in @('LoadoutMonitor', 'vfx_swapper')) {
+                $source = Join-Path $RealModRoot "mods/$name/scripts/mods/$name/$($name)_localization.lua"
+                $list = if ($name -ceq 'vfx_swapper') { $realList }
+                $names = @(if ($null -ne $list -and $list.Contains('rows')) { $list.rows | ForEach-Object name })
+                $doc = Get-LuaLocalizationDocument -Path $source -SourceId $name -MoodNames $names -LuaJitPath $LuaJitPath
+                $proof = Get-LocalizationSourceCoverage $doc $list
+                if ($proof.keyPathsProven) {
+                    "$name real source scanner-to-LuaJIT comparison"
+                    $moodSource = if ($list) { $list.sourcePath } else { '' }
+                    Assert-ScannerRuntimeInventory $doc $source $moodSource
+                }
+                else {
+                    "$name real source BLOCKED ($($proof.unitCount) diagnostic units, $($doc.ioDofileLoaderCallCount) io_dofile calls)"
+                    $proof.blockedReasons
+                }
+                $count++
+            }
+            # Exercise the complete real VFX file with the same reduced list as
+            # the fixture. This is a runtime projection, without game-list provenance.
+            $doc = Get-LuaLocalizationDocument -Path $source -SourceId $name -MoodNames @($fixtureList.rows.name) -LuaJitPath $LuaJitPath
+            $proof = Get-LocalizationSourceCoverage $doc $fixtureList
+            if (-not $proof.keyPathsProven) { throw "Real VFX source with the reduced list blocked: $($proof.blockedReasons -join '; ')" }
+            'vfx_swapper real source with reduced fixture mood list'
+            Assert-ScannerRuntimeInventory $doc $source $fixtureList.sourcePath
+            $count++
+        }
         $oldPath = Join-Path $fixtures 'LoadoutMonitor.old.lua'
         Copy-Item $oldPath (Join-Path $mod 'Example_localization.lua')
         Copy-Item (Join-Path $fixtures 'LoadoutMonitor.new.lua') (Join-Path $stage 'Example_localization.lua')
@@ -142,6 +261,68 @@ if ($SelfTest) {
         $expected += '}'
         & $PSCommandPath -MergedPath $path -ExpectedLua $expected -LuaJitPath $LuaJitPath
         $count++
+
+        $guardPath = Join-Path $root 'different-guard.lua'
+        $guard = [IO.File]::ReadAllText($oldPath).Replace('~= "table"', ('~= "ta' + [char]0x00AD + 'ble"'))
+        [IO.File]::WriteAllText($guardPath, $guard)
+        $guardDoc = Get-LuaLocalizationDocument -Path $guardPath -SourceId runtime -LuaJitPath $LuaJitPath
+        $guardProof = Get-LocalizationSourceCoverage $guardDoc
+        if ($guardProof.keyPathsProven -or -not @($guardProof.blockedUnits | Where-Object reason -CEQ 'unsupported_generated_localization_key').Count) {
+            throw 'Scanner proved a different Lua helper guard.'
+        }
+        $guardExpected = '{title={en="Loadout Monitor",["zh-tw"]="配裝監控"}'
+        foreach ($i in 1..4) { $guardExpected += ',player_Feats_order_' + $i + '={en="Slot: ' + $i + '",["zh-tw"]="欄位：' + $i + '"}' }
+        & $PSCommandPath -MergedPath $guardPath -ExpectedLua ($guardExpected + '}') -LuaJitPath $LuaJitPath
+        $count++
+
+        $moodExpected = '{title={en="VFX Swapper",["zh-tw"]="特效切換"},' +
+            'hide_mood_vfx_knocked_down={en="Disable knocked down",["zh-tw"]="停用 MOOD_NAME"},' +
+            'hide_mood_vfx_zealot_combat_ability_dash={en="Disable zealot combat ability dash",["zh-tw"]="停用 有信者之怒"}}'
+        foreach ($case in @(
+            @{
+                Key = 'title'; Mood = $false
+                Old = 'return { title = { en = "Title", ["zh-tw"] = "正" } }'
+                New = 'return { title = { en = "Title", ["zh-\194\173tw"] = "正" } }'
+                OldExpected = '{title={en="Title",["zh-tw"]="正"}}'
+                NewExpected = '{title={en="Title"}}'
+            }
+            @{
+                Key = 'hide_mood_vfx_knocked_down'; Mood = $true
+                Old = $moodLua.Replace('"被擊倒"', '"\194\173舊"')
+                New = $moodLua.Replace('"被擊倒"', '"舊"')
+                OldExpected = $moodExpected.Replace('MOOD_NAME', '\194\173舊')
+                NewExpected = $moodExpected.Replace('MOOD_NAME', '舊')
+            }
+        )) {
+            $fixtureOld = Join-Path $mod 'Example_localization.lua'
+            [IO.File]::WriteAllText($fixtureOld, $case.Old)
+            [IO.File]::WriteAllText($path, $case.New)
+            [IO.File]::WriteAllText($raw, $case.New)
+            & git -C $repo add -- mods
+            & git -C $repo commit --quiet -m 'ordinal runtime fixture'
+            if ($LASTEXITCODE) { throw 'Cannot record ordinal runtime fixture OLD.' }
+            $fixture = $f.Clone()
+            $fixture.BaseOid = (& git -C $repo rev-parse HEAD).Trim()
+            Remove-Item -LiteralPath $fixture.OutputPath
+            $moodSource = if ($case.Mood) { $fixtureList.sourcePath } else { '' }
+            if ($case.Mood) { $fixture.DynamicListMapPath = Join-Path $fixtures 'mood-map.json' }
+            & $PSCommandPath -MergedPath $fixtureOld -ExpectedLua $case.OldExpected -MoodSourcePath $moodSource -LuaJitPath $LuaJitPath
+            & $PSCommandPath -MergedPath $raw -ExpectedLua $case.NewExpected -MoodSourcePath $moodSource -LuaJitPath $LuaJitPath
+            $created = & (Join-Path $scripts 'New-LocalizationWorkset.ps1') @fixture -LuaJitPath $LuaJitPath -PassThru
+            if ($created.status -cne 'ready') { throw "Scanner blocked an ordinal restoration fixture: $($case.Key)" }
+            $w = Get-Content -LiteralPath $fixture.OutputPath -Raw | ConvertFrom-Json -AsHashtable
+            $unit = $w.units | Where-Object { [string]::Equals($_.key, $case.Key) }
+            if ($unit.changeType -cne 'zh_tw_only_changed' -or $unit.action -cne 'RESTORE_OLD_ZH_TW' -or
+                (-not $case.Mood -and $null -ne $unit.new.zhTwExpression)) {
+                throw "Scanner overlooked a Lua string difference: $($case.Key)"
+            }
+            $applied = & (Join-Path $scripts 'Apply-LocalizationWorkset.ps1') -WorksetPath $fixture.OutputPath -LuaJitPath $LuaJitPath -PassThru
+            $receipt = & (Join-Path $scripts 'Test-LocalizationWorksetReceipt.ps1') -WorksetPath $fixture.OutputPath -NewPath $raw -MergedPath $path `
+                -RepositoryRoot $repo -ExpectedBaseOid $fixture.BaseOid -ExpectedModRelativePath 'mods/Example' -LuaJitPath $LuaJitPath -PassThru
+            if ($applied.editCount -ne 1 -or $receipt.result -cne 'passed') { throw "Ordinal restoration did not verify: $($case.Key)" }
+            & $PSCommandPath -MergedPath $path -ExpectedLua $case.OldExpected -MoodSourcePath $moodSource -LuaJitPath $LuaJitPath
+            $count++
+        }
         "passed LuaJIT standalone syntax/binding/runtime cases: $count"
     }
     finally {
@@ -157,12 +338,23 @@ $harness = Join-Path ([IO.Path]::GetTempPath()) ('syp700-' + [guid]::NewGuid().T
 try {
     $program = @'
 local function load_main(path)
+    local function load_mood_settings(module_name)
+        assert(module_name == "scripts/settings/camera/mood/mood_settings" and arg[3] ~= "-")
+        local chunk = assert(loadfile(arg[3]))
+        setfenv(chunk, {table = {enum = function(...)
+            local result = {}
+            for _, key in ipairs({...}) do result[key] = key end
+            return result
+        end}})
+        return chunk()
+    end
     local env = {pairs=pairs, ipairs=ipairs, type=type, tostring=tostring, string=string,
         Localize=function(key) return "localized:"..key end,
         get_mod=function() return {} end, helper=function(value) return value end,
-        f=function() return "fixture" end, cf=function(value) return value end}
+        f=function() return "fixture" end, cf=function(value) return value end,
+        require=load_mood_settings}
     local chunk = assert(loadfile(path))
-    setfenv(chunk, env) -- no io, require, dofile, Mods or extra language files
+    setfenv(chunk, env) -- only the explicit trusted mood source is require-able
     return chunk()
 end
 '@
@@ -171,10 +363,14 @@ end
 local actual = load_main(arg[2])
 local count = 0
 for key, languages in pairs(expected) do
-    assert(type(actual[key]) == "table", "missing key: "..key)
-    for _, locale in ipairs({"en", "zh-tw"}) do
-        assert(actual[key][locale] == languages[locale], "wrong value: "..key.."/"..locale)
-        assert(languages[locale] == nil or type(actual[key][locale]) == "string", "non-string: "..key)
+    if type(languages) == "table" then
+        assert(type(actual[key]) == "table", "missing key: "..key)
+        for _, locale in ipairs({"en", "zh-tw"}) do
+            assert(actual[key][locale] == languages[locale], "wrong value: "..key.."/"..locale)
+            assert(languages[locale] == nil or type(actual[key][locale]) == "string", "non-string: "..key)
+        end
+    else
+        assert(actual[key] == languages, "wrong scalar value: "..key)
     end
     count = count + 1
 end
@@ -199,7 +395,7 @@ print("verified "..count.." OLD zh-tw keys")
 '@
     }
     $program | Set-Content -LiteralPath $harness -Encoding utf8
-    & $LuaJitPath $harness $(if ($OldPath) { $OldPath } else { '-' }) $MergedPath
+    & $LuaJitPath -E $harness $(if ($OldPath) { $OldPath } else { '-' }) $MergedPath $(if ($MoodSourcePath) { $MoodSourcePath } else { '-' })
     if ($LASTEXITCODE -ne 0) { throw "LuaJIT survival check failed (exit $LASTEXITCODE)." }
 }
 finally { Remove-Item -LiteralPath $harness -Force -ErrorAction SilentlyContinue }

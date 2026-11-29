@@ -10,6 +10,8 @@ Describe 'Schema 15 localization workset' {
         $scriptRoot = Join-Path $repoRoot $layout.SkillPath.Replace('/', [IO.Path]::DirectorySeparatorChar)
         $scriptRoot = Join-Path $scriptRoot 'scripts'
         $script:skillSourcePinPath = New-TestSkillSourcePin -SkillRoot (Split-Path -Parent $scriptRoot) -OutputPath (Join-Path $TestDrive 'skill-source-pin.json')
+        $translationRepositoryTemplate = Join-Path $TestDrive 'translation-template'
+        New-TestTranslationRepositoryTemplate -RepositoryRoot $translationRepositoryTemplate
         function Get-TestPositionalGeneratorLua {
             @'
 local output = {}
@@ -72,19 +74,15 @@ return output
             param([string] $OldLua, [string] $NewLua)
 
             $repository = Join-Path $TestDrive ('workset-' + [guid]::NewGuid().ToString('N'))
+            Copy-Item -LiteralPath $translationRepositoryTemplate -Destination $repository -Recurse -Force
             $oldMod = Join-Path $repository 'mods/Example'
             $run = Join-Path $repository 'runs/review'
             $staging = Join-Path $run 'staging/localization-workset-input/Example'
             New-Item -ItemType Directory -Path $oldMod, $staging -Force | Out-Null
-            & git -C $repository init --quiet
-            & git -C $repository config user.name 'Workset Fixture'
-            & git -C $repository config user.email 'workset-fixture@example.invalid'
-            & git -C $repository config core.autocrlf false
             $null = New-Item -ItemType Directory -Path (Join-Path $run 'review-artifacts')
             $newPath = Join-Path $staging 'Example_localization.lua'
             [IO.File]::WriteAllText((Join-Path $oldMod 'Example_localization.lua'), $OldLua)
             [IO.File]::WriteAllText($newPath, $NewLua)
-            Add-TestTranslationRules -RepositoryRoot $repository
             & git -C $repository add -- mods/Example
             & git -C $repository commit --quiet -m fixture
             $LASTEXITCODE | Should -Be 0
@@ -318,14 +316,23 @@ local side_effect = os.time()
         $sideEffectDocument.isIoDofileOnlyLoader | Should -Be $false
     }
 
-    # Scenario: One localization expression is large enough for tokenization and hashing to cross multiple heartbeat chunks.
+    # Scenario: A quoted expression crosses scanner progress intervals, and a long comment spans multiple hash chunks.
     # Purpose: Keep the immutable MOD reservation fresh during CPU-bound Lua scanning, not only file and child-process waits.
     It 'UnitT26_HeartbeatsDuringLargeCpuBoundLuaScans' {
         Import-Module (Join-Path $scriptRoot 'LuaLocalizationScanner.psm1') -Force
         $counter = [Runtime.CompilerServices.StrongBox[int]]::new(0)
-        $heartbeat = { $counter.Value++; 'heartbeat-noise-must-not-escape' }.GetNewClosure()
-        $largeExpression = 'return { key = { en = "' + [string]::new('a', (2MB + 17)) + '", ["zh-tw"] = "保留" } }'
-        $bytes = [Text.UTF8Encoding]::new($false).GetBytes($largeExpression)
+        $tokenizerCounter = [Runtime.CompilerServices.StrongBox[int]]::new(0)
+        $heartbeat = {
+            $counter.Value++
+            if ((Get-PSCallStack).FunctionName -contains 'Get-LuaTokens') { $tokenizerCounter.Value++ }
+            'heartbeat-noise-must-not-escape'
+        }.GetNewClosure()
+        # Keep three hash chunks while using a bulk-scanned comment for padding.
+        # The quoted expression still crosses four tokenizer progress intervals.
+        $padding = [char]::ConvertFromUtf32(0x1F642) * (512KB + 1)
+        $lua = '--[[' + $padding + "]]`n" +
+            'return { key = { en = "' + [string]::new('a', 64KB) + '", ["zh-tw"] = "保留" } }'
+        $bytes = [Text.UTF8Encoding]::new($false).GetBytes($lua)
 
         $document = Get-LuaLocalizationDocument -Bytes $bytes -DisplayPath '<large-heartbeat>' `
             -SourceId 'large-heartbeat' -HeartbeatAction $heartbeat
@@ -333,6 +340,8 @@ local side_effect = os.time()
         ($document -is [Collections.IDictionary]) | Should -BeTrue
         @($document.units).Count | Should -Be 1
         $counter.Value | Should -BeGreaterThan 4
+        # One comment delimiter heartbeat cannot satisfy this on its own.
+        $tokenizerCounter.Value | Should -BeGreaterThan 1
     }
 
     # Scenario: The staging file changes after its physical-path check and first byte read.
@@ -1657,7 +1666,7 @@ return localization
         $validator | Should -Match 'replacementBase64'
         $validator | Should -Match 'immutableContractSha256'
         $validator | Should -Match 'outside approved localization workset edits'
-        $validator | Should -Match '\[string\]\$workset\.apply\.status\s+-cne\s+''applied'''
+        $validator | Should -Match '-not \[string\]::Equals\(\[string\]\$workset\.apply\.status, ''applied''\)'
         $validator | Should -Match 'Test-LocalizationWorksetReceipt\.ps1'
         $runner | Should -Match 'Localization workset SHA-256'
         $runner | Should -Match 'Localization workset deletion receipt SHA-256'

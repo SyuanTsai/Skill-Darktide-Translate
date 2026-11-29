@@ -161,6 +161,34 @@ function Get-PortablePathComparison {
     $comparison
 }
 
+function Get-PortableOrdinalPathSet {
+    param([Parameter(ValueFromPipeline)][string] $Path)
+    begin { $paths = [Collections.Generic.SortedSet[string]]::new([StringComparer]::Ordinal) }
+    process { $null = $paths.Add($Path) }
+    end { $paths }
+}
+
+function Get-PortablePathSetContract {
+    param([string[]] $Paths, [string] $LegacyOrderSha256)
+
+    $storedPaths = @($Paths | ForEach-Object { $_.Replace('\', '/') })
+    $ordinalPaths = @($storedPaths | Get-PortableOrdinalPathSet)
+    $json = ConvertTo-Json -InputObject $ordinalPaths -Compress
+    $sha256 = [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData([Text.Encoding]::UTF8.GetBytes($json))).ToLowerInvariant()
+
+    # Older Schema 14 states recorded the writer's culture-dependent order.
+    # Verify that exact stored sequence, without re-sorting it under the current culture.
+    if ($LegacyOrderSha256 -and $storedPaths.Count -eq $ordinalPaths.Count -and
+        -not [string]::Equals($sha256, $LegacyOrderSha256, [StringComparison]::OrdinalIgnoreCase)) {
+        $storedJson = ConvertTo-Json -InputObject $storedPaths -Compress
+        $storedSha256 = [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData([Text.Encoding]::UTF8.GetBytes($storedJson))).ToLowerInvariant()
+        if ([string]::Equals($storedSha256, $LegacyOrderSha256, [StringComparison]::OrdinalIgnoreCase)) {
+            return @{ paths = $storedPaths; sha256 = $storedSha256 }
+        }
+    }
+    @{ paths = $ordinalPaths; sha256 = $sha256 }
+}
+
 function Resolve-PortableContainedPath {
     [OutputType([string])]
     param(
@@ -294,7 +322,7 @@ function Enter-PortableFileLock {
         [string] $Label = 'coordination'
     )
 
-    if ([string]::IsNullOrWhiteSpace($Leaf) -or $Leaf -cne [IO.Path]::GetFileName($Leaf)) {
+    if ([string]::IsNullOrWhiteSpace($Leaf) -or -not [string]::Equals($Leaf, [IO.Path]::GetFileName($Leaf))) {
         throw [ArgumentException]::new('Lock leaf must be one file name.')
     }
     $rootFull = Resolve-PortableTrustedRoot -Path $Root
@@ -520,6 +548,6 @@ function Publish-PortableLeaseFile {
     }
 }
 
-Export-ModuleMember -Function Get-PortablePathComparison, Resolve-PortableContainedPath, Test-PortableReparseItem,
+Export-ModuleMember -Function Get-PortablePathComparison, Get-PortableOrdinalPathSet, Get-PortablePathSetContract, Resolve-PortableContainedPath, Test-PortableReparseItem,
     Test-PortablePhysicalIdentity, Resolve-PortableTrustedRoot, Enter-PortableFileLock, Get-PortableLockPrimitive,
     Get-PortablePlatformName, Get-PortableLeaseFileState, Get-PortableTransactionResidue, Publish-PortableLeaseFile

@@ -243,6 +243,21 @@ function Add-TestTranslationRules {
     if ($LASTEXITCODE -ne 0) { throw 'Failed to stage translation rules in the test fixture.' }
 }
 
+function New-TestTranslationRepositoryTemplate {
+    param([Parameter(Mandatory)][string] $RepositoryRoot)
+
+    $null = [IO.Directory]::CreateDirectory($RepositoryRoot)
+    & git -C $RepositoryRoot init --quiet --template=
+    if ($LASTEXITCODE -ne 0) { throw 'Cannot initialize the translation repository template.' }
+    & git -C $RepositoryRoot config core.autocrlf false
+    if ($LASTEXITCODE -ne 0) { throw 'Cannot configure the translation repository template.' }
+    & git -C $RepositoryRoot config user.name 'Localization Fixture'
+    if ($LASTEXITCODE -ne 0) { throw 'Cannot configure the translation repository template.' }
+    & git -C $RepositoryRoot config user.email localization@example.invalid
+    if ($LASTEXITCODE -ne 0) { throw 'Cannot configure the translation repository template.' }
+    Add-TestTranslationRules -RepositoryRoot $RepositoryRoot
+}
+
 function New-TestSkillSourcePin {
     param(
         [Parameter(Mandatory)][string] $SkillRoot,
@@ -318,7 +333,7 @@ function New-TestPinnedCompletedStageRun {
     param(
         [Parameter(Mandatory)][string] $SkillRoot,
         [Parameter(Mandatory)][string] $FixtureRoot,
-        [string] $RepositorySkillPath
+        [Parameter(Mandatory)][string] $SourcePinPath
     )
 
     $installedParent = Join-Path $FixtureRoot 'installed'
@@ -365,10 +380,7 @@ function New-TestPinnedCompletedStageRun {
             }
         }
     }
-    $runPinPath = New-TestSkillSourcePin -SkillRoot $installedSkillRoot `
-        -OutputPath (Join-Path $runRoot 'review-artifacts/skill-source-pin.json') `
-        -RepositorySkillPath $RepositorySkillPath
-    $null = Set-TestRunSkillSourcePin -State $state -SourcePinPath $runPinPath
+    $runPinPath = Set-TestRunSkillSourcePin -State $state -SourcePinPath $SourcePinPath
     [IO.File]::WriteAllText($statePath, ($state | ConvertTo-Json -Depth 20), [Text.UTF8Encoding]::new($false))
 
     $ownerPath = Join-Path $modLockPath 'owner.json'

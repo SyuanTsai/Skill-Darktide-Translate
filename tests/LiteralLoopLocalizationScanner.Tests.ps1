@@ -87,6 +87,8 @@ end
         @{ Case = 'shadowed iterator'; From = 'local prefixes'; To = "local ipairs = replacement; local prefixes" }
         @{ Case = 'replaced list'; From = 'for _, prefix'; To = "prefixes = another_list; for _, prefix" }
         @{ Case = 'computed field'; From = 'en = "Red"'; To = 'en = get_label(prefix)' }
+        @{ Case = 'decoded prefix ending in LF'; From = '"fire"'; To = '"fire\n"' }
+        @{ Case = 'decoded suffix ending in LF'; From = '"_red"'; To = '"_red\n"' }
         @{ Case = 'unrelated loop body'; From = '    output[prefix .. "_red"]'; To = '    do_other_work(); output[prefix .. "_red"]' }
     ) {
         $source = (Get-TestColorLoop).Replace($From, $To) + [char]10 + 'return output'
