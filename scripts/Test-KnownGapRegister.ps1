@@ -69,7 +69,7 @@ function Resolve-GapDecisionPath {
 function Read-GapDecision {
     param([string] $Text)
 
-    $decisions = [Collections.Generic.List[string]]::new()
+    $fields = @{}
     $headerStarted = $false
     $headerEnded = $false
     $titleSeen = $false
@@ -96,7 +96,7 @@ function Read-GapDecision {
         if ($line -cmatch '^ {0,3}(?<Level>#{1,6})(?:[ \t]+(?<Heading>.*)|$)') {
             $level = $Matches['Level'].Length
             $heading = ([string]$Matches['Heading'] -creplace '[ \t]+#+[ \t]*$', '').Trim()
-            if (-not $titleSeen -and -not $headerStarted -and -not $headerEnded -and $level -eq 1) {
+            if (-not $titleSeen -and -not $headerStarted -and -not $headerEnded -and $level -eq 1 -and $heading) {
                 $titleSeen = $true
             }
             else {
@@ -114,7 +114,11 @@ function Read-GapDecision {
         if (-not $headerEnded) {
             if ($line -cmatch '^(?<Field>[A-Za-z][A-Za-z0-9_-]*):[ \t]*(?<Value>.*?)[ \t]*$') {
                 $headerStarted = $true
-                if ($Matches['Field'] -ieq 'Decision') { $decisions.Add($Matches['Value']) }
+                $field = $Matches['Field']
+                if (-not $fields.ContainsKey($field)) {
+                    $fields[$field] = [Collections.Generic.List[string]]::new()
+                }
+                $fields[$field].Add($Matches['Value'])
             }
             else {
                 $headerEnded = $true
@@ -125,7 +129,7 @@ function Read-GapDecision {
         }
     }
 
-    [pscustomobject]@{ Values = $decisions; HasNotVerifiedContent = $hasNotVerifiedContent }
+    [pscustomobject]@{ Fields = $fields; HasTitle = $titleSeen; HasNotVerifiedContent = $hasNotVerifiedContent }
 }
 
 $repositoryPath = (Resolve-Path -LiteralPath $RepositoryRoot).Path
@@ -172,7 +176,7 @@ else {
 
 $ids = [Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
 $basicFields = @('id', 'title', 'direction', 'class', 'severity', 'status', 'trackingIssue', 'reviewCondition')
-$acceptanceFields = @('failClosedBoundary', 'limitDisclosure', 'decisionRef', 'sample', 'expected')
+$acceptanceFields = @('version', 'introducedIn', 'scope', 'failClosedBoundary', 'limitDisclosure', 'decisionRef', 'sample', 'expected')
 $allowedValues = @{
     direction = @('wrong-pass', 'false-block')
     class = @('silent', 'reported', 'false-block', 'unverified-defense')
@@ -226,11 +230,21 @@ for ($index = 0; $index -lt $rows.Count; $index++) {
     if ($values['severity'] -ceq 'P1' -and $values['status'] -ceq 'accepted') {
         $errors.Add("${entryLabel}: P1 cannot have status accepted.")
     }
-    if ($values['direction'] -ceq 'wrong-pass' -and $values['class'] -ceq 'silent' -and $values['severity'] -ceq 'P3') {
-        $errors.Add("${entryLabel}: silent wrong-pass cannot have severity P3.")
+    if ($values['direction'] -ceq 'wrong-pass') {
+        if ($values['class'] -ceq 'false-block') {
+            $errors.Add("${entryLabel}: wrong-pass cannot have class false-block.")
+        }
+        if ($values['severity'] -ceq 'P3') {
+            $errors.Add("${entryLabel}: wrong-pass cannot have severity P3.")
+        }
     }
-    if ($values['direction'] -ceq 'false-block' -and $values['severity'] -ceq 'P1') {
-        $errors.Add("${entryLabel}: false-block cannot have severity P1.")
+    if ($values['direction'] -ceq 'false-block') {
+        if ($values.ContainsKey('class') -and $values['class'] -cne 'false-block') {
+            $errors.Add("${entryLabel}: false-block must have class false-block.")
+        }
+        if ($values.ContainsKey('severity') -and $values['severity'] -cne 'P3') {
+            $errors.Add("${entryLabel}: false-block must have severity P3.")
+        }
     }
     if ($values.ContainsKey('trackingIssue') -and $values['trackingIssue'] -cnotmatch '\A[A-Z]+-\d+\z') {
         $errors.Add(('{0}: trackingIssue "{1}" must match ^[A-Z]+-\d+$.' -f $entryLabel, $values['trackingIssue']))
@@ -249,11 +263,38 @@ for ($index = 0; $index -lt $rows.Count; $index++) {
         continue
     }
 
-    if ($decision.Values.Count -ne 1 -or $decision.Values[0] -cnotin @('ACCEPT', 'ACCEPT_WITH_CONDITIONS', 'REJECT')) {
+    if (-not $decision.HasTitle) {
+        $errors.Add("${entryLabel}: decisionRef '$decisionRef' must start with a level-one Markdown heading.")
+    }
+    $decisionValues = $decision.Fields['Decision']
+    if ($null -eq $decisionValues -or $decisionValues.Count -ne 1 -or
+        $decisionValues[0] -cnotin @('ACCEPT', 'ACCEPT_WITH_CONDITIONS', 'REJECT')) {
         $errors.Add("${entryLabel}: decisionRef '$decisionRef' must contain one Decision line in the first header block with ACCEPT, ACCEPT_WITH_CONDITIONS, or REJECT.")
     }
-    elseif ($isAccepted -and $decision.Values[0] -ceq 'REJECT') {
+    elseif ($isAccepted -and $decisionValues[0] -ceq 'REJECT') {
         $errors.Add("${entryLabel}: accepted entry cannot reference a REJECT decision.")
+    }
+    $versionProperty = $entry.PSObject.Properties['version']
+    foreach ($field in @('Decider', 'Gap-IDs', 'Applies-To', 'Conditions', 'Evidence')) {
+        $fieldValues = $decision.Fields[$field]
+        if ($null -eq $fieldValues -or $fieldValues.Count -ne 1 -or -not (Test-NonEmptyString $fieldValues[0])) {
+            $errors.Add("${entryLabel}: decisionRef '$decisionRef' must contain one non-empty $field line in the first header block.")
+            continue
+        }
+        if ($field -ceq 'Gap-IDs' -and $values.ContainsKey('id') -and
+            ($fieldValues[0] -split '\s*,\s*') -cnotcontains $values['id']) {
+            $errors.Add("${entryLabel}: decisionRef '$decisionRef' Gap-IDs must include '$($values['id'])'.")
+        }
+        if ($field -ceq 'Applies-To') {
+            if ($null -eq $versionProperty -or -not (Test-NonEmptyString $versionProperty.Value)) {
+                if (-not $isAccepted) {
+                    $errors.Add("${entryLabel}: version must be a non-empty string when decisionRef is present.")
+                }
+            }
+            elseif ($fieldValues[0] -cne $versionProperty.Value) {
+                $errors.Add("${entryLabel}: decisionRef '$decisionRef' Applies-To must match version '$($versionProperty.Value)'.")
+            }
+        }
     }
     if (-not $decision.HasNotVerifiedContent) {
         $errors.Add("${entryLabel}: decisionRef '$decisionRef' must contain a ## NOT VERIFIED heading with content in the Markdown body.")

@@ -9,6 +9,18 @@ Describe 'Known gap register contract' {
         $policyPath = Join-Path $repositoryRoot 'docs/known-gap-acceptance.md'
         . (Join-Path $PSScriptRoot 'TestSupport.ps1')
 
+        $decisionHeader = @(
+            '# Sample decision'
+            ''
+            'Decision: ACCEPT_WITH_CONDITIONS'
+            'Decider: Sample reviewer'
+            'Gap-IDs: other-gap, sample-gap'
+            'Applies-To: 0.7.1'
+            'Conditions: Keep unsupported cases BLOCKED.'
+            'Evidence: Regression test for the unsupported format.'
+        ) -join "`n"
+        $notVerified = "## NOT VERIFIED`n`nNone."
+
         function New-GapEntry {
             [ordered]@{
                 id = 'sample-gap'
@@ -35,7 +47,7 @@ Describe 'Known gap register contract' {
         function New-GapRegisterFixture {
             param(
                 [object[]] $Entries = @((New-GapEntry)),
-                [string] $DecisionText = "Decision: ACCEPT_WITH_CONDITIONS`n`n## NOT VERIFIED`n`nNone."
+                [string] $DecisionText = "$decisionHeader`n`n$notVerified"
             )
 
             $fixtureRoot = Join-Path $TestDrive ([guid]::NewGuid().ToString('N'))
@@ -79,22 +91,34 @@ Describe 'Known gap register contract' {
         { & $checkerPath @fixture } | Should -Throw "*Entry 'sample-gap'*P1 cannot have status accepted*"
     }
 
-    It 'UnitT31_RejectsSilentWrongPassAtP3' {
+    It 'UnitT31_RejectsWrongPassAtP3: <Class>' -ForEach @(
+        @{ Class = 'silent'; ErrorText = 'wrong-pass cannot have severity P3' }
+        @{ Class = 'reported'; ErrorText = 'wrong-pass cannot have severity P3' }
+        @{ Class = 'false-block'; ErrorText = 'wrong-pass cannot have class false-block*wrong-pass cannot have severity P3' }
+        @{ Class = 'unverified-defense'; ErrorText = 'wrong-pass cannot have severity P3' }
+    ) {
         $entry = New-GapEntry
         $entry.direction = 'wrong-pass'
-        $entry.class = 'silent'
+        $entry.class = $Class
         $fixture = New-GapRegisterFixture -Entries @($entry)
 
-        { & $checkerPath @fixture } | Should -Throw "*Entry 'sample-gap'*silent wrong-pass cannot have severity P3*"
+        { & $checkerPath @fixture } | Should -Throw "*Entry 'sample-gap'*$ErrorText*"
     }
 
-    It 'UnitT32_RejectsFalseBlockAtP1EvenWhenOpen' {
+    It 'UnitT32_RejectsInvalidFalseBlockCombinationsEvenWhenOpen: <Class> <Severity>' -ForEach @(
+        @{ Class = 'false-block'; Severity = 'P1'; ErrorText = 'false-block must have severity P3' }
+        @{ Class = 'false-block'; Severity = 'P2'; ErrorText = 'false-block must have severity P3' }
+        @{ Class = 'silent'; Severity = 'P2'; ErrorText = 'false-block must have class false-block*false-block must have severity P3' }
+        @{ Class = 'reported'; Severity = 'P3'; ErrorText = 'false-block must have class false-block' }
+        @{ Class = 'unverified-defense'; Severity = 'P3'; ErrorText = 'false-block must have class false-block' }
+    ) {
         $entry = New-GapEntry
-        $entry.severity = 'P1'
+        $entry.class = $Class
+        $entry.severity = $Severity
         $entry.status = 'open'
         $fixture = New-GapRegisterFixture -Entries @($entry)
 
-        { & $checkerPath @fixture } | Should -Throw "*Entry 'sample-gap'*false-block cannot have severity P1*"
+        { & $checkerPath @fixture } | Should -Throw "*Entry 'sample-gap'*$ErrorText*"
     }
 
     It 'UnitT35_AcceptsOpenWithOnlyBasicFields' {
@@ -114,6 +138,9 @@ Describe 'Known gap register contract' {
     }
 
     It 'UnitT40_RejectsAnAcceptedEntryMissing_<Field>' -ForEach @(
+        @{ Field = 'version' }
+        @{ Field = 'introducedIn' }
+        @{ Field = 'scope' }
         @{ Field = 'failClosedBoundary' }
         @{ Field = 'independentDefenses' }
         @{ Field = 'limitDisclosure' }
@@ -192,7 +219,8 @@ Describe 'Known gap register contract' {
     }
 
     It 'UnitT60_RejectsAnInvalidDecisionValue' {
-        $fixture = New-GapRegisterFixture -DecisionText "Decision: APPROVED`n`n## NOT VERIFIED`n`nNone."
+        $header = $decisionHeader.Replace('ACCEPT_WITH_CONDITIONS', 'APPROVED')
+        $fixture = New-GapRegisterFixture -DecisionText "$header`n`n$notVerified"
 
         { & $checkerPath @fixture } | Should -Throw "*Entry 'sample-gap'*must contain one Decision line*"
     }
@@ -209,24 +237,61 @@ Describe 'Known gap register contract' {
     }
 
     It 'UnitT62_RejectsAcceptedEntriesWithARejectDecision' {
+        $header = $decisionHeader.Replace('ACCEPT_WITH_CONDITIONS', 'REJECT')
         $fixture = New-GapRegisterFixture -DecisionText (@(
-            'Decision: REJECT', '', '## Review', '', '```', 'Decision: ACCEPT', '```', '', '## NOT VERIFIED', '', 'None.'
+            $header, '', '## Review', '', '```', 'Decision: ACCEPT', '```', '', $notVerified
         ) -join "`n")
 
         { & $checkerPath @fixture } | Should -Throw '*accepted entry cannot reference a REJECT decision*'
     }
 
     It 'UnitT63_UsesOnlyTheHeaderDecisionAndAcceptsExplicitNone' {
+        $header = $decisionHeader.Replace('Decision: ACCEPT_WITH_CONDITIONS', "Date: 2026-11-29`nDecision: ACCEPT")
         $fixture = New-GapRegisterFixture -DecisionText (@(
-            '<!-- SPDX-License-Identifier: Apache-2.0 -->', '', '# Title', '', 'Date: 2026-11-29', 'Decision: ACCEPT',
+            '<!-- SPDX-License-Identifier: Apache-2.0 -->', '', $header,
             '', '## Examples', '', '```markdown', 'Decision: REJECT', '```', '', '## NOT VERIFIED', '', '無'
-        ) -join "`r`n")
+        ) -join "`n" -replace '\n', "`r`n")
 
         (& $checkerPath @fixture).result | Should -BeExactly 'passed'
     }
 
+    It 'UnitT64_RejectsMissingOrBlankDecisionFields: <Field>' -ForEach @(
+        @{ Field = 'Conditions'; Replacement = '' }
+        @{ Field = 'Decider'; Replacement = '' }
+        @{ Field = 'Evidence'; Replacement = 'Evidence:   ' }
+        @{ Field = 'Gap-IDs'; Replacement = 'Gap-IDs:   ' }
+        @{ Field = 'Applies-To'; Replacement = '' }
+    ) {
+        $replacementLine = if ($Replacement) { "$Replacement`n" } else { '' }
+        $header = $decisionHeader -creplace "(?m)^${Field}: [^`n]*`n?", $replacementLine
+        $fixture = New-GapRegisterFixture -DecisionText "$header`n`n$notVerified"
+
+        { & $checkerPath @fixture } | Should -Throw "*must contain one non-empty $Field line in the first header block*"
+    }
+
+    It 'UnitT65_RejectsADecisionForOtherGapIds' {
+        $header = $decisionHeader.Replace('other-gap, sample-gap', 'other-gap, sample-gap-suffix')
+        $fixture = New-GapRegisterFixture -DecisionText "$header`n`n$notVerified"
+
+        { & $checkerPath @fixture } | Should -Throw "*Gap-IDs must include 'sample-gap'*"
+    }
+
+    It 'UnitT66_RejectsADecisionForADifferentVersion' {
+        $header = $decisionHeader.Replace('Applies-To: 0.7.1', 'Applies-To: 0.7.10')
+        $fixture = New-GapRegisterFixture -DecisionText "$header`n`n$notVerified"
+
+        { & $checkerPath @fixture } | Should -Throw "*Applies-To must match version '0.7.1'*"
+    }
+
+    It 'UnitT67_RejectsADecisionWithoutATitle' {
+        $header = $decisionHeader -creplace '^# Sample decision\n\n', ''
+        $fixture = New-GapRegisterFixture -DecisionText "$header`n`n$notVerified"
+
+        { & $checkerPath @fixture } | Should -Throw '*must start with a level-one Markdown heading*'
+    }
+
     It 'UnitT70_RejectsADecisionWithoutANotVerifiedHeading' {
-        $fixture = New-GapRegisterFixture -DecisionText "Decision: ACCEPT`n`nText mentioning NOT VERIFIED."
+        $fixture = New-GapRegisterFixture -DecisionText "$decisionHeader`n`nText mentioning NOT VERIFIED."
 
         { & $checkerPath @fixture } | Should -Throw "*Entry 'sample-gap'*must contain a ## NOT VERIFIED heading*"
     }
@@ -237,7 +302,7 @@ Describe 'Known gap register contract' {
         @{ Case = 'empty section'; Body = '## NOT VERIFIED', '', '## Other evidence', '', 'This is a different section.' }
         @{ Case = 'comment only'; Body = '## NOT VERIFIED', '', '<!-- None. -->' }
     ) {
-        $fixture = New-GapRegisterFixture -DecisionText ((@('Decision: ACCEPT', '') + $Body) -join "`n")
+        $fixture = New-GapRegisterFixture -DecisionText ((@($decisionHeader, '') + $Body) -join "`n")
 
         { & $checkerPath @fixture } | Should -Throw '*must contain a ## NOT VERIFIED heading with content in the Markdown body*'
     }
@@ -286,7 +351,12 @@ Describe 'Known gap register contract' {
             $policy | Should -MatchExactly ('(?m)^' + [regex]::Escape($heading) + '\r?$')
         }
         $policy | Should -MatchExactly '(?m)^### 其他既有容納項目盤點\r?$'
-        foreach ($term in @('P1', 'P2', 'P3', 'ACCEPT_WITH_CONDITIONS', 'NOT VERIFIED', '停損', 'known-gap-register.json')) {
+        foreach ($term in @(
+            'P1', 'P2', 'P3', 'ACCEPT_WITH_CONDITIONS', 'NOT VERIFIED', '停損', 'known-gap-register.json',
+            '承諾範圍內', '欠缺有效獨立防線', '對同一失敗樣本實際執行並阻擋', '不適用理由',
+            '供應商及模型家族', '使用者作具名決定', 'version', 'introducedIn', 'scope',
+            'Decider', 'Gap-IDs', 'Applies-To', 'Conditions', 'Evidence', 'family', '複審輪次', '接續 PR'
+        )) {
             $policy | Should -MatchExactly ([regex]::Escape($term))
         }
     }
