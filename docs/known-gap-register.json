@@ -13,6 +13,8 @@
       "introducedIn": "SYP-700 Skill #70 (b955d06)",
       "version": "0.7.1 + Unreleased SYP-700 changes",
       "scope": "LoadoutMonitor 的位置式翻譯生成與寫回。",
+      "withinPromisedScope": null,
+      "defenseEvidenceAppliesTo": null,
       "failClosedBoundary": "只接受目前可證明語系順序的生成呼叫。內聯語系陣列未受支援時，New／Apply／Receipt 維持 BLOCKED。",
       "independentDefenses": [
         "本身為安全方向（BLOCKED），保留人工處理與重新驗證。"
@@ -36,6 +38,8 @@
       "introducedIn": "SYP-700 Skill #70 (b955d06)",
       "version": "0.7.1 + Unreleased SYP-700 changes",
       "scope": "依遊戲 mood 清單生成 hide_mood_vfx_* 的翻譯。",
+      "withinPromisedScope": null,
+      "defenseEvidenceAppliesTo": null,
       "failClosedBoundary": "無法證明完整來源映射或可寫回的繁中值時維持 BLOCKED，即使已提供候選繁中。",
       "independentDefenses": [
         "本身為安全方向（BLOCKED），保留人工處理與重新驗證。"
@@ -59,6 +63,8 @@
       "introducedIn": "SYP-700 Skill #70 (b955d06)",
       "version": "0.7.1 + Unreleased SYP-700 changes",
       "scope": "翻譯表外的靜態 metadata 值。",
+      "withinPromisedScope": null,
+      "defenseEvidenceAppliesTo": null,
       "failClosedBoundary": "目前無法證明數字與字串串接時維持 BLOCKED，待該語法明列允許規則。",
       "independentDefenses": [
         "本身為安全方向（BLOCKED），保留人工處理與重新驗證。"
@@ -83,6 +89,8 @@
       "introducedIn": "SYP-700 Skill #70 (b955d06) / MOD #439 pinned build",
       "version": "0.7.1 + Unreleased SYP-700 changes",
       "scope": "MOD #439 pinned 建置及 Skill 的 LuaJIT 版本辨識。",
+      "withinPromisedScope": null,
+      "defenseEvidenceAppliesTo": null,
       "failClosedBoundary": "-LuaJitPath 缺失、無法執行或 luajit -v 版本不符時 BLOCKED。",
       "independentDefenses": [
         "MOD #439 pinned 建置流程核對 checkout HEAD 與版本標頭，本機安裝收據記錄實際二進位摘要。"
@@ -106,6 +114,8 @@
       "introducedIn": "SYP-700 Skill #70 (b955d06)",
       "version": "0.7.1 + Unreleased SYP-700 changes",
       "scope": "本機 LuaJIT 的安裝流程與可用性，屬營運缺口。",
+      "withinPromisedScope": null,
+      "defenseEvidenceAppliesTo": null,
       "failClosedBoundary": "未依手動步驟取得合格 LuaJIT 或缺少 -LuaJitPath 時 BLOCKED。",
       "independentDefenses": [
         "本身為安全方向（BLOCKED）。MOD #439 的安裝步驟核對來源、版本及 install-receipt.json。"
@@ -124,11 +134,15 @@
       "origin": "SYP-700 / Skill #70 / MOD #438",
       "direction": "wrong-pass",
       "class": "silent",
+      "trigger": "unverified",
+      "defenseStatus": "missing-or-unverified",
       "severity": "P1",
       "status": "open",
       "introducedIn": "SYP-700 Skill #70 (b955d06)",
       "version": "0.7.1 + Unreleased SYP-700 changes",
       "scope": "已通過文件級允許清單的不透明 helper，以及執行期 get_mod guard 的前提。",
+      "withinPromisedScope": null,
+      "defenseEvidenceAppliesTo": null,
       "rationale": "Codex 在 cd9df0e 將欄位重排判為 P2，決策 A 為附具體已知限制及執行前提可合併 Skill #70，見 docs/gap-decision-syp-700-pr70.md。現行制度將欠缺有效獨立防線的無聲錯放行列為 P1。此登錄維持 open，直到補齊同一失敗樣本的獨立阻擋證據，再依現行制度複查。",
       "failClosedBoundary": "僅限已通過文件級允許清單且 OLD 和 NEW 的 prelude token 相同的不透明 helper 呼叫。前置 token 不同或形狀未證明時 BLOCKED。",
       "independentDefenses": [
@@ -158,6 +172,8 @@
       "introducedIn": "SYP-700 MOD #438 (c8f055f)",
       "version": "0.7.1 + Unreleased SYP-700 changes",
       "scope": "MOD #438 遇到由動態代理值構成的翻譯表達式。",
+      "withinPromisedScope": false,
+      "defenseEvidenceAppliesTo": null,
       "rationale": "真實 vfx_swapper 的動態值寫法可觸發警告後略過。尚未驗證其他獨立防線能阻擋同一失敗樣本，依 reported 與 unverified-defense 重疊時較嚴的分級列為 P1。",
       "failClosedBoundary": "#438 的 proxy 警告與略過一律為 NOT VERIFIED。若個案要求證明該值存續，缺可比較的實載證據就 BLOCKED，交人工處理。",
       "independentDefenses": [
@@ -182,6 +198,8 @@
       "introducedIn": "SYP-700 MOD #438 (c8f055f)",
       "version": "0.7.1 + Unreleased SYP-700 changes",
       "scope": "MOD CI 對既有繁中欄位在 NEW 消失的必要失敗案例。",
+      "withinPromisedScope": true,
+      "defenseEvidenceAppliesTo": null,
       "failClosedBoundary": "尚無可信的 MOD CI 負向結果時，該項驗收為 NOT VERIFIED；須完成驗收的放行維持 BLOCKED。",
       "independentDefenses": [
         "Skill 端對可證明的 OLD／NEW key 重建繁中存續證據，Apply 與 Receipt 獨立重算。"

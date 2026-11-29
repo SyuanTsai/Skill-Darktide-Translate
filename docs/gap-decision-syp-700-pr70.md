@@ -5,10 +5,14 @@
 
 Decision: ACCEPT_WITH_CONDITIONS
 Decider: Codex CLI（cd9df0e 最後一輪歷史裁決）
+Decider-Independence: unverified
 Gap-IDs: inline-locale-array, dynamic-mood-keys, numeric-string-concatenation, skill-local-luajit-installer
 Applies-To: 0.7.1 + Unreleased SYP-700 changes
 Conditions: 見「最後一輪裁決」及「裁決涵蓋範圍」。本檔作為四筆 P3 的追蹤紀錄。
+Conditions-Status: pending
 Evidence: ef55b9e 初期意見、cd9df0e LuaJIT 實載、PR #70 最終揭露及 b955d06 合併驗證。
+Evidence-Location: 本檔「最後一輪裁決（cd9df0e）」、「PR #70 最終揭露」與「合併結果與驗證」。
+Evidence-Verified: no
 Dispositions:
   inline-locale-array: tracked-only @ 0.7.1 + Unreleased SYP-700 changes
   dynamic-mood-keys: tracked-only @ 0.7.1 + Unreleased SYP-700 changes
@@ -123,6 +127,8 @@ Skill #70 合併為 `b955d06`。文件級允許清單、無法證明時的 `BLOC
 四筆 `open` 缺口由 SYP-718 補齊證據與裁決。四筆 P3 的 `accepted` 僅表示已登錄追蹤。
 
 ## NOT VERIFIED
+
+現有來源無法證實最後一輪裁決者的異源身分。PR 最終揭露仍缺部分操作條件，實際遊戲的 `get_mod` 前提與獨立防線的逐樣本阻擋證據也未確認。四筆 `tracked-only` 僅供 P3 追蹤。
 
 `notVerified` 記錄各輪裁決及合併驗證中的證據缺口。
 

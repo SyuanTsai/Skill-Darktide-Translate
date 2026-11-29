@@ -14,10 +14,14 @@ Describe 'Known gap register contract' {
             ''
             'Decision: ACCEPT_WITH_CONDITIONS'
             'Decider: Sample reviewer'
+            'Decider-Independence: heterogeneous'
             'Gap-IDs: other-gap, sample-gap'
             'Applies-To: 0.7.1'
             'Conditions: Keep unsupported cases BLOCKED.'
+            'Conditions-Status: completed'
             'Evidence: Regression test for the unsupported format.'
+            'Evidence-Location: Regression test result in the sample review.'
+            'Evidence-Verified: yes'
             'Dispositions:'
             '  other-gap: open @ 0.7.1'
             '  sample-gap: tracked-only @ 0.7.1'
@@ -73,6 +77,10 @@ Describe 'Known gap register contract' {
             $entry.direction = 'wrong-pass'
             $entry.class = 'silent'
             $entry.severity = 'P2'
+            $entry.trigger = 'rare-or-adversarial'
+            $entry.defenseStatus = 'verified-blocking'
+            $entry.withinPromisedScope = $false
+            $entry.defenseEvidenceAppliesTo = $entry.version
             $entry.sample = 'Rare reorderings can change a value at runtime.'
             $entry.failureSamples = @('cross-key-reorder', 'within-key-reorder')
             $entry.defenseEvidence = @(
@@ -202,6 +210,27 @@ Describe 'Known gap register contract' {
         { & $checkerPath @fixture } | Should -Throw '*continuesAfterWarning must be a boolean*'
     }
 
+    It 'UnitT39_RejectsAcceptingP2WithoutVerifiedDefenseButAllowsOpen: <Class> <Trigger>' -ForEach @(
+        @{ Class = 'reported'; Trigger = 'rare-or-adversarial'; ContinuesAfterWarning = $null }
+        @{ Class = 'reported'; Trigger = 'unverified'; ContinuesAfterWarning = $null }
+        @{ Class = 'unverified-defense'; Trigger = 'unverified'; ContinuesAfterWarning = $true }
+        @{ Class = 'unverified-defense'; Trigger = 'unverified'; ContinuesAfterWarning = $false }
+    ) {
+        $entry = New-SilentP2GapEntry
+        $entry.class = $Class
+        $entry.trigger = $Trigger
+        if ($Class -ceq 'unverified-defense') { $entry.continuesAfterWarning = $ContinuesAfterWarning }
+        $entry.defenseStatus = 'missing-or-unverified'
+        $fixture = New-GapRegisterFixture -Entries @($entry) -DecisionText "$acceptedDecision`n`n$notVerified"
+
+        { & $checkerPath @fixture } | Should -Throw "*an accepted P2 requires defenseStatus 'verified-blocking'*"
+
+        $entry.status = 'open'
+        $openDecision = $acceptedDecision.Replace('sample-gap: accepted @', 'sample-gap: open @')
+        $fixture = New-GapRegisterFixture -Entries @($entry) -DecisionText "$openDecision`n`n$notVerified"
+        (& $checkerPath @fixture).result | Should -BeExactly 'passed'
+    }
+
     It 'UnitT40_RejectsAnAcceptedEntryMissing_<Field>' -ForEach @(
         @{ Field = 'version' }
         @{ Field = 'introducedIn' }
@@ -239,6 +268,39 @@ Describe 'Known gap register contract' {
         $entry = New-SilentP2GapEntry
         $entry.Remove('receiptDisclosure')
         $entry[$ReceiptKey] = $ReceiptValue
+        $fixture = New-GapRegisterFixture -Entries @($entry) -DecisionText "$acceptedDecision`n`n$notVerified"
+
+        (& $checkerPath @fixture).result | Should -BeExactly 'passed'
+    }
+
+    It 'UnitT46A_RejectsAcceptedSilentP2WithP1Conditions: <Case>' -ForEach @(
+        @{ Case = 'ordinary trigger'; Field = 'trigger'; Value = 'ordinary'; ErrorText = 'ordinary trigger is P1 and cannot be accepted' }
+        @{ Case = 'within promised scope'; Field = 'withinPromisedScope'; Value = $true; ErrorText = 'within the promised scope is P1 and cannot be accepted' }
+        @{ Case = 'another version'; Field = 'defenseEvidenceAppliesTo'; Value = '0.7.10'; ErrorText = 'defenseEvidenceAppliesTo must exactly match' }
+        @{ Case = 'another input'; Field = 'defenseEvidenceAppliesTo'; Value = 'Unrelated locale sample'; ErrorText = 'defenseEvidenceAppliesTo must exactly match' }
+    ) {
+        $entry = New-SilentP2GapEntry
+        $entry[$Field] = $Value
+        $fixture = New-GapRegisterFixture -Entries @($entry) -DecisionText "$acceptedDecision`n`n$notVerified"
+
+        { & $checkerPath @fixture } | Should -Throw "*$ErrorText*"
+    }
+
+    It 'UnitT46B_RequiresStructuredSilentP2Fields: <Field>' -ForEach @(
+        @{ Field = 'trigger'; ErrorText = 'trigger must be a non-empty string' }
+        @{ Field = 'withinPromisedScope'; ErrorText = 'withinPromisedScope must be a boolean' }
+        @{ Field = 'defenseEvidenceAppliesTo'; ErrorText = 'defenseEvidenceAppliesTo must be a non-empty string' }
+    ) {
+        $entry = New-SilentP2GapEntry
+        $entry.Remove($Field)
+        $fixture = New-GapRegisterFixture -Entries @($entry) -DecisionText "$acceptedDecision`n`n$notVerified"
+
+        { & $checkerPath @fixture } | Should -Throw "*$ErrorText*"
+    }
+
+    It 'UnitT46C_AcceptsAnExactSampleScopeForTheDefense' {
+        $entry = New-SilentP2GapEntry
+        $entry.defenseEvidenceAppliesTo = $entry.sample
         $fixture = New-GapRegisterFixture -Entries @($entry) -DecisionText "$acceptedDecision`n`n$notVerified"
 
         (& $checkerPath @fixture).result | Should -BeExactly 'passed'
@@ -380,8 +442,12 @@ Describe 'Known gap register contract' {
 
     It 'UnitT64_RejectsMissingOrBlankDecisionFields: <Field>' -ForEach @(
         @{ Field = 'Conditions'; Replacement = '' }
+        @{ Field = 'Conditions-Status'; Replacement = '' }
         @{ Field = 'Decider'; Replacement = '' }
+        @{ Field = 'Decider-Independence'; Replacement = '' }
         @{ Field = 'Evidence'; Replacement = 'Evidence:   ' }
+        @{ Field = 'Evidence-Location'; Replacement = 'Evidence-Location:   ' }
+        @{ Field = 'Evidence-Verified'; Replacement = '' }
         @{ Field = 'Gap-IDs'; Replacement = 'Gap-IDs:   ' }
         @{ Field = 'Applies-To'; Replacement = '' }
     ) {
@@ -454,6 +520,26 @@ Describe 'Known gap register contract' {
         { & $checkerPath @fixture } | Should -Throw "*disposition for 'sample-gap' must be accepted*"
     }
 
+    It 'UnitT69C_RequiresQualifiedDecisionMetadataForAcceptedP2: <Case>' -ForEach @(
+        @{ Case = 'NOT VERIFIED source'; From = 'Decider-Independence: heterogeneous'; To = 'Decider-Independence: unverified'; ErrorText = 'Decider-Independence must be heterogeneous or user' }
+        @{ Case = 'same-source decider'; From = 'Decider-Independence: heterogeneous'; To = 'Decider-Independence: same-source'; ErrorText = 'Decider-Independence must be heterogeneous or user' }
+        @{ Case = 'pending conditions'; From = 'Conditions-Status: completed'; To = 'Conditions-Status: pending'; ErrorText = 'Conditions-Status must be completed' }
+        @{ Case = 'unverified evidence'; From = 'Evidence-Verified: yes'; To = 'Evidence-Verified: no'; ErrorText = 'Evidence-Verified must be yes' }
+    ) {
+        $header = $acceptedDecision.Replace($From, $To)
+        $fixture = New-GapRegisterFixture -Entries @((New-SilentP2GapEntry)) -DecisionText "$header`n`n$notVerified"
+
+        { & $checkerPath @fixture } | Should -Throw "*$ErrorText for an accepted disposition*"
+    }
+
+    It 'UnitT69D_AllowsUnconfirmedDecisionMetadataForTrackedOnlyP3' {
+        $header = $decisionHeader.Replace('Decider-Independence: heterogeneous', 'Decider-Independence: unverified').
+            Replace('Conditions-Status: completed', 'Conditions-Status: pending').Replace('Evidence-Verified: yes', 'Evidence-Verified: no')
+        $fixture = New-GapRegisterFixture -DecisionText "$header`n`n$notVerified"
+
+        (& $checkerPath @fixture).result | Should -BeExactly 'passed'
+    }
+
     It 'UnitT70_RejectsADecisionWithoutANotVerifiedHeading' {
         $fixture = New-GapRegisterFixture -DecisionText "$decisionHeader`n`nText mentioning NOT VERIFIED."
 
@@ -466,6 +552,8 @@ Describe 'Known gap register contract' {
         @{ Case = 'empty section'; Body = '## NOT VERIFIED', '', '## Other evidence', '', 'This is a different section.' }
         @{ Case = 'comment only'; Body = '## NOT VERIFIED', '', '<!-- None. -->' }
         @{ Case = 'empty list item'; Body = '## NOT VERIFIED', '', '-' }
+        @{ Case = 'list item with only a comment'; Body = '## NOT VERIFIED', '', '- <!-- x -->' }
+        @{ Case = 'list item with only a multiline comment'; Body = '## NOT VERIFIED', '', '1. <!--', '   x', '   -->' }
     ) {
         $fixture = New-GapRegisterFixture -DecisionText ((@($decisionHeader, '') + $Body) -join "`n")
 
@@ -554,7 +642,9 @@ Describe 'Known gap register contract' {
             '供應商及模型家族', '使用者作具名決定', 'version', 'introducedIn', 'scope',
             'Decider', 'Gap-IDs', 'Applies-To', 'Conditions', 'Evidence', 'Dispositions', 'family', '複審輪次', '接續 PR',
             'failureSamples', 'defenseEvidence', 'prDisclosure', 'receiptDisclosure', 'receiptNotApplicableReason',
-            'fixedIn', 'verification', 'continuesAfterWarning', 'trigger', 'defenseStatus'
+            'fixedIn', 'verification', 'continuesAfterWarning', 'trigger', 'defenseStatus',
+            'withinPromisedScope', 'defenseEvidenceAppliesTo', 'Decider-Independence', 'Conditions-Status',
+            'Evidence-Location', 'Evidence-Verified', 'tracked-only'
         )) {
             $policy | Should -MatchExactly ([regex]::Escape($term))
         }

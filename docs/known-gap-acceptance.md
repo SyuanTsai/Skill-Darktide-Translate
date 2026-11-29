@@ -27,6 +27,8 @@ Skill 主流程在 GitHub Actions 執行。MOD #439 解析固定版本的 LuaJIT
 
 無聲錯放行命中上表任一 P1 條件即為 P1。即使需要罕見或對抗性構造，只要缺少獨立防線實際阻擋同一失敗樣本的證據，就依欠缺有效防線處理。仍符合 P2 的無聲錯放行須依第 3 節核對防線證據。
 
+分級與容納資格分別核對。未命中 P1 的錯放行可維持 P2。若欠缺有效獨立防線，即使觸發條件罕見或待確認，也須保持 `P2/open`，等取得證據後再審查容納資格。
+
 同一缺口若同時屬 `reported` 與 `unverified-defense`，分別評估後取較嚴等級，並保留防線的 `NOT VERIFIED` 標示。以 `unverified-defense` 登錄時，用 `continuesAfterWarning` 標明是否有錯誤或警告後仍繼續的情形，適用相同的 P1 規則。若有另一道已驗證且能阻擋該失敗情形的獨立防線，一併記錄其證據與適用範圍。
 
 ## 3. 容納條件
@@ -34,7 +36,7 @@ Skill 主流程在 GitHub Actions 執行。MOD #439 解析固定版本的 LuaJIT
 正式容納 P2 缺口須同時滿足下列四項並取得明確裁決。P3 僅登錄追蹤，放行具體個案時依第 4 節取得裁決。
 
 1. **(a) 明確的 fail-closed 邊界。** 記錄可辨識的語法、輸入與證據。超出範圍即 `BLOCKED` 並交人工處理。
-2. **(b) 至少一道其他獨立防線。** 對無聲 P2，須以獨立防線對同一失敗樣本實際執行並阻擋。用 `failureSamples` 列出所有失敗樣本，逐一在 `defenseEvidence` 記錄樣本、執行方式、阻擋結果及適用範圍。警告、略過、不同樣本的通過結果及未驗證的防線均不得充作阻擋證據。
+2. **(b) 至少一道其他獨立防線。** 所有 `accepted` P2 須填 `defenseStatus: verified-blocking`，以 `defenseEvidenceAppliesTo` 對應登錄的 `version` 或 `sample`。對無聲 P2，另須以獨立防線對同一失敗樣本實際執行並阻擋。用 `failureSamples` 列出所有失敗樣本，逐一在 `defenseEvidence` 記錄樣本、執行方式、阻擋結果及適用範圍。警告、略過、其他版本或輸入的結果及未驗證的防線均不得充作阻擋證據。
 3. **(c) 可追溯的限制聲明。** 在 PR 描述及 Receipt 說清楚未支援的輸入、目前保證與需要人工處理的情形，並記錄位置。無聲 P2 須填 `prDisclosure` 及 `receiptDisclosure`。Receipt 不適用時以 `receiptNotApplicableReason` 記錄不適用理由。
 4. **(d) 追蹤單。** 記錄 Jira key、具體樣本與預期結果，供後續修正及複查。
 
@@ -51,14 +53,16 @@ Skill 主流程在 GitHub Actions 執行。MOD #439 解析固定版本的 LuaJIT
 
 輸入須包含被擋下的個案與 `BLOCKED` 理由、版本與 commit、掃描器與測試輸出、已知缺口清單，以及其他防線的執行狀態。使用一般程式碼正確性、輸入驗證完整性與回歸風險描述樣本，避免以攻擊或漏洞利用作為表述方式。
 
-裁決檔以一級標題起始。標題後第一個檔頭區塊以單行 `鍵: 值` 記錄 `Decision`、`Decider`、`Gap-IDs`、`Applies-To`、`Conditions`、`Evidence`，每欄出現一次且非空。用逗號分隔此裁決實際涵蓋的 `Gap-IDs`，`Applies-To` 須與登錄的 `version` 完全一致。適用範圍以 commit 為版本時，兩欄填寫相同的 commit。同一區塊內加一行 `Dispositions:`，緊接著為每個 `Gap-IDs` 中的 ID 各寫一行，以兩個空格縮排，格式為 `<id>: accepted|open|tracked-only @ <Applies-To>`。正文須有 `## NOT VERIFIED` 章節，逐項寫出未驗證事項，或明載「無」。空白清單項目視為無內容。
+裁決檔以一級標題起始。標題後第一個檔頭區塊以單行 `鍵: 值` 記錄 `Decision`、`Decider`、`Decider-Independence`、`Gap-IDs`、`Applies-To`、`Conditions`、`Conditions-Status`、`Evidence`、`Evidence-Location`、`Evidence-Verified`，每欄出現一次且非空。用逗號分隔此裁決實際涵蓋的 `Gap-IDs`，`Applies-To` 須與登錄的 `version` 完全一致。適用範圍以 commit 為版本時，兩欄填寫相同的 commit。同一區塊內加一行 `Dispositions:`，緊接著為每個 `Gap-IDs` 中的 ID 各寫一行，以兩個空格縮排，格式為 `<id>: accepted|open|tracked-only @ <Applies-To>`。正文須有 `## NOT VERIFIED` 章節，逐項寫出未驗證事項，或明載「無」。空白及只有 HTML 註解的清單項目視為無內容。
 
 | 欄位 | 內容 |
 | --- | --- |
 | `Decision` | `ACCEPT`（放行）、`ACCEPT_WITH_CONDITIONS`（附條件放行）或 `REJECT`（不放行）。 |
 | `Decider` | 具名裁決者，正文補充使用工具與各自意見。 |
+| `Decider-Independence` | `heterogeneous`（已證明異源）、`same-source`（同源）、`unverified`（尚未確認）或 `user`（使用者具名決定）。 |
 | `Gap-IDs`、`Applies-To`、`Dispositions` | 裁決實際涵蓋的登錄 ID、適用版本與逐筆處置。`accepted` 登錄需要 `accepted` 處置，既有 P3 僅追蹤時可用 `tracked-only`。`open` 登錄若有適用裁決，逐筆處置須為 `open`。 |
-| `Conditions`、`Evidence` | 放行條件及已查證證據，或指向正文對應段落。 |
+| `Conditions`、`Conditions-Status` | 放行條件或正文位置，以及 `completed`（全部已完成）或 `pending`（有條件尚未完成或未確認）。 |
+| `Evidence`、`Evidence-Location`、`Evidence-Verified` | 裁決所據的證據摘要、可查回的非空位置，以及 `yes`（支持放行的證據已核對）或 `no`（證據欠缺或待核對）。 |
 | `independence` | 與實作者的關係、來源與模型家族，以及獨立性聲明。 |
 | `inputs` | 阻擋理由、版本／commit、輸出、缺口及其他防線的狀態。 |
 | `rationale` | 支持裁決的已查證證據與理由。 |
@@ -67,6 +71,8 @@ Skill 主流程在 GitHub Actions 執行。MOD #439 解析固定版本的 LuaJIT
 | `reviewCondition` | 觸發複查的版本、證據或範圍變更。 |
 
 未實際執行或讀取的項目一律標示 `NOT VERIFIED`，不得以推測代替。這些項目不得成為放行的唯一依據，警告或略過也不得視作通過。
+
+逐筆處置為 `accepted` 時，登錄檢查器要求 `Decider-Independence` 為 `heterogeneous` 或 `user`、`Conditions-Status` 為 `completed`，且 `Evidence-Verified` 為 `yes`。裁決者資格、條件或證據待確認時，缺口保持 `open` 且個案保持阻擋。審查者須到 `Evidence-Location` 核對實際證據。P3 的 `tracked-only` 僅表示已追蹤，仍須填齊同一檔頭，可如實記載 `same-source`、`unverified`、`pending` 或 `no`。個案放行須另取得符合上述條件的裁決。
 
 多位合格裁決者的條件取聯集。任一位給出 `REJECT` 就保持阻擋，除非逐項處理持反對意見者的理由，並由使用者決定。仍有分歧時升級使用者。工具不可用時改找其他合格裁決者，無人可裁決時由使用者具名決定，並記下原因。對結論不確定、有疑慮或分歧、涉及 P1，或需改變承諾範圍時，都應升級使用者。
 
@@ -80,7 +86,9 @@ Skill 主流程在 GitHub Actions 執行。MOD #439 解析固定版本的 LuaJIT
 | `family` | 依共同根因或同一保證邊界指派的小寫連字號 slug，供停損時跨 PR 識別同一家族。 |
 | `direction`、`class`、`severity` | `wrong-pass` 的類型限 `silent`、`reported`、`unverified-defense`，等級限 `P1`、`P2`。`false-block` 的類型只能是 `false-block`，等級只能是 `P3`。 |
 | `continuesAfterWarning` | `unverified-defense` 必填布林值。報錯或警告後仍繼續時為 `true`，同時適用 `reported` 的分級條件。 |
-| `trigger`、`defenseStatus` | `reported` 或 `continuesAfterWarning` 為 `true` 的 `unverified-defense` 必填。`trigger` 為 `ordinary`（一般寫法）、`rare-or-adversarial`（罕見或對抗性構造）或 `unverified`（觸發條件待查）。`defenseStatus` 為 `verified-blocking`（已驗證有其他獨立防線能阻擋該情形）或 `missing-or-unverified`（缺有效防線或尚未驗證）。 |
+| `trigger`、`defenseStatus` | `reported` 或 `continuesAfterWarning` 為 `true` 的 `unverified-defense` 兩欄必填，`silent + P2 + accepted` 也須填 `trigger`。`trigger` 為 `ordinary`（一般寫法）、`rare-or-adversarial`（罕見或對抗性構造）或 `unverified`（觸發條件待查）。`defenseStatus` 為 `verified-blocking`（已驗證有其他獨立防線能阻擋該情形）或 `missing-or-unverified`（缺有效防線或尚未驗證），所有 `accepted` P2 須為 `verified-blocking`。 |
+| `withinPromisedScope` | 是否位於承諾範圍內。`silent + P2 + accepted` 必填布林值 `false`，並且 `trigger` 不得為 `ordinary`。其他項目可用 `null` 表示尚未確認或不適用。 |
+| `defenseEvidenceAppliesTo` | 所有 `accepted` P2 必填，須完全符合該筆 `version` 或 `sample`。若用 `sample` 指定無聲 P2 的證據範圍，仍須逐一核對 `failureSamples`。其他項目可用 `null` 表示證據不適用或適用範圍尚未確認。 |
 | `status` | `accepted`（現行範圍內容納）、`open`（待處理）、`fixed`（已驗證修正）或 `withdrawn`（撤回容納或範圍已移除）。 |
 | `fixedIn`、`verification` | `fixed` 必填，分別記錄修正 commit 或版本，以及可查回的驗證結果位置。 |
 | `introducedIn`、`version` | 首次適用的 PR 或版本描述，包含已知 commit。另填可與裁決核對的版本，包含適用的 Unreleased 變更。 |
@@ -109,9 +117,9 @@ SYP-700／Skill #70 歷經約 8 輪複審，逐步碰到表內元素、數字常
 
 - JSON 物件內欄位不可重複，`id` 唯一，`reviewCondition` 非空。
 - P1 不可為 `accepted`，方向、類型與等級須符合第 5 節。每個 `accepted` 項目都要有非空的 `version`、`introducedIn`、`scope`、`failClosedBoundary`、`independentDefenses`、`limitDisclosure`、`trackingIssue`、`sample`、`expected` 及 `decisionRef`。
-- 一般寫法觸發且缺有效獨立防線的 `reported` 錯放行必須為 P1，包含與 `unverified-defense` 重疊的個案。`fixed` 須填 `fixedIn` 與 `verification`。`silent + P2 + accepted` 須有逐樣本阻擋證據、PR 揭露位置，以及 Receipt 位置或不適用理由。
+- 一般寫法觸發且缺有效獨立防線的 `reported` 錯放行必須為 P1，包含與 `unverified-defense` 重疊的個案。所有 `accepted` P2 須有 `verified-blocking` 的防線及相符的 `defenseEvidenceAppliesTo`。`silent + P2 + accepted` 另須核對 `trigger`、`withinPromisedScope`、逐樣本阻擋證據、PR 揭露位置，以及 Receipt 位置或不適用理由。`fixed` 須填 `fixedIn` 與 `verification`。
 - `trackingIssue` 符合 `^[A-Z]+-\d+$`。
-- `decisionRef` 正規化後須指向 docs 目錄下的現有裁決檔。禁止絕對路徑、父目錄跳轉及 reparse point。裁決檔須有一級標題及第 4 節的檔頭欄位，`Gap-IDs` 須包含項目 ID，`Applies-To` 須符合項目的 `version`，`Dispositions` 須逐筆符合適用版本及登錄狀態。正文的 `## NOT VERIFIED` 須有非空文字或明載「無」。`accepted` 不得引用 `REJECT` 裁決。
+- `decisionRef` 正規化後須指向 docs 目錄下的現有裁決檔。禁止絕對路徑、父目錄跳轉及 reparse point。裁決檔須有一級標題及第 4 節的檔頭欄位，`Gap-IDs` 須包含項目 ID，`Applies-To` 須符合項目的 `version`，`Dispositions` 須逐筆符合適用版本及登錄狀態。正文的 `## NOT VERIFIED` 須有非空文字或明載「無」。`accepted` 不得引用 `REJECT` 裁決。`accepted` 處置須經合格裁決者確認條件完成與證據，P3 `tracked-only` 依第 4 節只核對欄位格式與追蹤關聯。
 
 Pester 由既有 consumer gate 探索 `tests/` 時執行相同檢查。檢查器驗證欄位、組合規則及檔案存在性。裁決者仍須核對失敗樣本是否列全、實際阻擋與修正驗證結果，以及揭露位置及不適用理由。
 

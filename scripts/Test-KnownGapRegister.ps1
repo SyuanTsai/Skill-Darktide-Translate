@@ -130,9 +130,18 @@ function Read-GapDecision {
                 $headerEnded = $true
             }
         }
-        if ($inNotVerified -and $line -cnotmatch '^(?: {4}|\t)' -and
-            $line.Trim() -cnotmatch '^(?:[-+*>]|\d{1,9}[.)]|(?:-[ \t]*){3,}|(?:\*[ \t]*){3,}|(?:_[ \t]*){3,})$') {
-            $hasNotVerifiedContent = $true
+        if ($inNotVerified -and $line -cnotmatch '^(?: {4}|\t)') {
+            $visibleText = $line -creplace '<!--.*?-->', ''
+            $commentStart = $visibleText.IndexOf('<!--', [StringComparison]::Ordinal)
+            if ($commentStart -ge 0) {
+                $inComment = $true
+                $visibleText = $visibleText.Substring(0, $commentStart)
+            }
+            $visibleText = $visibleText.Trim()
+            if ($visibleText -and
+                $visibleText -cnotmatch '^(?:[-+*>]|\d{1,9}[.)]|(?:-[ \t]*){3,}|(?:\*[ \t]*){3,}|(?:_[ \t]*){3,})$') {
+                $hasNotVerifiedContent = $true
+            }
         }
     }
 
@@ -189,9 +198,24 @@ function Test-GapDispositions {
     if (-not $states.ContainsKey($Id)) { return }
 
     $state = $states[$Id]
-    if ($Status -ceq 'accepted' -and $state -cne 'accepted' -and
-        -not ($state -ceq 'tracked-only' -and $Severity -ceq 'P3')) {
+    if ($Status -cne 'accepted' -or ($state -ceq 'tracked-only' -and $Severity -ceq 'P3')) { return }
+
+    if ($state -cne 'accepted') {
         "disposition for '$Id' must be accepted, or tracked-only for P3, when the entry is accepted."
+        return
+    }
+
+    $acceptanceRequirements = [ordered]@{
+        'Decider-Independence' = @('heterogeneous', 'user')
+        'Conditions-Status' = @('completed')
+        'Evidence-Verified' = @('yes')
+    }
+    foreach ($field in $acceptanceRequirements.Keys) {
+        $fieldValues = $Decision.Fields[$field]
+        if ($null -ne $fieldValues -and $fieldValues.Count -eq 1 -and
+            $acceptanceRequirements[$field] -cnotcontains $fieldValues[0]) {
+            "$field must be $($acceptanceRequirements[$field] -join ' or ') for an accepted disposition; keep the entry open."
+        }
     }
 }
 
@@ -317,6 +341,11 @@ $allowedValues = @{
     trigger = @('ordinary', 'rare-or-adversarial', 'unverified')
     defenseStatus = @('verified-blocking', 'missing-or-unverified')
 }
+$decisionAllowedValues = @{
+    'Decider-Independence' = @('heterogeneous', 'same-source', 'unverified', 'user')
+    'Conditions-Status' = @('completed', 'pending')
+    'Evidence-Verified' = @('yes', 'no')
+}
 
 for ($index = 0; $index -lt $rows.Count; $index++) {
     $entry = $rows[$index]
@@ -352,13 +381,16 @@ for ($index = 0; $index -lt $rows.Count; $index++) {
         }
     }
     $severityProperty = $entry.PSObject.Properties['severity']
-    $isAcceptedSilentP2 = $isAccepted -and $null -ne $classProperty -and $classProperty.Value -is [string] -and
-        $classProperty.Value -ceq 'silent' -and $null -ne $severityProperty -and $severityProperty.Value -is [string] -and
+    $isAcceptedP2 = $isAccepted -and $null -ne $severityProperty -and $severityProperty.Value -is [string] -and
         $severityProperty.Value -ceq 'P2'
+    $isAcceptedSilentP2 = $isAcceptedP2 -and $null -ne $classProperty -and $classProperty.Value -is [string] -and
+        $classProperty.Value -ceq 'silent'
     $requiredStrings = $basicFields
     if ($isAccepted) { $requiredStrings += $acceptanceFields }
     if ($isFixed) { $requiredStrings += @('fixedIn', 'verification') }
-    if ($isReported) { $requiredStrings += @('trigger', 'defenseStatus') }
+    if ($isReported -or $isAcceptedSilentP2) { $requiredStrings += 'trigger' }
+    if ($isReported -or $isAcceptedP2) { $requiredStrings += 'defenseStatus' }
+    if ($isAcceptedP2) { $requiredStrings += 'defenseEvidenceAppliesTo' }
     if ($isAcceptedSilentP2) { $requiredStrings += 'prDisclosure' }
 
     $values = @{}
@@ -381,7 +413,26 @@ for ($index = 0; $index -lt $rows.Count; $index++) {
             $errors.Add("${entryLabel}: independentDefenses must be a non-empty array of non-empty strings.")
         }
     }
+    if ($isAcceptedP2) {
+        if ($values.ContainsKey('defenseStatus') -and $values['defenseStatus'] -cne 'verified-blocking') {
+            $errors.Add("${entryLabel}: an accepted P2 requires defenseStatus 'verified-blocking'; keep the entry open without a verified independent defense.")
+        }
+        if ($values.ContainsKey('defenseEvidenceAppliesTo') -and
+            $values['defenseEvidenceAppliesTo'] -cnotin @($values['version'], $values['sample'])) {
+            $errors.Add("${entryLabel}: defenseEvidenceAppliesTo must exactly match the entry's version or sample for an accepted P2.")
+        }
+    }
     if ($isAcceptedSilentP2) {
+        $promisedScope = $entry.PSObject.Properties['withinPromisedScope']
+        if ($null -eq $promisedScope -or $promisedScope.Value -isnot [bool]) {
+            $errors.Add("${entryLabel}: withinPromisedScope must be a boolean for an accepted silent P2.")
+        }
+        elseif ($promisedScope.Value) {
+            $errors.Add("${entryLabel}: a silent wrong-pass within the promised scope is P1 and cannot be accepted.")
+        }
+        if ($values['trigger'] -ceq 'ordinary') {
+            $errors.Add("${entryLabel}: a silent wrong-pass with an ordinary trigger is P1 and cannot be accepted.")
+        }
         $receipt = $entry.PSObject.Properties['receiptDisclosure']
         $receiptReason = $entry.PSObject.Properties['receiptNotApplicableReason']
         if (($null -ne $receipt -and -not (Test-NonEmptyString $receipt.Value)) -or
@@ -446,11 +497,15 @@ for ($index = 0; $index -lt $rows.Count; $index++) {
         $errors.Add("${entryLabel}: accepted entry cannot reference a REJECT decision.")
     }
     $versionProperty = $entry.PSObject.Properties['version']
-    foreach ($field in @('Decider', 'Gap-IDs', 'Applies-To', 'Conditions', 'Evidence')) {
+    foreach ($field in @('Decider', 'Decider-Independence', 'Gap-IDs', 'Applies-To', 'Conditions', 'Conditions-Status',
+            'Evidence', 'Evidence-Location', 'Evidence-Verified')) {
         $fieldValues = $decision.Fields[$field]
         if ($null -eq $fieldValues -or $fieldValues.Count -ne 1 -or -not (Test-NonEmptyString $fieldValues[0])) {
             $errors.Add("${entryLabel}: decisionRef '$decisionRef' must contain one non-empty $field line in the first header block.")
             continue
+        }
+        if ($decisionAllowedValues.ContainsKey($field) -and $decisionAllowedValues[$field] -cnotcontains $fieldValues[0]) {
+            $errors.Add("${entryLabel}: decisionRef '$decisionRef' $field must be one of: $($decisionAllowedValues[$field] -join ', ').")
         }
         if ($field -ceq 'Gap-IDs' -and $values.ContainsKey('id') -and
             ($fieldValues[0] -split '\s*,\s*') -cnotcontains $values['id']) {
