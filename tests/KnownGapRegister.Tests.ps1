@@ -6,7 +6,7 @@ Describe 'Known gap register contract' {
         Set-StrictMode -Version Latest
         $repositoryRoot = Split-Path -Parent $PSScriptRoot
         $checkerPath = Join-Path $repositoryRoot 'scripts/Test-KnownGapRegister.ps1'
-        $policyPath = Join-Path $repositoryRoot 'skills/auto-update-darktide-mod/references/known-gap-acceptance.md'
+        $policyPath = Join-Path $repositoryRoot 'docs/known-gap-acceptance.md'
         . (Join-Path $PSScriptRoot 'TestSupport.ps1')
 
         function New-GapEntry {
@@ -25,7 +25,7 @@ Describe 'Known gap register contract' {
                 independentDefenses = @('BLOCKED stops writeback.')
                 limitDisclosure = 'references/localization-coverage.md#known-limitations'
                 trackingIssue = 'SYP-718'
-                decisionRef = 'references/decision.md'
+                decisionRef = 'decision.md'
                 reviewCondition = 'Review when the Skill version changes.'
                 sample = 'numbers = 1 .. "x"'
                 expected = 'The numeric concatenation evaluates to 1x.'
@@ -39,7 +39,7 @@ Describe 'Known gap register contract' {
             )
 
             $fixtureRoot = Join-Path $TestDrive ([guid]::NewGuid().ToString('N'))
-            $referenceRoot = Join-Path $fixtureRoot 'skills/auto-update-darktide-mod/references'
+            $referenceRoot = Join-Path $fixtureRoot 'docs'
             [void](New-Item -ItemType Directory -Path $referenceRoot -Force)
             Set-Content -LiteralPath (Join-Path $referenceRoot 'decision.md') -Value $DecisionText -Encoding utf8
 
@@ -142,10 +142,10 @@ Describe 'Known gap register contract' {
 
     It 'UnitT50_RejectsMissingDecisionFiles' {
         $entry = New-GapEntry
-        $entry.decisionRef = 'references/missing.md'
+        $entry.decisionRef = 'missing.md'
         $fixture = New-GapRegisterFixture -Entries @($entry)
 
-        { & $checkerPath @fixture } | Should -Throw "*Entry 'sample-gap'*references/missing.md*existing file*"
+        { & $checkerPath @fixture } | Should -Throw "*Entry 'sample-gap'*missing.md*existing file*"
     }
 
     It 'UnitT51_RejectsDecisionRefsOutsideTheSkillRoot: <Ref>' -ForEach @(
@@ -156,7 +156,7 @@ Describe 'Known gap register contract' {
         $entry = New-GapEntry
         $entry.decisionRef = $Ref
         $fixture = New-GapRegisterFixture -Entries @($entry)
-        $validDecision = Join-Path $fixture.RepositoryRoot 'skills/auto-update-darktide-mod/references/decision.md'
+        $validDecision = Join-Path $fixture.RepositoryRoot 'docs/decision.md'
         Copy-Item -LiteralPath $validDecision -Destination (Join-Path $fixture.RepositoryRoot 'decision.md')
 
         { & $checkerPath @fixture } | Should -Throw "*Entry 'sample-gap'*decisionRef*Parent traversal*"
@@ -165,19 +165,19 @@ Describe 'Known gap register contract' {
     It 'UnitT52_RejectsAbsoluteDecisionRefs' {
         $target = New-GapRegisterFixture
         $entry = New-GapEntry
-        $entry.decisionRef = Join-Path $target.RepositoryRoot 'skills/auto-update-darktide-mod/references/decision.md'
+        $entry.decisionRef = Join-Path $target.RepositoryRoot 'docs/decision.md'
         $fixture = New-GapRegisterFixture -Entries @($entry)
 
-        { & $checkerPath @fixture } | Should -Throw "*Entry 'sample-gap'*decisionRef*must be relative to the Skill root*"
+        { & $checkerPath @fixture } | Should -Throw "*Entry 'sample-gap'*decisionRef*must be relative to the docs directory*"
     }
 
     It 'UnitT53_RejectsDecisionRefsThroughAReparsePoint' {
         $target = New-GapRegisterFixture
         $entry = New-GapEntry
-        $entry.decisionRef = 'linked-references/decision.md'
+        $entry.decisionRef = 'linked-docs/decision.md'
         $fixture = New-GapRegisterFixture -Entries @($entry)
-        $link = Join-Path $fixture.RepositoryRoot 'skills/auto-update-darktide-mod/linked-references'
-        $targetPath = Join-Path $target.RepositoryRoot 'skills/auto-update-darktide-mod/references'
+        $link = Join-Path $fixture.RepositoryRoot 'docs/linked-docs'
+        $targetPath = Join-Path $target.RepositoryRoot 'docs'
         New-TestReparsePoint -Path $link -Target $targetPath | Out-Null
 
         { & $checkerPath @fixture } | Should -Throw "*Entry 'sample-gap'*decisionRef*symlink or reparse point*"
@@ -185,7 +185,7 @@ Describe 'Known gap register contract' {
 
     It 'UnitT54_NormalizesRelativeDecisionRefs' {
         $entry = New-GapEntry
-        $entry.decisionRef = './references/./decision.md'
+        $entry.decisionRef = './decision.md'
         $fixture = New-GapRegisterFixture -Entries @($entry)
 
         (& $checkerPath @fixture).result | Should -BeExactly 'passed'

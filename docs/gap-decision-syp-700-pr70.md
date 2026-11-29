@@ -102,4 +102,4 @@ AGY 與 Codex 各自獨立讀碼取證。異源身分須有來源與模型家族
 | 縮小範圍後才可附條件放行 | 最終以文件級失敗關閉與語言值允許清單定義可核對的支援範圍，記錄最終合併版本。 |
 | 登錄與追蹤限制 | 將安全方向的誤擋與剩餘防線驗收納入 SYP-718；按樣本和預期結果複查。 |
 
-相關文件與紀錄。[容納制度](known-gap-acceptance.md)、[缺口登錄](known-gap-register.json)、[覆蓋邊界](localization-coverage.md#known-limitations)。
+相關文件與紀錄。[容納制度](known-gap-acceptance.md)、[缺口登錄](known-gap-register.json)、[覆蓋邊界](../skills/auto-update-darktide-mod/references/localization-coverage.md#known-limitations)。

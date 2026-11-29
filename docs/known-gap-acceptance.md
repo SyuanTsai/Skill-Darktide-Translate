@@ -68,7 +68,7 @@ P1／P2 的觸發判準是一般、非對抗的真實 MOD 寫法即可造成無�
 
 ## 5. 缺口登錄
 
-固定登錄位置是 Skill 內的 [references/known-gap-register.json](known-gap-register.json)。最外層為 `schemaVersion: 1` 與 `entries` 陣列。每筆必填 `id`、`title`、`direction`、`class`、`severity`、`status`、`trackingIssue` 和 `reviewCondition`。首次以 `open` 登錄時，基本欄位齊全即可。`accepted` 另須填寫 (a) 至 (d) 的證據與 `decisionRef`。
+固定登錄位置是 倉庫 [docs/known-gap-register.json](known-gap-register.json)。最外層為 `schemaVersion: 1` 與 `entries` 陣列。每筆必填 `id`、`title`、`direction`、`class`、`severity`、`status`、`trackingIssue` 和 `reviewCondition`。首次以 `open` 登錄時，基本欄位齊全即可。`accepted` 另須填寫 (a) 至 (d) 的證據與 `decisionRef`。
 
 | 欄位 | 內容 |
 | --- | --- |
@@ -78,7 +78,7 @@ P1／P2 的觸發判準是一般、非對抗的真實 MOD 寫法即可造成無�
 | `introducedIn`、`version` | 首次適用的 Skill commit 與版本，包含適用的 Unreleased 變更。 |
 | `scope`、`failClosedBoundary`、`independentDefenses` | 適用情境、停止邊界、獨立防線陣列。安全方向的 P3 可記錄現有 `BLOCKED` 行為。 |
 | `limitDisclosure`、`trackingIssue` | PR 描述及 Receipt 的限制聲明位置，以及 Jira key。Receipt 不適用時，記錄登錄檔及 PR 描述的位置。 |
-| `decisionRef` | 相對於 Skill 根目錄的裁決紀錄路徑。已記為 `accepted` 的既有 P3 可引用採相同格式的追蹤紀錄，範圍限於登錄追蹤。放行個案須另有裁決。 |
+| `decisionRef` | 相對於 docs 目錄的裁決紀錄路徑。已記為 `accepted` 的既有 P3 可引用採相同格式的追蹤紀錄，範圍限於登錄追蹤。放行個案須另有裁決。 |
 | `reviewCondition`、`sample`、`expected` | 複查條件、真實樣本或其縮減樣本、可觀察的預期結果。 |
 
 第一次發現即以 `open` 登錄並開追蹤單，P2 具備正式容納依據後才轉為 `accepted`。既有 P3 的 `accepted` 表示已列入追蹤。每次 Skill 版本變動必須複查，追蹤項目完成、適用語法或防線改變、觸發停損時也須複查。驗證修正後記為 `fixed`，撤銷決定或移除範圍時記為 `withdrawn`，保留歷史及證據位置。原條件失效時轉回 `open` 並重新裁決。個案放行依第 4 節決定。
@@ -100,7 +100,7 @@ SYP-700／Skill #70 歷經約 8 輪複審，逐步碰到表內元素、數字常
 - JSON 物件內欄位不可重複，`id` 唯一，`reviewCondition` 非空。
 - P1 不可為 `accepted`，無聲錯放行不可為 P3，誤擋不可為 P1。每個 `accepted` 項目都要有非空的 `failClosedBoundary`、`independentDefenses`、`limitDisclosure`、`trackingIssue`、`sample`、`expected` 及 `decisionRef`。
 - `trackingIssue` 符合 `^[A-Z]+-\d+$`。
-- `decisionRef` 正規化後須指向 Skill 根目錄下的現有裁決檔。禁止絕對路徑、父目錄跳轉及 reparse point。檔頭第一個區塊須有唯一且合法的決策行，正文的 `## NOT VERIFIED` 須有內容或明載「無」。`accepted` 不得引用 `REJECT` 裁決。
+- `decisionRef` 正規化後須指向 docs 目錄下的現有裁決檔。禁止絕對路徑、父目錄跳轉及 reparse point。檔頭第一個區塊須有唯一且合法的決策行，正文的 `## NOT VERIFIED` 須有內容或明載「無」。`accepted` 不得引用 `REJECT` 裁決。
 
 Pester 由既有 consumer gate 探索 `tests/` 時執行相同檢查。檢查器驗證登錄格式及檔案存在性。裁決依據、防線結果與限制聲明仍須依個案複核。
 

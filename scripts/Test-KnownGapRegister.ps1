@@ -47,7 +47,7 @@ function Resolve-GapDecisionPath {
 
     $relativePath = $DecisionRef.Replace('\', '/')
     if ([IO.Path]::IsPathRooted($relativePath) -or $relativePath.Contains(':')) {
-        throw 'The path must be relative to the Skill root.'
+        throw 'The path must be relative to the docs directory.'
     }
     if (($relativePath -split '/') -cmatch '^\.\.[. ]*$') {
         throw 'Parent traversal is not allowed within a decisionRef.'
@@ -55,7 +55,7 @@ function Resolve-GapDecisionPath {
 
     $path = [IO.Path]::GetFullPath($relativePath, $SkillRoot)
     if (-not $path.StartsWith($SkillRoot + [IO.Path]::DirectorySeparatorChar, [StringComparison]::Ordinal)) {
-        throw 'The normalized path must be inside the Skill root.'
+        throw 'The normalized path must be inside the docs directory.'
     }
     if (Test-PortableReparseItem -Path $path -Label 'decisionRef') {
         throw 'The path contains a symlink or reparse point.'
@@ -129,9 +129,9 @@ function Read-GapDecision {
 }
 
 $repositoryPath = (Resolve-Path -LiteralPath $RepositoryRoot).Path
-$skillRoot = [IO.Path]::GetFullPath((Join-Path $repositoryPath 'skills/auto-update-darktide-mod'))
+$skillRoot = [IO.Path]::GetFullPath((Join-Path $repositoryPath 'docs'))
 if (-not $RegisterPath) {
-    $RegisterPath = Join-Path $skillRoot 'references/known-gap-register.json'
+    $RegisterPath = Join-Path $skillRoot 'known-gap-register.json'
 }
 elseif (-not [IO.Path]::IsPathFullyQualified($RegisterPath)) {
     $RegisterPath = Join-Path $repositoryPath $RegisterPath

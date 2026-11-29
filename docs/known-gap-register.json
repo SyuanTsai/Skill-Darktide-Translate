@@ -16,9 +16,9 @@
       "independentDefenses": [
         "本身為安全方向（BLOCKED），保留人工處理與重新驗證。"
       ],
-      "limitDisclosure": "references/localization-coverage.md#known-limitations；references/known-gap-acceptance.md",
+      "limitDisclosure": "skills/auto-update-darktide-mod/references/localization-coverage.md#known-limitations；docs/known-gap-acceptance.md",
       "trackingIssue": "SYP-718",
-      "decisionRef": "references/gap-decision-syp-700-pr70.md",
+      "decisionRef": "gap-decision-syp-700-pr70.md",
       "reviewCondition": "SYP-718 完成內聯陣列回寫與存續驗收、Skill VERSION 變動，或同一家族連續三輪複審出現新 P1／P2 時複查。",
       "sample": "InterT46 與 LoadoutMonitor 縮減樣本。NEW 使用 generate_translation(def_abb,\"def_\",\"\",{\"en\",\"zh-cn\"})，OLD 的 executioner 一列為 {\"ES\",\"刽\",\"處\"}。",
       "expected": "自動回寫內聯語系陣列及資料列，保留 zh-tw 第三欄。Apply／Receipt 與 LuaJIT 逐 key 存續比對通過。"
@@ -38,9 +38,9 @@
       "independentDefenses": [
         "本身為安全方向（BLOCKED），保留人工處理與重新驗證。"
       ],
-      "limitDisclosure": "references/localization-coverage.md#known-limitations；references/known-gap-acceptance.md",
+      "limitDisclosure": "skills/auto-update-darktide-mod/references/localization-coverage.md#known-limitations；docs/known-gap-acceptance.md",
       "trackingIssue": "SYP-718",
-      "decisionRef": "references/gap-decision-syp-700-pr70.md",
+      "decisionRef": "gap-decision-syp-700-pr70.md",
       "reviewCondition": "SYP-718 完成完整 mood 映射與實載驗收、Skill VERSION 變動，或同一家族連續三輪複審出現新 P1／P2 時複查。",
       "sample": "InterT61 的 vfx_swapper 樣本從 pairs(MoodSettings.mood_types) 生成 hide_mood_vfx_*，例如 knocked_down，搭配 mood_settings.lua 與 mood-map.json。",
       "expected": "完整映射自動回寫，並通過 LuaJIT 實載逐 key 比對。缺映射、nil、非字串或英文字串替代時須 BLOCKED。"
@@ -60,9 +60,9 @@
       "independentDefenses": [
         "本身為安全方向（BLOCKED），保留人工處理與重新驗證。"
       ],
-      "limitDisclosure": "references/localization-coverage.md#known-limitations；references/known-gap-acceptance.md",
+      "limitDisclosure": "skills/auto-update-darktide-mod/references/localization-coverage.md#known-limitations；docs/known-gap-acceptance.md",
       "trackingIssue": "SYP-718",
-      "decisionRef": "references/gap-decision-syp-700-pr70.md",
+      "decisionRef": "gap-decision-syp-700-pr70.md",
       "reviewCondition": "SYP-718 完成串接值回歸驗收、Skill VERSION 變動，或同一家族連續三輪複審出現新 P1／P2 時複查。",
       "sample": "localization-coverage.md 記錄的縮減案例 metadata = 1 .. \"x\"。",
       "expected": "該靜態 metadata 表達式可通過，LuaJIT 所得值為 1x，翻譯 key 與既有 zh-tw 維持一致。"
@@ -82,7 +82,7 @@
       "independentDefenses": [
         "MOD #439 pinned 建置流程核對 checkout HEAD 與版本標頭，本機安裝收據記錄實際二進位摘要。"
       ],
-      "limitDisclosure": "references/localization-coverage.md#known-limitations；references/localization-coverage.md#luajit-pin-and-local-manual-installation；references/known-gap-acceptance.md",
+      "limitDisclosure": "skills/auto-update-darktide-mod/references/localization-coverage.md#known-limitations；skills/auto-update-darktide-mod/references/localization-coverage.md#luajit-pin-and-local-manual-installation；docs/known-gap-acceptance.md",
       "trackingIssue": "SYP-718",
       "reviewCondition": "SYP-718 補齊建置產物摘要驗證證據並裁決、Skill VERSION 變動，或同一家族連續三輪複審出現新 P1／P2 時複查。",
       "sample": "assets/luajit-pin.json 的 commit 為 3bfb8fa4ab970b36d42d108ead04e92341c49998，expectedVersion 為 LuaJIT 2.1.1795687819。",
@@ -104,9 +104,9 @@
       "independentDefenses": [
         "本身為安全方向（BLOCKED）。MOD #439 的安裝步驟核對來源、版本及 install-receipt.json。"
       ],
-      "limitDisclosure": "references/localization-coverage.md#known-limitations；references/localization-coverage.md#luajit-pin-and-local-manual-installation；references/known-gap-acceptance.md",
+      "limitDisclosure": "skills/auto-update-darktide-mod/references/localization-coverage.md#known-limitations；skills/auto-update-darktide-mod/references/localization-coverage.md#luajit-pin-and-local-manual-installation；docs/known-gap-acceptance.md",
       "trackingIssue": "SYP-718",
-      "decisionRef": "references/gap-decision-syp-700-pr70.md",
+      "decisionRef": "gap-decision-syp-700-pr70.md",
       "reviewCondition": "SYP-718 完成本機安裝及重跑驗收、Skill VERSION 變動，或同一家族連續三輪複審出現新 P1／P2 時複查。",
       "sample": "localization-coverage.md 的 LuaJIT pin and local manual installation 步驟要求在 MOD checkout 手動執行 scripts/test_env/Install-LuaJIT.ps1。",
       "expected": "提供對齊既有流程的最小本機安裝腳本，核對固定版本與來源、原子發佈，並留下 install-receipt.json。"
@@ -127,9 +127,9 @@
       "independentDefenses": [
         "MOD #438 以 LuaJIT 實載逐 key 比對可比較的既有繁中（c8f055f）。"
       ],
-      "limitDisclosure": "references/localization-coverage.md#known-limitations；references/known-gap-acceptance.md",
+      "limitDisclosure": "skills/auto-update-darktide-mod/references/localization-coverage.md#known-limitations；docs/known-gap-acceptance.md",
       "trackingIssue": "SYP-718",
-      "decisionRef": "references/gap-decision-syp-700-pr70.md",
+      "decisionRef": "gap-decision-syp-700-pr70.md",
       "reviewCondition": "SYP-718 完成不透明呼叫及 get_mod guard 的回歸驗收、Skill VERSION 變動，或同一家族連續三輪複審出現新 P1／P2 時複查。",
       "sample": "副作用與欄位重排樣本見 localization-coverage.md。一個 en 使用 table.remove(t)，另一個 zh-tw 使用 string.match(table.concat(t), \".+\")。重排欄位可使繁中變 nil，掃描仍可能回報 unchanged / NONE。",
       "guardPrecondition": "local mod = get_mod(...) 搭配 if not mod then return end 屬可辨識的靜態前置。LuaJIT 實載須確認 get_mod 能取得預期 MOD，並確實執行到回傳翻譯表。該執行期前提仍為 NOT VERIFIED。",
@@ -150,7 +150,7 @@
       "independentDefenses": [
         "Skill 文件級允許清單獨立阻擋不支援的動態形狀。MOD #438 仍比對同檔可比較的既有繁中。"
       ],
-      "limitDisclosure": "references/localization-coverage.md#known-limitations；references/known-gap-acceptance.md",
+      "limitDisclosure": "skills/auto-update-darktide-mod/references/localization-coverage.md#known-limitations；docs/known-gap-acceptance.md",
       "trackingIssue": "SYP-718",
       "reviewCondition": "SYP-718 補齊動態 proxy 的逐 key 驗收證據並裁決、Skill VERSION 變動，或同一家族連續三輪複審出現新 P1／P2 時複查。",
       "sample": "以 vfx_swapper 的 \"停用 \" .. (mood_names_zh_tw[mood_type] or label) 在 #438 的 LuaJIT 比對中遇到 proxy 值的案例，來源見 localization-coverage.md。",
@@ -171,7 +171,7 @@
       "independentDefenses": [
         "Skill 端對可證明的 OLD／NEW key 重建繁中存續證據，Apply 與 Receipt 獨立重算。"
       ],
-      "limitDisclosure": "references/localization-coverage.md#known-limitations；references/known-gap-acceptance.md",
+      "limitDisclosure": "skills/auto-update-darktide-mod/references/localization-coverage.md#known-limitations；docs/known-gap-acceptance.md",
       "trackingIssue": "SYP-718",
       "reviewCondition": "SYP-718 補齊 MOD CI 負向結果及必要檢查設定證據並裁決、Skill VERSION 變動，或同一家族連續三輪複審出現新 P1／P2 時複查。",
       "sample": "沿用 InterT74 的 hidden key 樣本。OLD 為 hidden={en=\"Hidden\",[\"zh-tw\"]=\"TW\"}，NEW 保留 hidden={en=\"Hidden\"}，只移除繁中欄位。",
