@@ -6,6 +6,8 @@
 param(
     [Parameter(Mandatory)][string] $WorksetPath,
     [scriptblock] $HeartbeatAction,
+    [scriptblock] $SyntaxCompilerForTest,
+    [string] $LuaJitPath,
     [switch] $PassThru,
     [string] $TerminologyRequestPath,
     [long] $ExpectedNexusId,
@@ -22,6 +24,7 @@ $ErrorActionPreference = 'Stop'
 Import-Module (Join-Path $PSScriptRoot 'LuaLocalizationScanner.psm1') -Force
 Import-Module (Join-Path $PSScriptRoot 'PathSafety.psm1') -Force -ErrorAction Stop
 Import-Module (Join-Path $PSScriptRoot 'LocalizationWorksetContract.psm1') -Force -ErrorAction Stop
+Import-Module (Join-Path $PSScriptRoot 'LocalizationCoverage.psm1') -Force -ErrorAction Stop
 
 function Invoke-Heartbeat { if ($HeartbeatAction) { $null = & $HeartbeatAction } }
 
@@ -196,7 +199,7 @@ function Test-SafeLuaExpression {
     if ([string]::IsNullOrWhiteSpace($Expression)) { throw 'Approved zh-tw expression cannot be empty.' }
     $trimmed = $Expression.Trim()
     $wrapper = "return { unit = { en = $trimmed } }"
-    $document = Get-LuaLocalizationDocument -Bytes ([Text.UTF8Encoding]::new($false, $true).GetBytes($wrapper)) -DisplayPath '<approved-expression>' -SourceId 'expression-check' -HeartbeatAction $HeartbeatAction
+    $document = Get-LuaLocalizationDocument -Bytes ([Text.UTF8Encoding]::new($false, $true).GetBytes($wrapper)) -DisplayPath '<approved-expression>' -SourceId 'expression-check' -HeartbeatAction $HeartbeatAction -SyntaxCompilerForTest $SyntaxCompilerForTest -LuaJitPath $LuaJitPath
     if (@($document.units).Count -ne 1 -or $document.units[0].sourceExpression.raw -cne $trimmed) {
         throw 'Approved zh-tw expression escapes a single Lua field value.'
     }
@@ -290,6 +293,35 @@ function Invoke-ByteEdits {
         $previousStart = $start
     }
     $result
+}
+
+function Assert-ApplyCoverage {
+    param($Workset, [byte[]] $OutputBytes, [Collections.IDictionary] $ReviewedTerminologyEdit)
+    if (-not $Workset.new.Contains('coverage')) { return }
+    $oldBytes = Get-LocalizationGitBlobBytes -WorkingDirectory $Workset.old.repositoryRoot -Object ($Workset.baseOid + ':' + $Workset.old.path) -HeartbeatAction $HeartbeatAction
+    $inputBytes = [Convert]::FromBase64String($Workset.new.coverageInputBase64)
+    if ((Get-Sha256Bytes $oldBytes) -cne $Workset.old.sha256 -or (Get-Sha256Bytes $inputBytes) -cne $Workset.new.sha256) {
+        throw 'Localization coverage source snapshot hash mismatch.'
+    }
+    $old = Get-LuaLocalizationDocument -Bytes $oldBytes -SourceId $Workset.sourceId -HeartbeatAction $HeartbeatAction -SyntaxCompilerForTest $SyntaxCompilerForTest -LuaJitPath $LuaJitPath
+    $inputDocument = Get-LuaLocalizationDocument -Bytes $inputBytes -SourceId $Workset.sourceId -HeartbeatAction $HeartbeatAction -SyntaxCompilerForTest $SyntaxCompilerForTest -LuaJitPath $LuaJitPath
+    if ($Workset.new.Contains('zhTwSidecar')) {
+        $old.units = @($old.units | Where-Object { -not $_['conditionalZhTwSidecar'] })
+        $inputDocument.units = @($inputDocument.units | Where-Object { -not $_['conditionalZhTwSidecar'] })
+    }
+    Assert-LocalizationSourceCoverage $Workset.old.coverage $old 'OLD'
+    Assert-LocalizationSourceCoverage $Workset.new.coverage $inputDocument 'NEW' $old
+    $ids = @(@($old.units) + @($inputDocument.units) | ForEach-Object unitId | Sort-Object -CaseSensitive -Unique)
+    $reviewIds = @($Workset.units | ForEach-Object unitId | Sort-Object -CaseSensitive -Unique)
+    if ($reviewIds.Count -ne $Workset.units.Count -or
+        ($ids | ConvertTo-Json -Compress) -cne ($reviewIds | ConvertTo-Json -Compress)) { throw 'Localization source coverage unit inventory mismatch.' }
+    if ($null -ne $OutputBytes) {
+        $output = Get-LuaLocalizationDocument -Bytes $OutputBytes -SourceId $Workset.sourceId -HeartbeatAction $HeartbeatAction -SyntaxCompilerForTest $SyntaxCompilerForTest -LuaJitPath $LuaJitPath
+        $outputCoverage = Get-LocalizationSourceCoverage $output $null $inputDocument
+        Assert-LocalizationSourceCoverage $outputCoverage $output 'OUTPUT' $inputDocument
+        $newCoverage = Get-LocalizationSourceCoverage $inputDocument $null $old
+        Assert-LocalizationZhTwSurvival $old.units $inputDocument.units $output.units -Recorded $Workset.new.zhTwSurvival -ReviewSimplifiedChanges:($Workset['positionalLabelReview'] -ceq 'zh-cn-changes') -ReviewedTerminologyEdit $ReviewedTerminologyEdit -NewCoverage $newCoverage
+    }
 }
 
 function Assert-ApplySidecarAbsent {
@@ -391,20 +423,21 @@ if ($hasApplyReceipt) {
             throw 'Workset applied output size differs from its pending receipt.'
         }
         if ($workset.new.Contains('zhTwSidecar')) {
-            $appliedDocument = Get-LuaLocalizationDocument -Bytes $currentBytes -DisplayPath $stagedPath -SourceId ([string]$workset.sourceId) -HeartbeatAction $HeartbeatAction
+            $appliedDocument = Get-LuaLocalizationDocument -Bytes $currentBytes -DisplayPath $stagedPath -SourceId ([string]$workset.sourceId) -HeartbeatAction $HeartbeatAction -SyntaxCompilerForTest $SyntaxCompilerForTest -LuaJitPath $LuaJitPath
             Assert-ApplySidecarAbsent $workset $appliedDocument $recordedStagingRoot $stagedPath
         }
         if ($applyStatus -ceq 'applied' -and [string]$workset.status -cne 'applied') {
             throw 'Localization workset status differs from its applied receipt.'
         }
         if (-not $terminologyRequested) {
+            Assert-ApplyCoverage $workset $currentBytes
             if ($applyStatus -ceq 'pending') {
                 Assert-NoReparsePath -Path $worksetFull -Root $worksetRunRoot
                 $workset.apply.status = 'applied'
                 $workset.status = 'applied'
                 Write-AtomicJson -Path $worksetFull -Value $workset
             }
-            Write-Result -Value ([ordered]@{ result = 'passed'; status = 'applied'; idempotent = $true; path = $stagedPath; sha256 = $currentSha; editCount = @($workset.apply.edits).Count; worksetSha256 = Get-FileSha256 -Path $worksetFull })
+            Write-Result -Value ([ordered]@{ result = 'passed'; coverageAssurance = if ($workset.new.Contains('coverage')) { 'document-proof-v2' } else { 'legacy-no-document-proof' }; status = 'applied'; idempotent = $true; path = $stagedPath; sha256 = $currentSha; editCount = @($workset.apply.edits).Count; worksetSha256 = Get-FileSha256 -Path $worksetFull })
             return
         }
     }
@@ -414,20 +447,23 @@ if ($hasApplyReceipt) {
 }
 if (-not $alreadyWritten -and $currentSha -cne [string]$workset.new.sha256) { throw 'Workset NEW localization SHA-256 changed before apply.' }
 $reviewedLocator = if ($terminologyRequested) { $terminology.terminologyCorrection }
-$before = Get-LuaLocalizationDocument -Bytes $originalBytes -DisplayPath $stagedPath -SourceId ([string]$workset.sourceId) -HeartbeatAction $HeartbeatAction -ReviewedLocator $reviewedLocator
+$before = Get-LuaLocalizationDocument -Bytes $originalBytes -DisplayPath $stagedPath -SourceId ([string]$workset.sourceId) -HeartbeatAction $HeartbeatAction -ReviewedLocator $reviewedLocator -SyntaxCompilerForTest $SyntaxCompilerForTest -LuaJitPath $LuaJitPath
+Assert-ApplyCoverage $workset
 if ($workset.new.Contains('zhTwSidecar') -or $before.Contains('zhTwSidecarPath')) {
     Assert-ApplySidecarAbsent $workset $before $recordedStagingRoot $stagedPath
     $before.units = @($before.units | Where-Object { -not $_['conditionalZhTwSidecar'] })
 }
 Assert-LocalizationWorksetPassthroughCoverage -Prefixes $before['gameLocalizedPassthroughPrefixes'] `
     -Units (@($before.units) + @($workset.units | ForEach-Object { $_.old }))
+$termEdit = $null
 if ($terminologyRequested) {
     $oldObject = "${ExpectedBaseOid}^{commit}:" + $workset.old.path
     $oldBytes = Get-LocalizationGitBlobBytes -WorkingDirectory $repositoryFull -Object $oldObject -HeartbeatAction $HeartbeatAction
-    $oldDocument = Get-LuaLocalizationDocument -Bytes $oldBytes -DisplayPath $workset.old.path -SourceId $workset.sourceId -HeartbeatAction $HeartbeatAction -ReviewedLocator $reviewedLocator
+    $oldDocument = Get-LuaLocalizationDocument -Bytes $oldBytes -DisplayPath $workset.old.path -SourceId $workset.sourceId -HeartbeatAction $HeartbeatAction -ReviewedLocator $reviewedLocator -SyntaxCompilerForTest $SyntaxCompilerForTest -LuaJitPath $LuaJitPath
     Assert-LocalizationDocumentMetadata -Document $oldDocument -Expected $workset.old -Label 'OLD metadata differs from the immutable base blob'
     Assert-LocalizationDocumentMetadata -Document $before -Expected $workset.new -Label 'NEW metadata differs from raw NEW evidence'
     $termEdit = Get-ReviewedTerminologyEdit -Request $terminology -Workset $workset -OldDocument $oldDocument -NewDocument $before -NewBytes $originalBytes
+    if ($alreadyWritten) { Assert-ApplyCoverage $workset $currentBytes -ReviewedTerminologyEdit $termEdit }
 }
 $beforeById = [Collections.Generic.Dictionary[string, object]]::new([StringComparer]::Ordinal)
 foreach ($unit in @($before.units)) {
@@ -509,7 +545,8 @@ if ($terminologyRequested) {
 }
 
 $updatedBytes = Invoke-ByteEdits -Bytes $originalBytes -Edits @($edits)
-$after = Get-LuaLocalizationDocument -Bytes $updatedBytes -DisplayPath $stagedPath -SourceId ([string]$workset.sourceId) -HeartbeatAction $HeartbeatAction
+$after = Get-LuaLocalizationDocument -Bytes $updatedBytes -DisplayPath $stagedPath -SourceId ([string]$workset.sourceId) -HeartbeatAction $HeartbeatAction -SyntaxCompilerForTest $SyntaxCompilerForTest -LuaJitPath $LuaJitPath
+Assert-ApplyCoverage $workset $updatedBytes -ReviewedTerminologyEdit $termEdit
 if ([bool]$after.bom -ne [bool]$workset.new.bom -or [string]$after.newline -cne [string]$workset.new.newline) {
     throw 'Localization apply changed the immutable NEW BOM or newline style.'
 }
@@ -581,6 +618,6 @@ if ($workset.apply.status -ceq 'pending') {
     Assert-NoReparsePath -Path $worksetFull -Root $worksetRunRoot
     Write-AtomicJson -Path $worksetFull -Value $workset
 }
-$result = [ordered]@{ result = 'passed'; status = 'applied'; idempotent = $alreadyWritten; path = $stagedPath; sha256 = $workset.apply.outputSha256; editCount = $serializedEdits.Count; worksetSha256 = Get-FileSha256 -Path $worksetFull }
+$result = [ordered]@{ result = 'passed'; coverageAssurance = if ($workset.new.Contains('coverage')) { 'document-proof-v2' } else { 'legacy-no-document-proof' }; status = 'applied'; idempotent = $alreadyWritten; path = $stagedPath; sha256 = $workset.apply.outputSha256; editCount = $serializedEdits.Count; worksetSha256 = Get-FileSha256 -Path $worksetFull }
 if ($terminologyRequested) { $result.terminologyCorrection = $pendingApply.terminologyCorrection }
 Write-Result -Value $result

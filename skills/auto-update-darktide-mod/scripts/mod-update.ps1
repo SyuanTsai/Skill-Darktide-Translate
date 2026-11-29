@@ -12,6 +12,7 @@ param(
     [string] $RepositoryRoot,
 
     [string] $StatePath,
+    [string] $LuaJitPath,
     [string] $ArchivePath,
     [string] $ModDirectory,
     [ValidateScript({
@@ -2758,7 +2759,7 @@ function Assert-Schema15BaseLocalizationEligibility {
     foreach ($path in $localizationPaths) {
         $blobOid = (Invoke-Git -WorkingDirectory $Repository -Arguments @('rev-parse', ('{0}:{1}' -f ([string]$BaseOid), ([string]$path)))).output.Trim()
         $bytes = Get-GitBlobBytes -WorkingDirectory $Repository -Object $blobOid
-        $document = Get-LuaLocalizationDocument -Bytes $bytes -SourceId $path -HeartbeatAction { Update-ActiveReservationHeartbeat }
+        $document = Get-LuaLocalizationDocument -Bytes $bytes -SourceId $path -HeartbeatAction { Update-ActiveReservationHeartbeat } -LuaJitPath $LuaJitPath
         if (@($document.units).Count -eq 0 -and [bool]$document.isIoDofileOnlyLoader) {
             throw "AUTOMATION_EXCLUDED: localization_entry_is_loader ($path)"
         }
@@ -4016,6 +4017,7 @@ function Invoke-LocalizationWorkset {
     $null = Assert-NoReparseTree -Path $stagingModRoot -Root ([string]$State.runRoot) -Label 'Localization workset staging tree'
     $generator = Join-Path $PSScriptRoot 'New-LocalizationWorkset.ps1'
     $generationParameters = @{
+        LuaJitPath = $LuaJitPath
         RepositoryRoot = [string]$State.repositoryRoot
         BaseOid = [string]$State.baseOid
         ModRelativePath = [string]$State.modRelativePath
@@ -4042,6 +4044,9 @@ function Invoke-LocalizationWorkset {
             ExpectedModRelativePath = [string]$State.modRelativePath
         }
         $generationParameters.SourceId = 'nexus-' + (ConvertTo-InvariantString $terminologyParameters.ExpectedNexusId)
+        foreach ($name in @('TerminologyRequestPath', 'ExpectedNexusId', 'ExpectedMainFileId')) {
+            $generationParameters[$name] = $terminologyParameters[$name]
+        }
     }
     if ($script:PSBoundParameters.ContainsKey('TranslationMode')) { $generationParameters.TranslationMode = $TranslationMode }
     if ($script:PSBoundParameters.ContainsKey('ModelId')) { $generationParameters.ModelId = $ModelId }
@@ -4097,7 +4102,7 @@ function Invoke-LocalizationWorkset {
         $terminologyParameters.NewPath = $rawPath
     }
     $applier = Join-Path $PSScriptRoot 'Apply-LocalizationWorkset.ps1'
-    $applied = & $applier -WorksetPath $worksetPath @terminologyParameters -HeartbeatAction { Update-ActiveReservationHeartbeat } -PassThru
+    $applied = & $applier -LuaJitPath $LuaJitPath -WorksetPath $worksetPath @terminologyParameters -HeartbeatAction { Update-ActiveReservationHeartbeat } -PassThru
     if ($applied.result -cne 'passed') { throw 'Localization workset apply did not pass.' }
     $null = Assert-NoReparsePath -Path $worksetPath -Root ([string]$State.repositoryRoot) -Label 'Applied localization workset'
     $workset = Get-Content -LiteralPath $worksetPath -Raw | ConvertFrom-Json -AsHashtable
@@ -4250,7 +4255,7 @@ function Invoke-Localization {
         if ($indexedSha -ne [string]$file.indexedSha256) { throw 'Localization indexedSha256 does not match the Git-normalized source.' }
         $mergedBytes = Invoke-ApprovedSpans -IndexedBytes $indexedBytes -ApprovedSpans @($file.approvedSpans)
         try {
-            $null = Get-LuaLocalizationDocument -Bytes $mergedBytes -DisplayPath $relative -SourceId $relative -HeartbeatAction { Update-ActiveReservationHeartbeat }
+            $null = Get-LuaLocalizationDocument -Bytes $mergedBytes -DisplayPath $relative -SourceId $relative -HeartbeatAction { Update-ActiveReservationHeartbeat } -LuaJitPath $LuaJitPath
         }
         catch {
             throw ('Merged Schema 14 localization structure is invalid: {0}' -f ([string]($_.Exception.Message)))
@@ -4945,7 +4950,7 @@ function Invoke-BuildCommits {
 
         $State.waitingReason = $null
         $validator = Join-Path $PSScriptRoot 'Test-ModUpdateCandidate.ps1'
-        $securityValidation = & $validator -StatePath $State.statePath -SecurityPayloadOnly -HeartbeatAction { Update-ActiveReservationHeartbeat } -PassThru
+        $securityValidation = & $validator -LuaJitPath $LuaJitPath -StatePath $State.statePath -SecurityPayloadOnly -HeartbeatAction { Update-ActiveReservationHeartbeat } -PassThru
         if ($securityValidation.result -ne 'passed') { throw 'Independent pre-commit payload security validation rejected the run.' }
         $State.securityPrecommitValidation = [ordered]@{
             path = $securityValidation.path; sha256 = $securityValidation.sha256; result = $securityValidation.result
@@ -5267,7 +5272,7 @@ function Invoke-Validate {
     if ($completed -and $State.candidateGate.status -eq 'passed') { return $completed }
     $stage = Start-Stage -Name 'validate'
     if ([string]$State.candidateGate.status -cne 'passed') {
-        $result = & $validator -StatePath $State.statePath -HeartbeatAction { Update-ActiveReservationHeartbeat } -PassThru
+        $result = & $validator -LuaJitPath $LuaJitPath -StatePath $State.statePath -HeartbeatAction { Update-ActiveReservationHeartbeat } -PassThru
         $State = Read-State -Path $State.statePath
         if ($result.result -ne 'passed') { throw 'Independent Final Candidate Gate rejected the candidate.' }
         if (Repair-SuccessfulCandidateGateState -State $State) {
@@ -5532,7 +5537,7 @@ function Invoke-ReviewSnapshot {
     $completed = Get-CompletedStageResult -State $State -Name 'review-snapshot'
     if ($completed) {
         $validator = Join-Path $PSScriptRoot 'Test-ModUpdateCandidate.ps1'
-        $completion = & $validator -StatePath $State.statePath -ReviewCompletion -CheckOnly -HeartbeatAction { Update-ActiveReservationHeartbeat } -PassThru
+        $completion = & $validator -LuaJitPath $LuaJitPath -StatePath $State.statePath -ReviewCompletion -CheckOnly -HeartbeatAction { Update-ActiveReservationHeartbeat } -PassThru
         if ($completion.result -ne 'passed') { throw 'Independent Review completion revalidation rejected the current F.' }
         $null = Assert-PublishedPrAtF -State $State
         if ($State.status -ne 'awaiting-user-merge') {
@@ -5643,7 +5648,7 @@ function Invoke-ReviewSnapshot {
     $State.reviewedOid = $State.evidenceChain.fOid
     Save-State -State $State
     $validator = Join-Path $PSScriptRoot 'Test-ModUpdateCandidate.ps1'
-    $completion = & $validator -StatePath $State.statePath -ReviewCompletion -HeartbeatAction { Update-ActiveReservationHeartbeat } -PassThru
+    $completion = & $validator -LuaJitPath $LuaJitPath -StatePath $State.statePath -ReviewCompletion -HeartbeatAction { Update-ActiveReservationHeartbeat } -PassThru
     if ($completion.result -ne 'passed') { throw 'Independent Review completion validation rejected the current F.' }
     $State.status = 'awaiting-user-merge'
     Complete-Stage -State $State -Context $stage -ArtifactSha256 $completion.sha256 -Data ([ordered]@{ externalReview = $State.externalReview; reviewSnapshot = $State.reviewSnapshot; localReview = $State.localReview; completionValidation = $completion })

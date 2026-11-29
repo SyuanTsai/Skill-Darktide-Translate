@@ -14,7 +14,13 @@ param(
     [string] $TranslationMode = 'update',
     [ValidateNotNullOrEmpty()][string] $ModelId,
     [switch] $ReviewPositionalLabelChanges,
+    [string] $DynamicListMapPath,
+    [string] $TerminologyRequestPath,
+    [long] $ExpectedNexusId,
+    [long] $ExpectedMainFileId,
     [scriptblock] $HeartbeatAction,
+    [scriptblock] $SyntaxCompilerForTest,
+    [string] $LuaJitPath,
     [switch] $PassThru
 )
 
@@ -24,6 +30,7 @@ $ErrorActionPreference = 'Stop'
 Import-Module (Join-Path $PSScriptRoot 'LuaLocalizationScanner.psm1') -Force
 Import-Module (Join-Path $PSScriptRoot 'PathSafety.psm1') -Force -ErrorAction Stop
 Import-Module (Join-Path $PSScriptRoot 'LocalizationWorksetContract.psm1') -Force -ErrorAction Stop
+Import-Module (Join-Path $PSScriptRoot 'LocalizationCoverage.psm1') -Force -ErrorAction Stop
 
 function Invoke-Heartbeat { if ($HeartbeatAction) { $null = & $HeartbeatAction } }
 
@@ -283,6 +290,9 @@ if ($existingWorkset) {
         }
     }
 }
+if ($existingWorkset -and $existingWorkset.new.Contains('coverage') -and $existingWorkset.new.coverage.version -ne 2) {
+    throw 'Legacy localization coverage: regenerate the workset for document proof v2.'
+}
 if ($existingWorkset -and [string]$existingWorkset.status -in @('applying', 'applied')) {
     if ([string]$existingWorkset.baseOid -cne $resolvedBaseOid -or [string]$existingWorkset.sourceId -cne $sourceIdentity -or
         [string]$existingWorkset.modRelativePath -cne $normalizedModPath) {
@@ -318,7 +328,54 @@ if ($existingWorkset -and [string]$existingWorkset.status -in @('applying', 'app
         ($existingNewSha -ceq [string]$existingWorkset.apply.outputSha256 -and $existingNewBytes.LongLength -ne [int64]$existingWorkset.apply.outputSize)) {
         throw 'Existing applying or applied localization workset output changed.'
     }
-    Write-Result -Value ([ordered]@{ result = 'passed'; status = [string]$existingWorkset.status; idempotent = $true; path = $outputFull; sha256 = Get-FileSha256 -Path $outputFull; unitCount = @($existingWorkset.units).Count })
+    if ($existingWorkset.new.Contains('coverage')) {
+        $proofOldBytes = Get-LocalizationGitBlobBytes -WorkingDirectory $repository -Object ($resolvedBaseOid + ':' + $existingWorkset.old.path) -HeartbeatAction $HeartbeatAction
+        $proofNewBytes = [Convert]::FromBase64String($existingWorkset.new.coverageInputBase64)
+        if ((Get-Sha256Bytes $proofOldBytes) -cne $existingWorkset.old.sha256 -or
+            (Get-Sha256Bytes $proofNewBytes) -cne $existingWorkset.new.sha256) { throw 'Localization coverage source snapshot hash mismatch.' }
+        $proofOld = Get-LuaLocalizationDocument -Bytes $proofOldBytes -SourceId $sourceIdentity -SyntaxCompilerForTest $SyntaxCompilerForTest -LuaJitPath $LuaJitPath
+        $proofNew = Get-LuaLocalizationDocument -Bytes $proofNewBytes -SourceId $sourceIdentity -SyntaxCompilerForTest $SyntaxCompilerForTest -LuaJitPath $LuaJitPath
+        $proofOutput = Get-LuaLocalizationDocument -Bytes $existingNewBytes -SourceId $sourceIdentity -SyntaxCompilerForTest $SyntaxCompilerForTest -LuaJitPath $LuaJitPath
+        Assert-LocalizationSourceCoverage $existingWorkset.old.coverage $proofOld 'OLD'
+        Assert-LocalizationSourceCoverage $existingWorkset.new.coverage $proofNew 'NEW' $proofOld
+        $proofCoverage = Get-LocalizationSourceCoverage $proofOutput $null $proofNew
+        Assert-LocalizationSourceCoverage $proofCoverage $proofOutput 'OUTPUT' $proofNew
+        $termEdit = $null
+        $terminologyRequested = @('TerminologyRequestPath', 'ExpectedNexusId', 'ExpectedMainFileId').Where({ $PSBoundParameters.ContainsKey($_) }).Count -gt 0
+        $recordedTerminology = $existingWorkset.apply.Contains('terminologyCorrection')
+        if ($recordedTerminology -ne $terminologyRequested -or
+            (-not $terminologyRequested -and @($existingWorkset.apply.edits | Where-Object operation -CEQ 'TERMINOLOGY_REPLACE').Count)) {
+            throw 'Repeated New requires the same reviewed terminology request and trusted Nexus and MAIN file IDs.'
+        }
+        if ($terminologyRequested) {
+            $runRoot = Split-Path -Parent $outputParent
+            $requestFull = Assert-ContainedPath -Candidate $TerminologyRequestPath -Root $runRoot
+            Assert-NoReparsePath -Path $requestFull -Root $runRoot
+            $targetSha = Get-Sha256Bytes ([Text.Encoding]::UTF8.GetBytes($existingWorkset.old.path))
+            $rawPath = Join-Path $runRoot ('artifacts/localization/' + $targetSha.Substring(0, 16) + '/new.lua')
+            Assert-NoReparsePath -Path $rawPath -Root $runRoot
+            $request = Get-ReviewedTerminologyContext -Workset $existingWorkset -RequestPath $requestFull -RawNewPath $rawPath `
+                -RunRoot $runRoot -BaseOid $resolvedBaseOid -ModRelativePath $normalizedModPath -NexusId $ExpectedNexusId -MainFileId $ExpectedMainFileId
+            Assert-LocalizationTranslationBinding -Binding $existingWorkset.translationBinding -RepositoryRoot $repository `
+                -BaseOid $resolvedBaseOid -ModRelativePath $normalizedModPath -HeartbeatAction $HeartbeatAction
+            if ((Get-Sha256Bytes (Read-FileBytesWithHeartbeat $rawPath)) -cne $existingWorkset.new.sha256 -or
+                $request.requestSha256 -cne $existingWorkset.apply.terminologyCorrection.requestSha256) {
+                throw 'Repeated New reviewed terminology request or raw NEW evidence changed.'
+            }
+            $locator = $request.terminologyCorrection
+            $proofOld = Get-LuaLocalizationDocument -Bytes $proofOldBytes -SourceId $sourceIdentity -ReviewedLocator $locator -SyntaxCompilerForTest $SyntaxCompilerForTest -LuaJitPath $LuaJitPath
+            $proofNew = Get-LuaLocalizationDocument -Bytes $proofNewBytes -SourceId $sourceIdentity -ReviewedLocator $locator -SyntaxCompilerForTest $SyntaxCompilerForTest -LuaJitPath $LuaJitPath
+            $termEdit = Get-ReviewedTerminologyEdit -Request $request -Workset $existingWorkset -OldDocument $proofOld -NewDocument $proofNew -NewBytes $proofNewBytes
+        }
+        # Pending application can still contain raw NEW. Validate survival only
+        # when these bytes are the recorded output, as Apply does on retry.
+        if ($existingNewSha -ceq [string]$existingWorkset.apply.outputSha256) {
+            $newCoverage = Get-LocalizationSourceCoverage $proofNew $null $proofOld
+            Assert-LocalizationZhTwSurvival $proofOld.units $proofNew.units $proofOutput.units -Recorded $existingWorkset.new.zhTwSurvival `
+                -ReviewSimplifiedChanges:($existingWorkset['positionalLabelReview'] -ceq 'zh-cn-changes') -ReviewedTerminologyEdit $termEdit -NewCoverage $newCoverage
+        }
+    }
+    Write-Result -Value ([ordered]@{ result = 'passed'; coverageAssurance = if ($existingWorkset.new.Contains('coverage')) { 'document-proof-v2' } else { 'legacy-no-document-proof' }; status = [string]$existingWorkset.status; idempotent = $true; path = $outputFull; sha256 = Get-FileSha256 -Path $outputFull; unitCount = @($existingWorkset.units).Count })
     return
 }
 
@@ -344,15 +401,21 @@ Assert-NoReparsePath -Path $newPath -Root $stagingRoot
 $oldPath = [string]$oldPaths[0]
 $oldBytes = Get-LocalizationGitBlobBytes -WorkingDirectory $repository -Object ('{0}:{1}' -f ([string]$resolvedBaseOid), ([string]$oldPath)) -HeartbeatAction $HeartbeatAction
 $newBytes = Read-FileBytesWithHeartbeat -Path $newPath
-$oldDocument = Get-LuaLocalizationDocument -Bytes $oldBytes -DisplayPath $oldPath -SourceId $sourceIdentity -HeartbeatAction $HeartbeatAction
-$newDocument = Get-LuaLocalizationDocument -Bytes $newBytes -DisplayPath $newPath -SourceId $sourceIdentity -HeartbeatAction $HeartbeatAction
+$oldDocument = Get-LuaLocalizationDocument -Bytes $oldBytes -DisplayPath $oldPath -SourceId $sourceIdentity -HeartbeatAction $HeartbeatAction -SyntaxCompilerForTest $SyntaxCompilerForTest -LuaJitPath $LuaJitPath
+$newDocument = Get-LuaLocalizationDocument -Bytes $newBytes -DisplayPath $newPath -SourceId $sourceIdentity -HeartbeatAction $HeartbeatAction -SyntaxCompilerForTest $SyntaxCompilerForTest -LuaJitPath $LuaJitPath
 
 if (@($oldDocument.units).Count -eq 0 -and @($newDocument.units).Count -eq 0 -and
     [bool]$oldDocument.isIoDofileOnlyLoader -and [bool]$newDocument.isIoDofileOnlyLoader) {
     Write-Result -Value ([ordered]@{ result = 'excluded'; status = 'automation-excluded'; reason = 'localization_entry_is_loader'; sourceId = $sourceIdentity })
     return
 }
-if (@($oldDocument.units).Count -eq 0 -or @($newDocument.units).Count -eq 0) {
+# Even a wholly unrecognized document needs hash-bound BLOCKED coverage evidence
+# so Apply and Receipt can independently reject it, rather than losing the reason
+# in an early result with no reviewable workset.
+if ($oldDocument.units.Count -eq 0 -and $newDocument.units.Count -eq 0 -and
+    $oldDocument.sourceInventory.languageFieldsOutsideUnits.Count -eq 0 -and
+    $newDocument.sourceInventory.languageFieldsOutsideUnits.Count -eq 0) {
+    # Preserve the existing no-localization-entry result (InterT42).
     Write-Result -Value ([ordered]@{ result = 'blocked'; status = 'blocked'; reason = 'localization_structure_not_static'; sourceId = $sourceIdentity })
     return
 }
@@ -375,7 +438,7 @@ if ($newDocument.Contains('zhTwSidecarPath')) {
         Assert-NoReparsePath -Path $sidecarPath -Root $stagingRoot -AllowMissing
         if (Test-Path -LiteralPath $sidecarPath -PathType Leaf) {
             $sidecarBytes = Read-FileBytesWithHeartbeat -Path $sidecarPath
-            $sidecar = Get-LuaLocalizationDocument -Bytes $sidecarBytes -DisplayPath $sidecarPath -SourceId $sourceIdentity -ZhTwSidecar -HeartbeatAction $HeartbeatAction
+            $sidecar = Get-LuaLocalizationDocument -Bytes $sidecarBytes -DisplayPath $sidecarPath -SourceId $sourceIdentity -ZhTwSidecar -HeartbeatAction $HeartbeatAction -SyntaxCompilerForTest $SyntaxCompilerForTest -LuaJitPath $LuaJitPath
             $sidecarEvidence = [ordered]@{
                 loaderPath = $loaderPath; path = $sidecarPath; sha256 = $sidecar.sha256
                 size = $sidecar.size; blockedReason = $sidecar.blockedReason
@@ -402,6 +465,7 @@ if ($oldSidecar -and $newSidecar -and (Test-LocalizationWorksetStagedSidecarAbse
 $oldById = [Collections.Generic.Dictionary[string, object]]::new([StringComparer]::Ordinal)
 foreach ($unit in @($oldDocument.units)) { $oldById[[string]$unit.unitId] = $unit }
 $newById = [Collections.Generic.Dictionary[string, object]]::new([StringComparer]::Ordinal)
+$newKeyPaths = [Collections.Generic.HashSet[string]]::new([string[]]$newDocument.sourceInventory.keyPaths, [StringComparer]::Ordinal)
 $newOutputKeys = [Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
 $sharedOffsets = Get-LocalizationWorksetSharedTableOffsets -Units $newDocument.units
 foreach ($unit in @($newDocument.units)) {
@@ -420,7 +484,13 @@ foreach ($newUnit in @($newDocument.units)) {
     $records.Add((New-UnitRecord -OldUnit $oldUnit -NewUnit $newUnit -SharedNewTable:$shared -Sidecar $sidecar -ReviewSimplifiedChanges:$reviewSimplified))
 }
 foreach ($oldUnit in @($oldDocument.units)) {
-    if (-not $newById.ContainsKey([string]$oldUnit.unitId)) { $records.Add((New-UnitRecord -OldUnit $oldUnit -NewUnit $null)) }
+    if (-not $newById.ContainsKey([string]$oldUnit.unitId)) {
+        $record = New-UnitRecord -OldUnit $oldUnit -NewUnit $null
+        if ($newKeyPaths.Contains($oldUnit.containerPath + '.' + $oldUnit.key)) {
+            $record.changeType = 'blocked'; $record.action = 'BLOCKED'; $record.blockedReason = 'localization_key_no_longer_unit'
+        }
+        $records.Add($record)
+    }
 }
 $counts = [ordered]@{}
 foreach ($name in @('unchanged', 'localized_source', 'missing_zh_tw', 'zh_tw_only_changed', 'source_changed_translation_unchanged', 'source_and_translation_changed', 'new_key', 'deleted_key', 'blocked')) {
@@ -440,6 +510,19 @@ $workset = [ordered]@{
     units = @($records)
 }
 if ($null -ne $sidecarEvidence) { $workset.new.zhTwSidecar = $sidecarEvidence }
+# Add evidence within the existing immutable OLD/NEW contract; retain legacy contracts.
+if ($null -eq $existingWorkset -or $existingWorkset.new.Contains('coverage')) {
+    if (-not $DynamicListMapPath -and $null -ne $existingWorkset -and $null -ne $existingWorkset.new.coverage.dynamicList) {
+        $DynamicListMapPath = $existingWorkset.new.coverage.dynamicList.path
+    }
+    $dynamicList = Get-LocalizationDynamicListEvidence $DynamicListMapPath
+    $workset.old.coverage = Get-LocalizationSourceCoverage $oldDocument $dynamicList
+    $workset.new.coverage = Get-LocalizationSourceCoverage $newDocument $dynamicList $oldDocument
+    $workset.old.repositoryRoot = $repository
+    $workset.new.coverageInputBase64 = [Convert]::ToBase64String($newBytes)
+    $workset.new.zhTwSurvival = @(Get-LocalizationZhTwSurvival $oldDocument.units $newDocument.units -ReviewSimplifiedChanges:$reviewSimplified -NewCoverage $workset.new.coverage)
+    if ($workset.old.coverage.blockedReasons.Count -or $workset.new.coverage.blockedReasons.Count) { $workset.status = 'blocked' }
+}
 if ($workset.generatorVersion -eq 2) {
     $workset.translationBinding = Get-LocalizationTranslationBinding `
         -SkillRoot (Split-Path -Parent $PSScriptRoot) -RepositoryRoot $repository -BaseOid $resolvedBaseOid `
@@ -447,9 +530,21 @@ if ($workset.generatorVersion -eq 2) {
 }
 if ($reviewSimplified) { $workset.positionalLabelReview = 'zh-cn-changes' }
 $workset.immutableContractSha256 = Get-ImmutableWorksetContractSha256 -Workset $workset
+$blockedExplanation = if ($workset.status -ceq 'blocked') {
+    $reasons = @($records | Where-Object blockedReason | ForEach-Object { $_.key + ': ' + $_.blockedReason })
+    foreach ($side in @('old', 'new')) {
+        if ($workset[$side].Contains('coverage')) {
+            $reasons += @($workset[$side].coverage.blockedReasons | ForEach-Object { $side + ': ' + $_ })
+        }
+    }
+    $reasons -join '; '
+}
 
 if ($existingWorkset) {
     $existing = $existingWorkset
+    if ($workset.status -ceq 'blocked' -and $existing.status -cne 'blocked') {
+        throw "Localization source coverage BLOCKED: $blockedExplanation"
+    }
     if ($existing.baseOid -cne $workset.baseOid -or $existing.sourceId -cne $workset.sourceId -or
         $existing.old.sha256 -cne $workset.old.sha256 -or $existing.new.sha256 -cne $workset.new.sha256) {
         throw 'Existing localization workset belongs to a different immutable input tuple.'
@@ -459,10 +554,10 @@ if ($existingWorkset) {
         [string]$existing.immutableContractSha256 -cne [string]$workset.immutableContractSha256) {
         throw 'Existing localization workset immutable contract changed.'
     }
-    Write-Result -Value ([ordered]@{ result = 'passed'; status = $existing.status; idempotent = $true; path = $outputFull; sha256 = Get-FileSha256 -Path $outputFull; unitCount = @($existing.units).Count })
+    Write-Result -Value ([ordered]@{ result = 'passed'; coverageAssurance = if ($existing.new.Contains('coverage') -and $existing.new.coverage.version -eq 2) { 'document-proof-v2' } else { 'legacy-no-document-proof' }; status = $existing.status; reason = $blockedExplanation; idempotent = $true; path = $outputFull; sha256 = Get-FileSha256 -Path $outputFull; unitCount = @($existing.units).Count })
     return
 }
 Assert-NoReparsePath -Path $outputParent -Root $repository
 Assert-NoReparsePath -Path $outputFull -Root $repository -AllowMissing
 Write-AtomicJson -Path $outputFull -Value $workset
-Write-Result -Value ([ordered]@{ result = 'passed'; status = $workset.status; idempotent = $false; path = $outputFull; sha256 = Get-FileSha256 -Path $outputFull; unitCount = $records.Count; counts = $counts })
+Write-Result -Value ([ordered]@{ result = 'passed'; coverageAssurance = if ($workset.new.Contains('coverage') -and $workset.new.coverage.version -eq 2) { 'document-proof-v2' } else { 'legacy-no-document-proof' }; status = $workset.status; reason = $blockedExplanation; idempotent = $false; path = $outputFull; sha256 = Get-FileSha256 -Path $outputFull; unitCount = $records.Count; counts = $counts })

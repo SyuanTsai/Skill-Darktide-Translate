@@ -17,6 +17,8 @@ finally {
 
 Describe 'Deterministic Darktide MOD update automation' {
     BeforeAll {
+        # Explicit fake compiler for consumer-gate localization fixtures.
+        $PSDefaultParameterValues = @{ "*:SyntaxCompilerForTest" = { { "valid" } } }
         $repoRoot = Split-Path -Parent $PSScriptRoot
         . (Join-Path $PSScriptRoot 'TestSupport.ps1')
         $layout = Get-TestRepositoryLayout -RepositoryRoot $repoRoot

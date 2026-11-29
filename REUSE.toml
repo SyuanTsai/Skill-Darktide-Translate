@@ -29,7 +29,7 @@ SPDX-FileCopyrightText = "2026 SyuanTsai"
 SPDX-License-Identifier = "Apache-2.0"
 
 [[annotations]]
-path = "config/*.json"
+path = ["config/*.json", "skills/auto-update-darktide-mod/assets/luajit-pin.json"]
 precedence = "aggregate"
 SPDX-FileCopyrightText = "2026 SyuanTsai"
 SPDX-License-Identifier = "Apache-2.0"

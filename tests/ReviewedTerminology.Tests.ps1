@@ -3,6 +3,8 @@
 
 Describe 'Schema 15 reviewed terminology' {
     BeforeAll {
+        # Consumer gate has no LuaJIT: explicitly inject a successful compiler double.
+        $PSDefaultParameterValues = @{ "*:SyntaxCompilerForTest" = { { "valid" } } }
         . (Join-Path $PSScriptRoot 'TestSupport.ps1')
         $scriptRoot = Join-Path (Split-Path -Parent $PSScriptRoot) 'skills/auto-update-darktide-mod/scripts'
         $applyScript = Join-Path $scriptRoot 'Apply-LocalizationWorkset.ps1'
@@ -251,6 +253,49 @@ $Extra}
         $report.worksetDeletion.status | Should -BeExactly 'deleted'
     }
 
+    # Scenario: New is retried after a reviewed terminology replacement.
+    # Purpose: Require fresh authorization, preserve approved output, and reject rehashed translation loss in all consumers.
+    It 'InterT81_RepeatedNewChecksReviewedTerminologySurvival: <Mutation>' -ForEach @(
+        @{ Mutation = 'missing' }, @{ Mutation = 'wrong' }
+    ) {
+        $f = New-ReviewedTerminologyFixture -PriorText 'OLD_TW' -Translation 'REVIEWED_TW' -NoDrift
+        $p = $f.Parameters
+        (& $applyScript @p).result | Should -BeExactly 'passed'
+        $newParameters = @{
+            RepositoryRoot = $p.RepositoryRoot; BaseOid = $p.ExpectedBaseOid; ModRelativePath = $p.ExpectedModRelativePath
+            StagingModPath = Split-Path -Parent $f.StageFile; OutputPath = $p.WorksetPath; SourceId = 'nexus-592'; PassThru = $true
+        }
+        $generator = Join-Path $scriptRoot 'New-LocalizationWorkset.ps1'
+        { & $generator @newParameters } | Should -Throw '*same reviewed terminology request*'
+        foreach ($name in @('TerminologyRequestPath', 'ExpectedNexusId', 'ExpectedMainFileId')) { $newParameters[$name] = $p[$name] }
+        (& $generator @newParameters).status | Should -BeExactly 'applied'
+        (& $applyScript @p).idempotent | Should -BeTrue
+        $receiptParameters = $p.Clone()
+        Copy-Item $f.StageFile $f.MergedPath
+        $receiptParameters.MergedPath = $f.MergedPath
+        $receiptParameters.RunRoot = $f.RunRoot
+        (& $receiptScript @receiptParameters).result | Should -BeExactly 'passed'
+        $newParameters.ExpectedMainFileId = 9999
+        { & $generator @newParameters } | Should -Throw '*trusted context*'
+        $newParameters.ExpectedMainFileId = $p.ExpectedMainFileId
+        $text = [IO.File]::ReadAllText($f.StageFile)
+        $changed = if ($Mutation -ceq 'missing') { $text.Replace('["zh-tw"] = "REVIEWED_TW",', '') }
+            else { $text.Replace('"REVIEWED_TW"', '"BROKEN"') }
+        $changed | Should -Not -BeExactly $text
+        [IO.File]::WriteAllText($f.StageFile, $changed)
+        Copy-Item $f.StageFile $f.MergedPath
+        $w = Get-Content $p.WorksetPath -Raw | ConvertFrom-Json -AsHashtable
+        $w.apply.outputSha256 = (Get-FileHash $f.StageFile).Hash.ToLowerInvariant()
+        $w.apply.outputSize = ([IO.File]::ReadAllBytes($f.StageFile)).Length
+        $w | ConvertTo-Json -Depth 40 | Set-Content $p.WorksetPath
+        $before = [IO.File]::ReadAllText($p.WorksetPath)
+        { & $generator @newParameters } | Should -Throw '*OLD zh-tw survival failed: staff_circle_enabled*'
+        { & $applyScript @p } | Should -Throw '*OLD zh-tw survival failed: staff_circle_enabled*'
+        { & $receiptScript @receiptParameters } | Should -Throw '*OLD zh-tw survival failed: staff_circle_enabled*'
+        [IO.File]::ReadAllText($p.WorksetPath) | Should -BeExactly $before
+        [IO.File]::ReadAllText($f.StageFile) | Should -BeExactly $changed
+    }
+
     It 'InterT11_PreservesOrdinaryRunnerWorksetAndBytes' {
         # Given
         $fixture = New-ReviewedRunnerFixture -Ordinary
@@ -336,6 +381,45 @@ $Extra}
         $workset.immutableContractSha256 | Should -BeExactly $priorWorkset.immutableContractSha256
         (ConvertTo-Json -InputObject $workset.units -Depth 20 -Compress) |
             Should -BeExactly (ConvertTo-Json -InputObject $priorWorkset.units -Depth 20 -Compress)
+    }
+
+    # Scenario: A single unchanged unit has an approved terminology correction and coverage evidence.
+    # Purpose: Preserve OLD inventory while allowing only the reviewed replacement through all consumers.
+    It 'InterT13_PreservesCoverageWithReviewedTerminologyAcrossApplyReceiptAndRetry' {
+        $fixture = New-ReviewedTerminologyFixture -OldSource Staff -PriorText '杖' -Translation '法杖' -NoDrift
+        $parameters = $fixture.Parameters
+        $fixture.Workset.new.zhTwSurvival.Count | Should -Be 3
+        @($fixture.Workset.new.zhTwSurvival | Where-Object reason -CNE 'preserve_old_zh_tw').Count | Should -Be 0
+        $expected = $fixture.NewText.Replace('["zh-tw"] = "杖", fr', '["zh-tw"] = "法杖", fr')
+        (& $applyScript @parameters).result | Should -BeExactly 'passed'
+        [IO.File]::ReadAllText($fixture.StageFile) | Should -BeExactly $expected
+        [IO.File]::Copy($fixture.StageFile, $fixture.MergedPath)
+        (& $receiptScript @parameters -RunRoot $fixture.RunRoot -MergedPath $fixture.MergedPath).result | Should -BeExactly 'passed'
+        (& $applyScript @parameters).idempotent | Should -BeTrue
+        [IO.File]::ReadAllText($fixture.StageFile) | Should -BeExactly $expected
+    }
+
+    # Scenario: Output hashes are forged after changing an unapproved unit or the approved result.
+    # Purpose: Receipt and already-written Apply must enforce unit-scoped, exact terminology survival.
+    It 'InterT14_RejectsUnapprovedOutputDespiteReviewedTerminology: <label>' -ForEach @(
+        @{ label = 'other unit'; From = 'unselected = { en = "Same", ["zh-tw"] = "杖"'; To = 'unselected = { en = "Same", ["zh-tw"] = "法杖"'; Reason = '*unselected*lost its original translation*' }
+        @{ label = 'selected unit'; From = '["zh-tw"] = "法杖", fr'; To = '["zh-tw"] = "未核准", fr'; Reason = '*staff_circle_enabled*differs from reviewed terminology replacement*' }
+    ) {
+        $fixture = New-ReviewedTerminologyFixture -OldSource Staff -PriorText '杖' -Translation '法杖' -NoDrift
+        $parameters = $fixture.Parameters
+        $null = & $applyScript @parameters
+        $text = [IO.File]::ReadAllText($fixture.StageFile)
+        $text.Contains($From) | Should -BeTrue
+        [IO.File]::WriteAllText($fixture.StageFile, $text.Replace($From, $To), [Text.UTF8Encoding]::new($true))
+        [IO.File]::Copy($fixture.StageFile, $fixture.MergedPath)
+        $w = Get-Content $parameters.WorksetPath -Raw | ConvertFrom-Json -AsHashtable
+        $w.apply.outputSha256 = (Get-FileHash $fixture.StageFile).Hash.ToLowerInvariant()
+        $w.apply.outputSize = ([IO.File]::ReadAllBytes($fixture.StageFile)).Length
+        $w | ConvertTo-Json -Depth 40 | Set-Content $parameters.WorksetPath -NoNewline
+        $before = (Get-FileHash $parameters.WorksetPath).Hash
+        { & $applyScript @parameters } | Should -Throw $Reason
+        { & $receiptScript @parameters -RunRoot $fixture.RunRoot -MergedPath $fixture.MergedPath } | Should -Throw $Reason
+        (Get-FileHash $parameters.WorksetPath).Hash | Should -BeExactly $before
     }
 
     # Scenario: InterT02 applies the workset using only the ordinary entry points.
@@ -438,16 +522,25 @@ $Extra}
         @{ label = 'concatenated source'; fixtureArgs = @{ OldSource = 'Trauma" .. " Staff Effect?' }; expectedMessage = '*quoted Lua literal*' }
         @{ label = 'concatenated translation'; fixtureArgs = @{ PriorText = '震盪杖" .. "特效？' }; expectedMessage = '*quoted Lua literal*' }
         @{ label = 'non-UTF-8 escape'; fixtureArgs = @{ PriorText = '震盪杖\xFF特效？' }; expectedMessage = '*decodes as UTF-8*' }
-        @{ label = 'duplicate unit'; fixtureArgs = @{ Extra = 'staff_circle_enabled = { en = "Trauma Staff Effect?", ["zh-tw"] = "震盪杖特效？" },' }; expectedMessage = '*ambiguous*' }
-        @{ label = 'duplicate scalar key'; fixtureArgs = @{ Extra = '["staff_circle_enabled"] = false,' }; expectedMessage = '*ambiguous*' }
-        @{ label = 'computed key'; fixtureArgs = @{ Extra = '[unknownKey] = false,' }; expectedMessage = '*ambiguous computed Lua key*' }
+        @{ label = 'duplicate unit'; fixtureArgs = @{ Extra = 'staff_circle_enabled = { en = "Trauma Staff Effect?", ["zh-tw"] = "震盪杖特效？" },' }; expectedMessage = '*Blocked localization workset*' }
+        @{ label = 'duplicate scalar key'; fixtureArgs = @{ Extra = '["staff_circle_enabled"] = false,' }; expectedMessage = '*Blocked localization workset*' }
+        @{ label = 'computed key'; fixtureArgs = @{ Extra = '[unknownKey] = false,' }; expectedMessage = '*Blocked localization workset*' }
     ) {
         # Given
         $fixture = New-ReviewedTerminologyFixture @fixtureArgs
         $parameters = $fixture.Parameters
+        $beforeHash = (Get-FileHash -LiteralPath $fixture.StageFile).Hash
+        if ($label -cin @('computed key', 'duplicate unit', 'duplicate scalar key')) {
+            # Document proof rejects ambiguous keys before terminology locator resolution.
+            $workset = Get-Content -LiteralPath $parameters.WorksetPath -Raw | ConvertFrom-Json -AsHashtable
+            $workset.status | Should -BeExactly 'blocked'
+            $reason = if ($label -ceq 'computed key') { 'unproven_computed_key' } else { 'duplicate_static_key' }
+            @($workset.new.coverage.unprovenFields).reason | Should -Contain $reason
+        }
 
         # When / Then
         { & $applyScript @parameters } | Should -Throw $expectedMessage
+        (Get-FileHash -LiteralPath $fixture.StageFile).Hash | Should -BeExactly $beforeHash
     }
 
     # Scenario: InterT06 presents an explicit translation that changes existing protected structure.

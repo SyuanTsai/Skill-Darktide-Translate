@@ -13,6 +13,8 @@ param(
     [string] $ExpectedModRelativePath,
     [string] $ExpectedUpstreamOid,
     [scriptblock] $HeartbeatAction,
+    [scriptblock] $SyntaxCompilerForTest,
+    [string] $LuaJitPath,
     [switch] $PassThru,
     [string] $TerminologyRequestPath,
     [long] $ExpectedNexusId,
@@ -25,6 +27,7 @@ $ErrorActionPreference = 'Stop'
 Import-Module (Join-Path $PSScriptRoot 'LuaLocalizationScanner.psm1') -Force
 Import-Module (Join-Path $PSScriptRoot 'PathSafety.psm1') -Force -ErrorAction Stop
 Import-Module (Join-Path $PSScriptRoot 'LocalizationWorksetContract.psm1') -Force -ErrorAction Stop
+Import-Module (Join-Path $PSScriptRoot 'LocalizationCoverage.psm1') -Force -ErrorAction Stop
 
 function Invoke-Heartbeat { if ($HeartbeatAction) { $null = & $HeartbeatAction } }
 
@@ -183,7 +186,7 @@ function Test-SafeLuaExpression {
     if ([string]::IsNullOrWhiteSpace($Expression)) { throw 'Approved zh-tw expression cannot be empty.' }
     $trimmed = $Expression.Trim()
     $wrapper = "return { unit = { en = $trimmed } }"
-    $document = Get-LuaLocalizationDocument -Bytes ([Text.UTF8Encoding]::new($false, $true).GetBytes($wrapper)) -DisplayPath '<approved-expression>' -SourceId 'expression-check' -HeartbeatAction $HeartbeatAction
+    $document = Get-LuaLocalizationDocument -Bytes ([Text.UTF8Encoding]::new($false, $true).GetBytes($wrapper)) -DisplayPath '<approved-expression>' -SourceId 'expression-check' -HeartbeatAction $HeartbeatAction -SyntaxCompilerForTest $SyntaxCompilerForTest -LuaJitPath $LuaJitPath
     if (@($document.units).Count -ne 1 -or $document.units[0].sourceExpression.raw -cne $trimmed) {
         throw 'Approved zh-tw expression escapes a single Lua field value.'
     }
@@ -375,7 +378,7 @@ if ((Get-Sha256Bytes -Bytes $newBytes) -cne [string]$workset.new.sha256 -or
     throw 'Raw NEW localization evidence differs from the workset input.'
 }
 $reviewedLocator = if ($terminologyRequested) { $terminology.terminologyCorrection }
-$before = Get-LuaLocalizationDocument -Bytes $newBytes -DisplayPath $newFull -SourceId ([string]$workset.sourceId) -HeartbeatAction $HeartbeatAction -ReviewedLocator $reviewedLocator
+$before = Get-LuaLocalizationDocument -Bytes $newBytes -DisplayPath $newFull -SourceId ([string]$workset.sourceId) -HeartbeatAction $HeartbeatAction -ReviewedLocator $reviewedLocator -SyntaxCompilerForTest $SyntaxCompilerForTest -LuaJitPath $LuaJitPath
 $sidecarProof = $workset.new.Contains('zhTwSidecar') -or $before.Contains('zhTwSidecarPath')
 $oldDocument = $null
 $oldById = [Collections.Generic.Dictionary[string, object]]::new([StringComparer]::Ordinal)
@@ -383,7 +386,7 @@ if ($bindingValueCount -eq 3) {
     $oldObject = if ($terminologyRequested) { "${ExpectedBaseOid}^{commit}:" + $workset.old.path }
         else { [string]::Concat($ExpectedBaseOid, [char]58, [string]$workset.old.path) }
     $oldBytes = Get-LocalizationGitBlobBytes -WorkingDirectory $repositoryFull -Object $oldObject -HeartbeatAction $HeartbeatAction
-    $oldDocument = Get-LuaLocalizationDocument -Bytes $oldBytes -DisplayPath ([string]$workset.old.path) -SourceId ([string]$workset.sourceId) -HeartbeatAction $HeartbeatAction -ReviewedLocator $reviewedLocator
+    $oldDocument = Get-LuaLocalizationDocument -Bytes $oldBytes -DisplayPath ([string]$workset.old.path) -SourceId ([string]$workset.sourceId) -HeartbeatAction $HeartbeatAction -ReviewedLocator $reviewedLocator -SyntaxCompilerForTest $SyntaxCompilerForTest -LuaJitPath $LuaJitPath
     Assert-LocalizationDocumentMetadata -Document $oldDocument -Expected $workset.old -Label 'OLD metadata differs from the immutable base blob'
 }
 if ($sidecarProof) {
@@ -406,6 +409,26 @@ if ($sidecarProof) {
     $before.units = @($before.units | Where-Object { -not $_['conditionalZhTwSidecar'] })
 }
 $oldPrefixes = if ($null -ne $oldDocument) { $oldDocument['gameLocalizedPassthroughPrefixes'] }
+$termEdit = $null
+if ($terminologyRequested) {
+    $termEdit = Get-ReviewedTerminologyEdit -Request $terminology -Workset $workset -OldDocument $oldDocument -NewDocument $before -NewBytes $newBytes
+}
+if ($workset.new.Contains('coverage')) {
+    # Coverage receipts always reconstruct OLD, even for the legacy unbound
+    # invocation. Raw NEW and merged bytes still come from the caller's artifacts.
+    if ($null -eq $oldDocument) {
+        $coverageOld = Get-LocalizationGitBlobBytes -WorkingDirectory $workset.old.repositoryRoot -Object ($workset.baseOid + ':' + $workset.old.path) -HeartbeatAction $HeartbeatAction
+        if ((Get-Sha256Bytes $coverageOld) -cne $workset.old.sha256) { throw 'Localization coverage OLD snapshot hash mismatch.' }
+        $oldDocument = Get-LuaLocalizationDocument -Bytes $coverageOld -SourceId $workset.sourceId -HeartbeatAction $HeartbeatAction -SyntaxCompilerForTest $SyntaxCompilerForTest -LuaJitPath $LuaJitPath
+    }
+    Assert-LocalizationSourceCoverage $workset.old.coverage $oldDocument 'OLD'
+    Assert-LocalizationSourceCoverage $workset.new.coverage $before 'NEW' $oldDocument
+    $survivalOutput = Get-LuaLocalizationDocument -Bytes $mergedBytes -SourceId $workset.sourceId -HeartbeatAction $HeartbeatAction -SyntaxCompilerForTest $SyntaxCompilerForTest -LuaJitPath $LuaJitPath
+    $outputCoverage = Get-LocalizationSourceCoverage $survivalOutput $null $before
+    Assert-LocalizationSourceCoverage $outputCoverage $survivalOutput 'OUTPUT' $before
+    $newCoverage = Get-LocalizationSourceCoverage $before $null $oldDocument
+    Assert-LocalizationZhTwSurvival $oldDocument.units $before.units $survivalOutput.units -Recorded $workset.new.zhTwSurvival -ReviewSimplifiedChanges:($workset['positionalLabelReview'] -ceq 'zh-cn-changes') -ReviewedTerminologyEdit $termEdit -NewCoverage $newCoverage
+}
 $oldUnits = if ($null -ne $oldDocument) { $oldDocument.units }
 Assert-LocalizationWorksetPassthroughCoverage -Prefixes (@($oldPrefixes) + @($before['gameLocalizedPassthroughPrefixes'])) `
     -Units (@($oldUnits) + @($before.units))
@@ -536,7 +559,6 @@ foreach ($unit in @($workset.units)) {
 }
 
 if ($terminologyRequested) {
-    $termEdit = Get-ReviewedTerminologyEdit -Request $terminology -Workset $workset -OldDocument $oldDocument -NewDocument $before -NewBytes $newBytes
     $expectedEdits.Add((New-Edit -Start $termEdit.startByte -Length $termEdit.lengthByte -Replacement $termEdit.replacement -UnitId $termEdit.unitId -Operation $termEdit.operation))
 }
 $expectedReceiptEdits = @($expectedEdits | ForEach-Object {
@@ -597,7 +619,7 @@ if ($terminologyRequested -and
 }
 
 if ($generatedZhTw.Count -gt 0) {
-    $merged = Get-LuaLocalizationDocument -Bytes $mergedBytes -DisplayPath $mergedFull -SourceId ([string]$workset.sourceId) -HeartbeatAction $HeartbeatAction
+    $merged = Get-LuaLocalizationDocument -Bytes $mergedBytes -DisplayPath $mergedFull -SourceId ([string]$workset.sourceId) -HeartbeatAction $HeartbeatAction -SyntaxCompilerForTest $SyntaxCompilerForTest -LuaJitPath $LuaJitPath
     foreach ($unit in $merged.units) {
         if (-not $generatedZhTw.ContainsKey([string]$unit.unitId)) { continue }
         if ($unit.blockedReason -or $null -eq $unit.zhTwExpression -or
@@ -611,6 +633,7 @@ if ($generatedZhTw.Count -gt 0) {
 
 $result = [ordered]@{
     result = 'passed'
+    coverageAssurance = if ($workset.new.Contains('coverage')) { 'document-proof-v2' } else { 'legacy-no-document-proof' }
     worksetPath = $worksetFull
     inputSha256 = Get-Sha256Bytes -Bytes $newBytes
     outputSha256 = $expectedMergedSha
