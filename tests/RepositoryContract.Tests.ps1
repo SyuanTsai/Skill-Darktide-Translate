@@ -154,6 +154,9 @@ Describe 'Darktide Translate repository contract' {
             "$skillPrefix/scripts/LocalizationWorksetContract.psm1",
             "$skillPrefix/scripts/LocalizationCoverage.psm1",
             "$skillPrefix/references/localization-coverage.md",
+            "docs/known-gap-acceptance.md",
+            "docs/gap-decision-syp-700-pr70.md",
+            "docs/known-gap-register.json",
             "$skillPrefix/assets/luajit-pin.json",
             "$skillPrefix/scripts/New-LocalizationWorkset.ps1",
             "$skillPrefix/scripts/Apply-LocalizationWorkset.ps1",
@@ -165,7 +168,9 @@ Describe 'Darktide Translate repository contract' {
             'scripts/New-SkillSourcePin.ps1',
             'scripts/Test-CleanRepositoryHead.ps1',
             'scripts/Test-DarktideRepository.ps1',
+            'scripts/Test-KnownGapRegister.ps1',
             'tests/Invoke-Tests.ps1',
+            'tests/KnownGapRegister.Tests.ps1',
             'tests/SkillSourcePinGenerator.Tests.ps1',
             'VERSION'
         )

@@ -31,7 +31,7 @@ Pre-coverage worksets remain readable under their original contracts and return 
 
 When BLOCKED, inspect the named source spans and reasons, review the original MOD manually, and either produce a supported equivalent source with explicit translation tables and regenerate the workset, or use a separately reviewed manual update outside this automated guarantee. Preserve the blocked evidence. Do not waive structural failures by approving AI translation fields.
 
-This proves the supported static key structure and expression contracts; it **does not guarantee arbitrary function execution results or translation quality**. MOD PR #438 is a proposed additional defense, **pending merge and acceptance**. Its proxy dynamic values only warn/skip comparison, which is unverified survival, not a pass. It cannot compensate for missing static proof. This change does not assert #438's current HEAD, CI, merge or branch-protection status.
+This proves the supported static key structure and expression contracts; it **does not guarantee arbitrary function execution results or translation quality**. MOD PR #438 merged as `c8f055f`. The negative CI acceptance case for a missing Traditional Chinese field is pending, the required-check configuration is unverified, and comparisons skipped for dynamic proxy values are **NOT VERIFIED**. SYP-718 tracks these items.
 
 ## Inline positional locales and constant concatenation
 
@@ -47,7 +47,7 @@ Constant concatenation in named field values can combine string literals and uns
 | --- | --- | --- |
 | Runtime sidecar inputs | LoadoutMonitor calls `generate_translation(my_lid.talents,"def_",nil,lid)` and equivalent calls for `common` and `notable` after `io_dofile`. | Full-file support requires proof of every possible call and the final key set. |
 | Dynamic values | LoadoutMonitor uses `generate_notable_talents_description` in localization values and reads runtime-dependent fields. | Prove the relevant dependencies and returned strings before accepting these forms. |
-| #438 defense acceptance | Use InterT74's literal-key collision/nil samples and the real VFX dynamic expression above against #438's main-file LuaJIT check. The independent verdict observed proxy values warning/skipping comparison. | After merge, pin the actual #438 HEAD/check configuration, demonstrate detection of static translation loss, and record proxy warnings/skips as unverified rather than a survival pass. |
+| MOD #438 defense acceptance | MOD #438 merged at `c8f055f`. Use InterT74's literal-key collision/nil samples and the real VFX dynamic expression above against its main-file LuaJIT check. | The CI negative acceptance case for a missing `zh-tw` field is pending. Required check settings are unverified. Comparisons skipped for dynamic proxy values are **NOT VERIFIED**. |
 
 ## Source-backed mood keys
 
@@ -86,7 +86,7 @@ For a local Windows installation:
 3. From that MOD checkout, manually run `pwsh -NoProfile -File scripts/test_env/Install-LuaJIT.ps1`. Its default tool root is `F:\GitFile\AI-Test-Env`; it builds the pinned source, validates the banner, publishes atomically, and records the actual digest in the existing `install-receipt.json`.
 4. Pass the resulting absolute `luajit/<commit>/luajit.exe` path with `-LuaJitPath` to New / Apply / Receipt or the harness. Check the installed banner and receipt; do not treat a tool's presence alone as coverage evidence.
 
-No Skill-local installer is included in this change. Follow-up: provide a minimal local installation script aligned with Skill #71's validation, atomic installation, and `install-receipt.json` conventions. MOD #438's later integration will read this Skill pin; MOD resolver behavior is unchanged here.
+No Skill-local installer is included in this change. Follow-up: provide a minimal local installation script aligned with Skill #71's validation, atomic installation, and `install-receipt.json` conventions. Skill #70 published this pin before MOD #438 merged as `c8f055f` and integrated reading the Skill pin on the MOD side.
 ## Known limitations
 
 - Named concatenation restoration across LF and CRLF can be blocked. For example, OLD has `return { a = { en = "E", ["zh-tw"] = [[A<LF>B]] .. "C" } }` and a CRLF NEW has `return { a = { en = "E" } }`. Here `<LF>` is a literal line break inside the Lua long string.
@@ -96,5 +96,6 @@ No Skill-local installer is included in this change. Follow-up: provide a minima
 - Static coverage is document-level, allow-list fail-closed evidence for the supported forms only. It does **not** prove the runtime result of opaque calls. A call with side effects or shared state in a field value (for example `table.remove(t)` in one `en` expression and `string.match(table.concat(t), ".+")` in another field's `zh-tw`) can make an existing `zh-tw` become `nil` when keys or fields are reordered, while the tool still reports `unchanged / NONE`, because the prerequisite tokens and each field expression are textually identical.
 - An early-return guard such as `if not mod then return end` is accepted; the tool does not verify that `get_mod(...)` resolves the target MOD at load time, so a changed MOD name can still be reported as unchanged.
 - Runtime sidecar calls and arbitrary game settings modules remain outside the static proof. Static mood coverage cannot detect a mismatch between the caller's list and the module the game actually loads through `require()`. A stale list can pass every static check. The MOD-side runtime comparison is the second layer for checking actual keys and values.
-- The second layer (MOD repository PR #438, LuaJIT load plus per-key Traditional Chinese survival) is **pending merge and acceptance** and is not an active guarantee; dynamic proxy warnings or skipped comparisons are not a survival pass.
-- Follow-ups include a purity allow-list or reorder review for opaque calls (including `en` expressions), verification of the `get_mod` guard precondition, support for runtime sidecar and dynamic values, a local LuaJIT installer, and acceptance of the #438 defence line.
+- MOD PR #438 merged as `c8f055f` and adds a LuaJIT load and per-key Traditional Chinese survival check for comparable values. The negative CI acceptance case for a missing Traditional Chinese field is pending, the required-check configuration is unverified, and comparisons skipped for dynamic proxy values are **NOT VERIFIED**. SYP-718 tracks these items.
+- Follow-ups: purity allow-list or reorder review for opaque calls (including `en` expressions), verification of the `get_mod` guard precondition, runtime sidecar and dynamic values, a local LuaJIT installer, and acceptance of the #438 defence line, each with a real sample and expected result.
+- 後續合併狀態、尚待驗收的防線與追蹤項目見[已知缺口登錄](https://github.com/SyuanTsai/Skill-Darktide-Translate/blob/main/docs/known-gap-register.json)及[裁決紀錄](https://github.com/SyuanTsai/Skill-Darktide-Translate/blob/main/docs/gap-decision-syp-700-pr70.md)。
