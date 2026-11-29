@@ -68,7 +68,16 @@ function Read-FileBytesWithHeartbeat {
 }
 
 function Write-Result {
-    param($Value)
+    param($Value, [Collections.IDictionary] $Workset)
+    if ($null -ne $Workset) {
+        foreach ($side in @('new', 'old')) {
+            $coverage = $Workset[$side]['coverage']
+            if ($null -ne $coverage -and $coverage.Contains('moodListProvenance')) {
+                $Value.moodListProvenance = $coverage.moodListProvenance
+                break
+            }
+        }
+    }
     if ($PassThru) { $Value } else { $Value | ConvertTo-Json -Depth 30 -Compress }
 }
 
@@ -375,11 +384,13 @@ if ($existingWorkset -and [string]$existingWorkset.status -in @('applying', 'app
         # when these bytes are the recorded output, as Apply does on retry.
         if ($existingNewSha -ceq [string]$existingWorkset.apply.outputSha256) {
             $newCoverage = Get-LocalizationSourceCoverage $proofNew $dynamicList $proofOld
+            $reviewSimplified = $existingWorkset['positionalLabelReview'] -ceq 'zh-cn-changes'
             Assert-LocalizationZhTwSurvival $proofOld.units $proofNew.units $proofOutput.units -Recorded $existingWorkset.new.zhTwSurvival `
-                -ReviewSimplifiedChanges:($existingWorkset['positionalLabelReview'] -ceq 'zh-cn-changes') -ReviewedTerminologyEdit $termEdit -NewCoverage $newCoverage
+                -ReviewSimplifiedChanges:$reviewSimplified -ReviewedTerminologyEdit $termEdit -NewCoverage $newCoverage
+            Assert-LocalizationWorksetPositionalOutput $proofNew $proofOutput $existingWorkset.units -ReviewSimplifiedChanges:$reviewSimplified
         }
     }
-    Write-Result -Value ([ordered]@{ result = 'passed'; coverageAssurance = if ($existingWorkset.new.Contains('coverage')) { 'document-proof-v2' } else { 'legacy-no-document-proof' }; status = [string]$existingWorkset.status; idempotent = $true; path = $outputFull; sha256 = Get-FileSha256 -Path $outputFull; unitCount = @($existingWorkset.units).Count })
+    Write-Result -Workset $existingWorkset -Value ([ordered]@{ result = 'passed'; coverageAssurance = if ($existingWorkset.new.Contains('coverage')) { 'document-proof-v2' } else { 'legacy-no-document-proof' }; status = [string]$existingWorkset.status; idempotent = $true; path = $outputFull; sha256 = Get-FileSha256 -Path $outputFull; unitCount = @($existingWorkset.units).Count })
     return
 }
 
@@ -554,10 +565,10 @@ if ($existingWorkset) {
         [string]$existing.immutableContractSha256 -cne [string]$workset.immutableContractSha256) {
         throw 'Existing localization workset immutable contract changed.'
     }
-    Write-Result -Value ([ordered]@{ result = 'passed'; coverageAssurance = if ($existing.new.Contains('coverage') -and $existing.new.coverage.version -eq 2) { 'document-proof-v2' } else { 'legacy-no-document-proof' }; status = $existing.status; reason = $blockedExplanation; idempotent = $true; path = $outputFull; sha256 = Get-FileSha256 -Path $outputFull; unitCount = @($existing.units).Count })
+    Write-Result -Workset $existing -Value ([ordered]@{ result = 'passed'; coverageAssurance = if ($existing.new.Contains('coverage') -and $existing.new.coverage.version -eq 2) { 'document-proof-v2' } else { 'legacy-no-document-proof' }; status = $existing.status; reason = $blockedExplanation; idempotent = $true; path = $outputFull; sha256 = Get-FileSha256 -Path $outputFull; unitCount = @($existing.units).Count })
     return
 }
 Assert-NoReparsePath -Path $outputParent -Root $repository
 Assert-NoReparsePath -Path $outputFull -Root $repository -AllowMissing
 Write-AtomicJson -Path $outputFull -Value $workset
-Write-Result -Value ([ordered]@{ result = 'passed'; coverageAssurance = if ($workset.new.Contains('coverage') -and $workset.new.coverage.version -eq 2) { 'document-proof-v2' } else { 'legacy-no-document-proof' }; status = $workset.status; reason = $blockedExplanation; idempotent = $false; path = $outputFull; sha256 = Get-FileSha256 -Path $outputFull; unitCount = $records.Count; counts = $counts })
+Write-Result -Workset $workset -Value ([ordered]@{ result = 'passed'; coverageAssurance = if ($workset.new.Contains('coverage') -and $workset.new.coverage.version -eq 2) { 'document-proof-v2' } else { 'legacy-no-document-proof' }; status = $workset.status; reason = $blockedExplanation; idempotent = $false; path = $outputFull; sha256 = Get-FileSha256 -Path $outputFull; unitCount = $records.Count; counts = $counts })

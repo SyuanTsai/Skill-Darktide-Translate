@@ -429,7 +429,8 @@ if ($workset.new.Contains('coverage')) {
     $outputCoverage = Get-LocalizationSourceCoverage $survivalOutput $dynamicList $before
     Assert-LocalizationSourceCoverage $outputCoverage $survivalOutput 'OUTPUT' $before -DynamicList $dynamicList
     $newCoverage = Get-LocalizationSourceCoverage $before $dynamicList $oldDocument
-    Assert-LocalizationZhTwSurvival $oldDocument.units $before.units $survivalOutput.units -Recorded $workset.new.zhTwSurvival -ReviewSimplifiedChanges:($workset['positionalLabelReview'] -ceq 'zh-cn-changes') -ReviewedTerminologyEdit $termEdit -NewCoverage $newCoverage
+    $reviewSimplified = $workset['positionalLabelReview'] -ceq 'zh-cn-changes'
+    Assert-LocalizationZhTwSurvival $oldDocument.units $before.units $survivalOutput.units -Recorded $workset.new.zhTwSurvival -ReviewSimplifiedChanges:$reviewSimplified -ReviewedTerminologyEdit $termEdit -NewCoverage $newCoverage
 }
 $oldUnits = if ($null -ne $oldDocument) { $oldDocument.units }
 Assert-LocalizationWorksetPassthroughCoverage -Prefixes (@($oldPrefixes) + @($before['gameLocalizedPassthroughPrefixes'])) `
@@ -452,6 +453,9 @@ foreach ($unit in @($workset.units)) {
 if ($bindingValueCount -eq 3 -and
     ($expectedIdentityIds.Count -ne $worksetIdentityIds.Count -or -not $expectedIdentityIds.SetEquals($worksetIdentityIds))) {
     throw 'Localization workset unit inventory differs from independently parsed OLD and NEW bytes.'
+}
+if ($workset.new.Contains('coverage')) {
+    Assert-LocalizationWorksetPositionalOutput $before $survivalOutput $workset.units -ReviewSimplifiedChanges:$reviewSimplified
 }
 $classificationCounts = [ordered]@{}
 foreach ($name in @('unchanged', 'localized_source', 'missing_zh_tw', 'zh_tw_only_changed', 'source_changed_translation_unchanged', 'source_and_translation_changed', 'new_key', 'deleted_key', 'blocked')) {

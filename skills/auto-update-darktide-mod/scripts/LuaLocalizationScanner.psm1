@@ -948,7 +948,8 @@ function Test-ProvenLuaSourceFieldValue {
     )
 
     if ($StartIndex -gt $EndIndex -or $Depth -gt 256) { return $false }
-    if ($null -ne (Get-LuaConstantNumericConcatenation $Tokens $StartIndex $EndIndex)) { return $true }
+    # Only values on named paths visited by Read-LuaTable get the new grammar.
+    if ($LanguageFieldsInventoried -and $null -ne (Get-LuaConstantNumericConcatenation $Tokens $StartIndex $EndIndex)) { return $true }
     $first = $Tokens[$StartIndex]
     # Expression proof is narrower than lexing: require the entire expression
     # to be one supported numeral and never join across whitespace/comments.
@@ -1559,6 +1560,10 @@ function Add-LuaPositionalRows {
         if ($reason) { Add-LuaGeneratedBlock $Context $key $reason '$' }
         else {
             if ($inline) { $null = $Context.inlinePositionalKeys.Add($key) }
+            $localeLiterals = [Collections.Generic.Dictionary[string, string]]::new([StringComparer]::Ordinal)
+            foreach ($locale in $localeIndices.GetEnumerator()) {
+                $localeLiterals.Add($locale.Key, $tokens[$rowFields.fields[$locale.Value].valueStartIndex].text)
+            }
             $zhCnValue = $null
             if ($localeIndices.ContainsKey('zh-cn')) {
                 $literal = $tokens[$rowFields.fields[$localeIndices['zh-cn']].valueStartIndex].text
@@ -1573,6 +1578,7 @@ function Add-LuaPositionalRows {
                 tableOpenByte = ConvertTo-Utf8ByteOffset $Context.text $tokens[$rowOpen].start $Context.bomLength
                 tableCloseByte = ConvertTo-Utf8ByteOffset $Context.text $tokens[$rowClose].start $Context.bomLength
                 generated = $true; positionalLocale = $true; positionalZhTwValue = $zhTwValue
+                positionalLiterals = $localeLiterals
                 positionalZhCnValue = $zhCnValue
                 positionalWrite = if ($null -ne $localeInsertByte -and $null -ne $zhCnValue) {
                     [ordered]@{
@@ -2050,7 +2056,7 @@ function Add-LuaMoodUnits {
         $source.canonical = '"' + $source.constantValue + '"'
         $translation = New-ExpressionRecord -Text $Context.text -Tokens $tokens -Field $Loop.fields[$name] -BomLength $Context.bomLength -KnownStringLiteral
         $translation.constantValue = '停用 ' + (ConvertFrom-LuaKeyString $translation.raw -RequireUtf8)
-        $translation.canonical = '"停用 "..' + $translation.canonical
+        $translation.canonical = ConvertTo-Json -InputObject $translation.constantValue -Compress
         $Context.units.Add([pscustomobject]@{
             sourceId = $Context.sourceId; containerPath = '$'; key = $key; blockedReason = $null
             sourceExpression = $source; zhTwExpression = $translation; tableOpenByte = $null; tableCloseByte = $null
@@ -2781,6 +2787,7 @@ function Get-LuaLocalizationDocument {
         }
 
         $occurrences = [Collections.Generic.Dictionary[string, int]]::new([StringComparer]::Ordinal)
+        $positionalLiteralsById = [Collections.Generic.Dictionary[string, object]]::new([StringComparer]::Ordinal)
         $unitIndex = 0
         $numbered = foreach ($unit in $units) {
             Invoke-LuaScannerProgressHeartbeat
@@ -2802,6 +2809,7 @@ function Get-LuaLocalizationDocument {
             }
             if ($unit.PSObject.Properties['positionalLocale'] -and $unit.positionalLocale) {
                 $numberedUnit.positionalLocale = $true
+                $positionalLiteralsById.Add($numberedUnit.unitId, $unit.positionalLiterals)
                 if ($null -ne $unit.positionalZhCnValue) { $numberedUnit.positionalZhCnValue = $unit.positionalZhCnValue }
                 if (-not $unit.blockedReason -and $null -ne $unit.positionalWrite) {
                     $numberedUnit.positionalWrite = $unit.positionalWrite
@@ -2918,6 +2926,7 @@ function Get-LuaLocalizationDocument {
                     ($null -ne $context.references -and $context.references.ContainsKey('mood_names_zh_tw')))) { 'MoodSettings.mood_types' })
         }
         if ($context.moodExpanded) { $document.sourceInventory.moodExtraNames = $context.moodExtraNames }
+        if ($positionalLiteralsById.Count) { $document.sourceInventory.positionalLiteralsById = $positionalLiteralsById }
         if ($context.numericConcatenations.Count) { $document.sourceInventory.numericConcatenations = @($context.numericConcatenations) }
         $document
     }

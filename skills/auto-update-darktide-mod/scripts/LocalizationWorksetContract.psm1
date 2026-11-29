@@ -161,6 +161,47 @@ function Get-LocalizationWorksetPositionalInsertions {
     $plans.ToArray()
 }
 
+function Assert-LocalizationWorksetPositionalOutput {
+    param($NewDocument, $OutputDocument, [object[]] $ReviewedUnits, [switch] $ReviewSimplifiedChanges)
+
+    $newById = $NewDocument.sourceInventory['positionalLiteralsById']
+    $outputById = $OutputDocument.sourceInventory['positionalLiteralsById']
+    if ($null -eq $newById -and $null -eq $outputById) { return }
+
+    # Use the same source-bound append plan as Apply and Receipt. All other
+    # positional locales must retain their exact raw NEW literals.
+    $insertedById = [Collections.Generic.Dictionary[string, string]]::new([StringComparer]::Ordinal)
+    foreach ($insert in @(Get-LocalizationWorksetPositionalInsertions $NewDocument.units $ReviewedUnits -ReviewSimplifiedChanges:$ReviewSimplifiedChanges)) {
+        if ($null -ne $insert.literal) { $insertedById.Add($insert.unitId, $insert.literal) }
+    }
+    foreach ($row in $NewDocument.units) {
+        if (-not $row['positionalLocale']) { continue }
+        $output = if ($null -ne $outputById) { $outputById[$row.unitId] }
+        if ($null -eq $output) {
+            throw "Positional localization output differs from raw NEW: $($row.key)"
+        }
+        $expected = $newById[$row.unitId]
+        foreach ($locale in $expected.GetEnumerator()) {
+            if (-not [string]::Equals($output[$locale.Key], $locale.Value, [StringComparison]::Ordinal)) {
+                throw "Positional localization output differs from raw NEW $($locale.Key): $($row.key)"
+            }
+        }
+        $expectedCount = $expected.Count
+        if ($insertedById.ContainsKey($row.unitId)) {
+            if (-not [string]::Equals($output['zh-tw'], $insertedById[$row.unitId], [StringComparison]::Ordinal)) {
+                throw "Positional localization output differs from the expected zh-tw insertion: $($row.key)"
+            }
+            $expectedCount++
+        }
+        if ($output.Count -ne $expectedCount) {
+            throw "Positional localization output differs from raw NEW: unexpected locale in $($row.key)"
+        }
+    }
+    if ($null -ne $outputById -and ($null -eq $newById -or $outputById.Count -ne $newById.Count)) {
+        throw 'Positional localization output differs from raw NEW: unexpected row.'
+    }
+}
+
 function Test-LocalizationWorksetNumericRestore {
     param([Collections.IDictionary] $OldUnit, [Collections.IDictionary] $NewUnit)
 
@@ -756,4 +797,5 @@ Export-ModuleMember -Function Get-ImmutableWorksetContractSha256, Get-Localizati
     Get-UnitSnapshotJson, Assert-LocalizationTranslationBinding, Assert-LocalizationDocumentMetadata,
     Get-ReviewedTerminologyContext, Get-ReviewedTerminologyEdit,
     New-ReviewedTerminologyEvidence,
+    Assert-LocalizationWorksetPositionalOutput,
     Get-LocalizationWorksetWriteBlockReason, Get-LocalizationWorksetSharedTableOffsets, Test-LocalizationWorksetPositionalAppend, Get-LocalizationWorksetPositionalDecision, Get-LocalizationWorksetPositionalInsertions, Assert-LocalizationWorksetSharedRestorationCoverage, Get-LocalizationWorksetSidecarRelativePath, Test-LocalizationWorksetStagedSidecarAbsent, Test-LocalizationWorksetTreeSidecarAbsent, Assert-LocalizationWorksetPassthroughCoverage

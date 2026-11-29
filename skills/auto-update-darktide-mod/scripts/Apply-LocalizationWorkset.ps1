@@ -320,7 +320,9 @@ function Assert-ApplyCoverage {
         $outputCoverage = Get-LocalizationSourceCoverage $output $dynamicList $inputDocument
         Assert-LocalizationSourceCoverage $outputCoverage $output 'OUTPUT' $inputDocument -DynamicList $dynamicList
         $newCoverage = Get-LocalizationSourceCoverage $inputDocument $dynamicList $old
-        Assert-LocalizationZhTwSurvival $old.units $inputDocument.units $output.units -Recorded $Workset.new.zhTwSurvival -ReviewSimplifiedChanges:($Workset['positionalLabelReview'] -ceq 'zh-cn-changes') -ReviewedTerminologyEdit $ReviewedTerminologyEdit -NewCoverage $newCoverage
+        $reviewSimplified = $Workset['positionalLabelReview'] -ceq 'zh-cn-changes'
+        Assert-LocalizationZhTwSurvival $old.units $inputDocument.units $output.units -Recorded $Workset.new.zhTwSurvival -ReviewSimplifiedChanges:$reviewSimplified -ReviewedTerminologyEdit $ReviewedTerminologyEdit -NewCoverage $newCoverage
+        Assert-LocalizationWorksetPositionalOutput $inputDocument $output $Workset.units -ReviewSimplifiedChanges:$reviewSimplified
     }
 }
 

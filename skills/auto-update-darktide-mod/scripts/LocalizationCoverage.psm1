@@ -150,6 +150,7 @@ function Get-LocalizationSourceCoverage {
         dynamicList = if ($dynamic) { $DynamicList } else { $null }
         blockedReasons = @($reasons)
     }
+    if ($dynamic -and $null -ne $DynamicList) { $coverage.moodListProvenance = 'caller-supplied, not runtime-bound' }
     if ($Document.sourceInventory.Contains('moodExtraNames')) { $coverage.moodExtraNames = $Document.sourceInventory.moodExtraNames }
     $coverage
 }

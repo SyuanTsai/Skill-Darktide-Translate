@@ -169,6 +169,25 @@ if ($SelfTest) {
         if ($proof.keyPathsProven -or 'syntax_invalid' -cnotin $proof.blockedReasons) { throw 'LuaJIT accepted an unspaced numeric concatenation.' }
         $count++
 
+        $positionalPath = Join-Path $root 'unkeyed-numeric.lua'
+        [IO.File]::WriteAllText($positionalPath, 'return {1 .. "x", k={en="E",["zh-tw"]="正"}}')
+        & $PSCommandPath -MergedPath $positionalPath -ExpectedLua '{[1]="1x", k={en="E",["zh-tw"]="正"}}' -LuaJitPath $LuaJitPath
+        $doc = Get-LuaLocalizationDocument -Path $positionalPath -SourceId runtime -LuaJitPath $LuaJitPath
+        $proof = Get-LocalizationSourceCoverage $doc
+        if ($proof.keyPathsProven -or $doc.documentBlockedReasons.Count -or
+            $proof.unprovenFields.reason -cnotcontains 'unproven_source_field') {
+            throw 'Lua-valid numeric concatenation in an unkeyed constructor field must block static coverage.'
+        }
+        $count++
+
+        $longMoodPath = Join-Path $root 'long-mood.lua'
+        $longMood = ([IO.File]::ReadAllText($moodPath) -replace '\r\n', "`n").Replace('"被擊倒"', "[[舊`n名稱]]").Replace("`n", "`r`n")
+        [IO.File]::WriteAllText($longMoodPath, $longMood)
+        $doc = Get-LuaLocalizationDocument -Path $longMoodPath -SourceId runtime -MoodNames @($fixtureList.rows.name) -LuaJitPath $LuaJitPath
+        if (-not (Get-LocalizationSourceCoverage $doc $fixtureList).keyPathsProven) { throw 'CRLF mood long string did not pass static coverage.' }
+        Assert-ScannerRuntimeInventory $doc $longMoodPath $fixtureList.sourcePath
+        $count++
+
         if ($RealDynamicListMapPath -and -not $RealModRoot) { throw 'RealDynamicListMapPath requires RealModRoot.' }
         if ($RealModRoot) {
             $realList = Get-LocalizationWorksetDynamicList $null $RealDynamicListMapPath
