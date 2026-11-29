@@ -210,7 +210,7 @@ Describe 'Known gap register contract' {
         { & $checkerPath @fixture } | Should -Throw '*continuesAfterWarning must be a boolean*'
     }
 
-    It 'UnitT39_RejectsAcceptingP2WithoutVerifiedDefenseButAllowsOpen: <Class> <Trigger>' -ForEach @(
+    It 'UnitT39_RejectsAcceptingP2WithoutVerifiedDefenseButAllowsOpen: <Class> <Trigger> continues=<ContinuesAfterWarning>' -ForEach @(
         @{ Class = 'reported'; Trigger = 'rare-or-adversarial'; ContinuesAfterWarning = $null }
         @{ Class = 'reported'; Trigger = 'unverified'; ContinuesAfterWarning = $null }
         @{ Class = 'unverified-defense'; Trigger = 'unverified'; ContinuesAfterWarning = $true }
