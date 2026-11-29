@@ -2558,7 +2558,8 @@ function Suspend-Stage {
     Context 'Completed-stage run-local Skill pin validation' {
         BeforeEach {
             $script:syp118Fixture = New-TestPinnedCompletedStageRun -SkillRoot $skillRoot `
-                -FixtureRoot (Join-Path $TestDrive ("syp118-" + [guid]::NewGuid().ToString('N')))
+                -FixtureRoot (Join-Path $TestDrive ("syp118-" + [guid]::NewGuid().ToString('N'))) `
+                -SourcePinPath $script:skillSourcePinPath
             $legacyOwnerPath = [string]$script:syp118Fixture.OwnerPath
             $singleFilePath = Split-Path -Parent $legacyOwnerPath
             $owner = Get-Content -LiteralPath $legacyOwnerPath -Raw | ConvertFrom-TestJson -AsHashtable

@@ -12,13 +12,15 @@ Describe 'Schema 15 reviewed terminology' {
         $runner = Join-Path $scriptRoot 'mod-update.ps1'
         $candidate = Join-Path $scriptRoot 'Test-ModUpdateCandidate.ps1'
         $pin = New-TestSkillSourcePin -SkillRoot (Split-Path -Parent $scriptRoot) -OutputPath (Join-Path $TestDrive 'reviewed-skill-pin.json')
+        $reviewedRunnerRoot = Join-Path (Resolve-TestPhysicalPath -Path $TestDrive) 'rr'
+        $reviewedRunnerSnapshot = Join-Path $TestDrive 'rr-baseline'
+        $translationRepositoryTemplate = Join-Path $TestDrive 'translation-template'
+        New-TestTranslationRepositoryTemplate -RepositoryRoot $translationRepositoryTemplate
 
         function New-ReviewedRunnerFixture {
-            param([switch] $Ordinary)
-
             $runId = [guid]::NewGuid().ToString()
             $short = $runId.Substring(0, 8)
-            $repository = Join-Path $TestDrive "runner-$short"
+            $repository = Join-Path $reviewedRunnerRoot "runner-$short"
             $modPath = 'Warhammer 40,000 DARKTIDE/mods/ExampleMod'
             $file = 'example_localization.lua'
             $runRoot = Join-Path $repository "AI Auto Update/In Progress/examplemod-$short"
@@ -43,14 +45,14 @@ Describe 'Schema 15 reviewed terminology' {
                 try { $writer.Write($raw) } finally { $writer.Dispose() }
             }
             finally { $zip.Dispose() }
-            $sourceRequest = Join-Path $TestDrive "source-$short.json"
+            $sourceRequest = Join-Path $reviewedRunnerRoot "source-$short.json"
             [ordered]@{
                 schemaVersion = 2; gameDomain = 'warhammer40kdarktide'; modId = 592; mainFileId = 1201
                 version = '2.0.0'; fileName = 'ExampleMod.zip'; pageUrl = 'https://www.nexusmods.com/warhammer40kdarktide/mods/592'
                 pageVersion = '2.0.0'; pageUpdatedAt = '2026-01-02T00:00:00.0000000+00:00'
                 mainFileUploadedAtUtc = '2026-01-01T00:00:00.0000000+00:00'
             } | ConvertTo-Json | Set-Content -LiteralPath $sourceRequest -NoNewline
-            $verified = & $runner run -RepositoryRoot $repository -ModDirectory ExampleMod -RunId $runId -WorktreeParent $TestDrive `
+            $verified = & $runner run -RepositoryRoot $repository -ModDirectory ExampleMod -RunId $runId -WorktreeParent $reviewedRunnerRoot `
                 -SourceRequestPath $sourceRequest -Provider browser -DownloadedFilePath $archivePath -SkillSourcePinPath $pin `
                 -ObservationIntervalMilliseconds 0 -BaseRef HEAD -Until source-verified -PassThru
             if ($verified.stage -ne 'verify-source' -or $verified.result -ne 'passed') {
@@ -65,35 +67,52 @@ Describe 'Schema 15 reviewed terminology' {
             $installedFile = Join-Path $state.installRoot $file
             $worksetPath = Join-Path $runRoot 'review-artifacts/localization-workset.json'
             $requestPath = Join-Path $runRoot 'review-artifacts/reviewed-request.json'
-            $request = $null
-            if (-not $Ordinary) {
-                $null = New-Item -ItemType Directory -Path $staging -Force
-                [IO.File]::Copy($installedFile, $stagedFile)
-                $null = & (Join-Path $scriptRoot 'New-LocalizationWorkset.ps1') -RepositoryRoot $repository -BaseOid $state.baseOid `
-                    -ModRelativePath $modPath -StagingModPath $staging -OutputPath $worksetPath -SourceId nexus-592 -PassThru
-                $workset = Get-Content -LiteralPath $worksetPath -Raw | ConvertFrom-TestJson -AsHashtable
-                $unit = $workset.units | Where-Object key -CEQ staff
-                $request = [ordered]@{
-                    schemaVersion = 1; nexusId = 592; fileId = 1201
-                    oldSha256 = $workset.old.sha256; newSha256 = $workset.new.sha256
-                    immutableContractSha256 = $workset.immutableContractSha256
-                    rulesSha256 = $workset.translationBinding.rulesSha256; glossarySha256 = $workset.translationBinding.glossarySha256
-                    reviewer = 'example-reviewer'; reviewReference = 'https://github.com/example/mods/pull/42#pullrequestreview-123'
-                    units = @()
-                    terminologyCorrection = [ordered]@{
-                        sourceId = 'nexus-592'; containerPath = '$'; key = 'staff'; occurrence = 1; unitId = $unit.unitId; action = 'NONE'
-                        old = [ordered]@{ sourceRaw = '"Staff"'; zhTwRaw = '"杖"' }
-                        new = [ordered]@{ sourceRaw = '"Staff"'; zhTwRaw = '"杖"' }
-                        translation = '法杖'
-                    }
+            $null = New-Item -ItemType Directory -Path $staging -Force
+            [IO.File]::Copy($installedFile, $stagedFile)
+            $null = & (Join-Path $scriptRoot 'New-LocalizationWorkset.ps1') -RepositoryRoot $repository -BaseOid $state.baseOid `
+                -ModRelativePath $modPath -StagingModPath $staging -OutputPath $worksetPath -SourceId nexus-592 -PassThru
+            $workset = Get-Content -LiteralPath $worksetPath -Raw | ConvertFrom-TestJson -AsHashtable
+            $unit = $workset.units | Where-Object key -CEQ staff
+            $request = [ordered]@{
+                schemaVersion = 1; nexusId = 592; fileId = 1201
+                oldSha256 = $workset.old.sha256; newSha256 = $workset.new.sha256
+                immutableContractSha256 = $workset.immutableContractSha256
+                rulesSha256 = $workset.translationBinding.rulesSha256; glossarySha256 = $workset.translationBinding.glossarySha256
+                reviewer = 'example-reviewer'; reviewReference = 'https://github.com/example/mods/pull/42#pullrequestreview-123'
+                units = @()
+                terminologyCorrection = [ordered]@{
+                    sourceId = 'nexus-592'; containerPath = '$'; key = 'staff'; occurrence = 1; unitId = $unit.unitId; action = 'NONE'
+                    old = [ordered]@{ sourceRaw = '"Staff"'; zhTwRaw = '"杖"' }
+                    new = [ordered]@{ sourceRaw = '"Staff"'; zhTwRaw = '"杖"' }
+                    translation = '法杖'
                 }
-                $request | ConvertTo-Json -Depth 10 | Set-Content -LiteralPath $requestPath -NoNewline
             }
+            $request | ConvertTo-Json -Depth 10 | Set-Content -LiteralPath $requestPath -NoNewline
             @{
-                Arguments = $arguments; State = $state; Raw = $raw; InstalledFile = $installedFile
+                Arguments = $arguments; Raw = $raw; InstalledFile = $installedFile
                 Staging = $staging; StagedFile = $stagedFile; WorksetPath = $worksetPath
-                RequestPath = $requestPath; Request = $request
+                RequestPath = $requestPath
             }
+        }
+
+        function Get-ReviewedRunnerFixture {
+            param([switch] $Ordinary)
+
+            # The state, repository, and worktree contain absolute references to
+            # one another. Restore the whole fixture at its original location.
+            Remove-Item -LiteralPath $reviewedRunnerRoot -Recurse -Force -ErrorAction Stop
+            Copy-Item -LiteralPath $reviewedRunnerSnapshot -Destination $reviewedRunnerRoot -Recurse -Force
+            $fixture = $reviewedRunnerFixture.Clone()
+            $fixture.Arguments = $fixture.Arguments.Clone()
+            $fixture.State = Get-Content -LiteralPath $fixture.Arguments.StatePath -Raw | ConvertFrom-TestJson -AsHashtable
+            $fixture.Request = Get-Content -LiteralPath $fixture.RequestPath -Raw | ConvertFrom-TestJson -AsHashtable
+            if ($Ordinary) {
+                [IO.File]::Delete($fixture.WorksetPath)
+                [IO.File]::Delete($fixture.StagedFile)
+                [IO.Directory]::Delete($fixture.Staging)
+                [IO.File]::Delete($fixture.RequestPath)
+            }
+            $fixture
         }
 
         function Write-ReviewedRunnerMetadata {
@@ -123,6 +142,7 @@ Describe 'Schema 15 reviewed terminology' {
             if (-not $GeneratedSourceId) { $GeneratedSourceId = $sourceId }
 
             $repository = Join-Path $TestDrive ([guid]::NewGuid().ToString('N').Substring(0, 8))
+            Copy-Item -LiteralPath $translationRepositoryTemplate -Destination $repository -Recurse -Force
             $mod = 'mods/ExampleMod'
             $file = 'example_localization.lua'
             $relative = "$mod/$file"
@@ -132,8 +152,6 @@ Describe 'Schema 15 reviewed terminology' {
             $relativeSha = [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData([Text.Encoding]::UTF8.GetBytes($relative))).ToLowerInvariant()
             $artifacts = Join-Path $run ('artifacts/localization/' + $relativeSha.Substring(0, 16))
             $null = New-Item -ItemType Directory -Path @((Join-Path $repository $mod), $stage, $review, $artifacts) -Force
-            & git -C $repository init --quiet
-            if ($LASTEXITCODE -ne 0) { throw 'Cannot initialize synthetic Git fixture.' }
             $oldText = @"
 return {
     staff_circle_enabled = { en = "$OldSource", ["zh-tw"] = "$PriorText", fr = "Effet" },
@@ -147,7 +165,6 @@ $Extra}
             [IO.File]::WriteAllText($oldFile, ($oldText -replace '\r?\n', "`n"))
             & git -C $repository -c core.autocrlf=false add -- $relative
             if ($LASTEXITCODE -ne 0) { throw 'Cannot stage synthetic OLD fixture.' }
-            Add-TestTranslationRules -RepositoryRoot $repository
             $tree = (& git -C $repository write-tree).Trim()
             if ($LASTEXITCODE -ne 0) { throw 'Cannot write synthetic base tree.' }
             $base = (& git -C $repository -c user.name=Fixture -c user.email=fixture@example.invalid commit-tree $tree -m 'Synthetic OLD').Trim()
@@ -199,6 +216,29 @@ $Extra}
                 NewText = $newText
             }
         }
+
+        $defaultReviewedFixture = New-ReviewedTerminologyFixture
+        $defaultReviewedFiles = @{}
+        foreach ($path in @($defaultReviewedFixture.StageFile, $defaultReviewedFixture.Parameters.NewPath,
+                $defaultReviewedFixture.Parameters.WorksetPath, $defaultReviewedFixture.Parameters.TerminologyRequestPath)) {
+            $defaultReviewedFiles[$path] = [IO.File]::ReadAllBytes($path)
+        }
+
+        function Get-DefaultReviewedTerminologyFixture {
+            [IO.File]::Delete($defaultReviewedFixture.MergedPath)
+            [IO.File]::Delete((Join-Path $defaultReviewedFixture.RunRoot 'review-artifacts/new.lua'))
+            foreach ($path in $defaultReviewedFiles.Keys) {
+                [IO.File]::WriteAllBytes($path, $defaultReviewedFiles[$path])
+            }
+            $fixture = $defaultReviewedFixture.Clone()
+            $fixture.Parameters = $fixture.Parameters.Clone()
+            $fixture.Workset = Get-Content -LiteralPath $fixture.Parameters.WorksetPath -Raw | ConvertFrom-Json -AsHashtable
+            $fixture.Request = Get-Content -LiteralPath $fixture.Parameters.TerminologyRequestPath -Raw | ConvertFrom-Json -AsHashtable
+            $fixture
+        }
+
+        $reviewedRunnerFixture = New-ReviewedRunnerFixture
+        Copy-Item -LiteralPath $reviewedRunnerRoot -Destination $reviewedRunnerSnapshot -Recurse -Force
     }
 
     It 'InterT10_RoutesReviewedRequestThroughLocalizationAndCandidateGate: <entry>' -ForEach @(
@@ -206,7 +246,7 @@ $Extra}
         @{ entry = 'run resume'; resume = $true }
     ) {
         # Given
-        $fixture = New-ReviewedRunnerFixture
+        $fixture = Get-ReviewedRunnerFixture
         $arguments = $fixture.Arguments
         if (-not $resume) {
             [IO.File]::Delete($fixture.WorksetPath)
@@ -298,7 +338,7 @@ $Extra}
 
     It 'InterT11_PreservesOrdinaryRunnerWorksetAndBytes' {
         # Given
-        $fixture = New-ReviewedRunnerFixture -Ordinary
+        $fixture = Get-ReviewedRunnerFixture -Ordinary
         $arguments = $fixture.Arguments
         $before = [Convert]::ToBase64String([IO.File]::ReadAllBytes($fixture.InstalledFile))
 
@@ -315,7 +355,7 @@ $Extra}
 
     It 'InterT12_RejectsMismatchedOrStaleRunnerRequestBeforeLocalizationWrite' {
         # Given
-        $fixture = New-ReviewedRunnerFixture
+        $fixture = Get-ReviewedRunnerFixture
         $arguments = $fixture.Arguments
         $before = [Convert]::ToBase64String([IO.File]::ReadAllBytes($fixture.InstalledFile))
         $worksetBefore = [Convert]::ToBase64String([IO.File]::ReadAllBytes($fixture.WorksetPath))
@@ -481,7 +521,8 @@ $Extra}
             param($alter, $expectedMessage, $generatedSourceId)
 
             # Given
-            $fixture = New-ReviewedTerminologyFixture -GeneratedSourceId $generatedSourceId
+            $fixture = if ($generatedSourceId) { New-ReviewedTerminologyFixture -GeneratedSourceId $generatedSourceId }
+                else { Get-DefaultReviewedTerminologyFixture }
             $request = $fixture.Request
             $parameters = $fixture.Parameters
             $worksetHash = (Get-FileHash -LiteralPath $parameters.WorksetPath).Hash
@@ -505,7 +546,7 @@ $Extra}
         @{ label = 'oversized'; alter = { $json + (' ' * 65536) }; expectedMessage = '*65536 bytes*' }
     ) {
         # Given
-        $fixture = New-ReviewedTerminologyFixture
+        $fixture = Get-DefaultReviewedTerminologyFixture
         $parameters = $fixture.Parameters
         $json = $fixture.Request | ConvertTo-Json -Depth 10 -Compress
         [IO.File]::WriteAllText($parameters.TerminologyRequestPath, (& $alter))
@@ -609,7 +650,7 @@ $Extra}
         }; expectedMessage = '*receipt fields are malformed*' }
     ) {
         # Given
-        $fixture = New-ReviewedTerminologyFixture
+        $fixture = Get-DefaultReviewedTerminologyFixture
         $parameters = $fixture.Parameters
         $null = & $applyScript @parameters
         [IO.File]::Copy($fixture.StageFile, $fixture.MergedPath)
@@ -631,7 +672,7 @@ $Extra}
         @{ label = 'after target write'; alreadyWritten = $true }
     ) {
         # Given
-        $fixture = New-ReviewedTerminologyFixture
+        $fixture = Get-DefaultReviewedTerminologyFixture
         $parameters = $fixture.Parameters
         $requestBytes = [IO.File]::ReadAllBytes($parameters.TerminologyRequestPath)
         $first = & $applyScript @parameters
