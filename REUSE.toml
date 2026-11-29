@@ -17,6 +17,12 @@ SPDX-FileCopyrightText = "2026 SyuanTsai"
 SPDX-License-Identifier = "Apache-2.0"
 
 [[annotations]]
+path = "skills/auto-update-darktide-mod/references/known-gap-register.json"
+precedence = "aggregate"
+SPDX-FileCopyrightText = "2026 SyuanTsai"
+SPDX-License-Identifier = "Apache-2.0"
+
+[[annotations]]
 path = "catalog/source.json"
 precedence = "aggregate"
 SPDX-FileCopyrightText = "2026 SyuanTsai"

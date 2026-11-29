@@ -81,3 +81,4 @@ No Skill-local installer is included in this change. Follow-up: provide a minima
 - Known conservative blocks (false positives): `metadata = 1 .. "x"`, inline locale arrays (InterT46), and `MoodSettings.mood_types` dynamic keys without a complete mapping (InterT61).
 - The second layer (MOD repository PR #438, LuaJIT load plus per-key Traditional Chinese survival) is **pending merge and acceptance** and is not an active guarantee; dynamic proxy warnings or skipped comparisons are not a survival pass.
 - Follow-ups: purity allow-list or reorder review for opaque calls (including `en` expressions), verification of the `get_mod` guard precondition, support for inline locale arrays and `mood_types`, and acceptance of the #438 defence line, each with a real sample and expected result.
+- 後續合併狀態、尚待驗收的防線與追蹤項目見[已知缺口登錄](known-gap-register.json)及[裁決紀錄](gap-decision-syp-700-pr70.md)。

@@ -1,0 +1,181 @@
+{
+  "schemaVersion": 1,
+  "entries": [
+    {
+      "id": "inline-locale-array",
+      "title": "LoadoutMonitor 內聯語系陣列",
+      "origin": "SYP-700 / Skill #70 / MOD #438",
+      "direction": "false-block",
+      "class": "false-block",
+      "severity": "P3",
+      "status": "accepted",
+      "introducedIn": "b955d06",
+      "version": "0.7.1 + Unreleased SYP-700 changes",
+      "scope": "LoadoutMonitor 的位置式翻譯生成與寫回。",
+      "failClosedBoundary": "只接受目前可證明語系順序的生成呼叫。內聯語系陣列未受支援時，New／Apply／Receipt 維持 BLOCKED。",
+      "independentDefenses": [
+        "本身為安全方向（BLOCKED），保留人工處理與重新驗證。"
+      ],
+      "limitDisclosure": "references/localization-coverage.md#known-limitations；references/known-gap-acceptance.md",
+      "trackingIssue": "SYP-718",
+      "decisionRef": "references/gap-decision-syp-700-pr70.md",
+      "reviewCondition": "SYP-718 完成內聯陣列回寫與存續驗收、Skill VERSION 變動，或同一家族連續三輪複審出現新 P1／P2 時複查。",
+      "sample": "InterT46 與 LoadoutMonitor 縮減樣本。NEW 使用 generate_translation(def_abb,\"def_\",\"\",{\"en\",\"zh-cn\"})，OLD 的 executioner 一列為 {\"ES\",\"刽\",\"處\"}。",
+      "expected": "自動回寫內聯語系陣列及資料列，保留 zh-tw 第三欄。Apply／Receipt 與 LuaJIT 逐 key 存續比對通過。"
+    },
+    {
+      "id": "dynamic-mood-keys",
+      "title": "vfx_swapper 動態 mood 鍵",
+      "origin": "SYP-700 / Skill #70 / MOD #438",
+      "direction": "false-block",
+      "class": "false-block",
+      "severity": "P3",
+      "status": "accepted",
+      "introducedIn": "b955d06",
+      "version": "0.7.1 + Unreleased SYP-700 changes",
+      "scope": "依遊戲 mood 清單生成 hide_mood_vfx_* 的翻譯。",
+      "failClosedBoundary": "無法證明完整來源映射或可寫回的繁中值時維持 BLOCKED，即使已提供候選繁中。",
+      "independentDefenses": [
+        "本身為安全方向（BLOCKED），保留人工處理與重新驗證。"
+      ],
+      "limitDisclosure": "references/localization-coverage.md#known-limitations；references/known-gap-acceptance.md",
+      "trackingIssue": "SYP-718",
+      "decisionRef": "references/gap-decision-syp-700-pr70.md",
+      "reviewCondition": "SYP-718 完成完整 mood 映射與實載驗收、Skill VERSION 變動，或同一家族連續三輪複審出現新 P1／P2 時複查。",
+      "sample": "InterT61 的 vfx_swapper 樣本從 pairs(MoodSettings.mood_types) 生成 hide_mood_vfx_*，例如 knocked_down，搭配 mood_settings.lua 與 mood-map.json。",
+      "expected": "完整來源映射可產生並驗證逐 key 繁中。缺映射、nil、非字串或英文字串替代時須 BLOCKED。"
+    },
+    {
+      "id": "numeric-string-concatenation",
+      "title": "數字與字串串接誤擋",
+      "origin": "SYP-700 / Skill #70 / MOD #438",
+      "direction": "false-block",
+      "class": "false-block",
+      "severity": "P3",
+      "status": "accepted",
+      "introducedIn": "b955d06",
+      "version": "0.7.1 + Unreleased SYP-700 changes",
+      "scope": "翻譯表外的靜態 metadata 值。",
+      "failClosedBoundary": "目前無法證明數字與字串串接時維持 BLOCKED，待該語法明列允許規則。",
+      "independentDefenses": [
+        "本身為安全方向（BLOCKED），保留人工處理與重新驗證。"
+      ],
+      "limitDisclosure": "references/localization-coverage.md#known-limitations；references/known-gap-acceptance.md",
+      "trackingIssue": "SYP-718",
+      "decisionRef": "references/gap-decision-syp-700-pr70.md",
+      "reviewCondition": "SYP-718 完成串接值回歸驗收、Skill VERSION 變動，或同一家族連續三輪複審出現新 P1／P2 時複查。",
+      "sample": "localization-coverage.md 記錄的縮減案例 metadata = 1 .. \"x\"。",
+      "expected": "該靜態 metadata 表達式可通過，LuaJIT 所得值為 1x，翻譯 key 與既有 zh-tw 維持一致。"
+    },
+    {
+      "id": "luajit-pin-no-digest",
+      "title": "LuaJIT pin 缺可攜的預期摘要",
+      "origin": "SYP-700 / Skill #70 / MOD #438",
+      "direction": "wrong-pass",
+      "class": "unverified-defense",
+      "severity": "P2",
+      "status": "accepted",
+      "introducedIn": "b955d06",
+      "version": "0.7.1 + Unreleased SYP-700 changes",
+      "scope": "MOD #439 pinned 建置及 Skill 的 LuaJIT 版本辨識。",
+      "failClosedBoundary": "-LuaJitPath 缺失、無法執行或 luajit -v 版本不符時 BLOCKED。expectedSha256 為 null 時，二進位摘要驗證標示 NOT VERIFIED。",
+      "independentDefenses": [
+        "MOD #439 pinned 建置流程核對 checkout HEAD 與版本標頭，本機安裝收據記錄實際二進位摘要。"
+      ],
+      "limitDisclosure": "references/localization-coverage.md#known-limitations；references/localization-coverage.md#luajit-pin-and-local-manual-installation；references/known-gap-acceptance.md",
+      "trackingIssue": "SYP-718",
+      "decisionRef": "references/gap-decision-syp-700-pr70.md",
+      "reviewCondition": "SYP-718 交付可驗證的二進位來源或摘要、Skill VERSION 變動，或同一家族連續三輪複審出現新 P1／P2 時複查。",
+      "sample": "assets/luajit-pin.json 的 commit 為 3bfb8fa4ab970b36d42d108ead04e92341c49998，expectedVersion 為 LuaJIT 2.1.1795687819，expectedSha256 為 null。",
+      "expected": "版本或來源 commit 不符時阻擋。預期摘要未提供前保留 NOT VERIFIED，若供應可攜摘要則須驗證並拒絕不符的二進位。"
+    },
+    {
+      "id": "skill-local-luajit-installer",
+      "title": "Skill 缺本機 LuaJIT 安裝腳本",
+      "origin": "SYP-700 / Skill #70 / MOD #438",
+      "direction": "false-block",
+      "class": "false-block",
+      "severity": "P3",
+      "status": "accepted",
+      "introducedIn": "b955d06",
+      "version": "0.7.1 + Unreleased SYP-700 changes",
+      "scope": "本機 LuaJIT 的安裝流程與可用性，屬營運缺口。",
+      "failClosedBoundary": "未依手動步驟取得合格 LuaJIT 或缺少 -LuaJitPath 時 BLOCKED。",
+      "independentDefenses": [
+        "本身為安全方向（BLOCKED）。MOD #439 的安裝步驟核對來源、版本及 install-receipt.json。"
+      ],
+      "limitDisclosure": "references/localization-coverage.md#known-limitations；references/localization-coverage.md#luajit-pin-and-local-manual-installation；references/known-gap-acceptance.md",
+      "trackingIssue": "SYP-718",
+      "decisionRef": "references/gap-decision-syp-700-pr70.md",
+      "reviewCondition": "SYP-718 完成本機安裝及重跑驗收、Skill VERSION 變動，或同一家族連續三輪複審出現新 P1／P2 時複查。",
+      "sample": "localization-coverage.md 的 LuaJIT pin and local manual installation 步驟要求在 MOD checkout 手動執行 scripts/test_env/Install-LuaJIT.ps1。",
+      "expected": "提供對齊既有流程的最小本機安裝腳本，核對固定版本與來源、原子發佈，並留下 install-receipt.json。"
+    },
+    {
+      "id": "opaque-calls-and-get-mod-guard",
+      "title": "不透明副作用、欄位重排及 get_mod guard 前提",
+      "origin": "SYP-700 / Skill #70 / MOD #438",
+      "direction": "wrong-pass",
+      "class": "silent",
+      "severity": "P2",
+      "status": "accepted",
+      "introducedIn": "b955d06",
+      "version": "0.7.1 + Unreleased SYP-700 changes",
+      "scope": "已通過文件級允許清單的 opaque helper。副作用加欄位重排屬罕見或對抗性構造；get_mod guard 的實載前提仍待驗證。",
+      "failClosedBoundary": "僅限已通過文件級允許清單且 OLD 和 NEW 的 prelude token 相同的不透明 helper 呼叫。前置 token 不同或形狀未證明時 BLOCKED。",
+      "independentDefenses": [
+        "MOD #438 以 LuaJIT 實載逐 key 比對可比較的既有繁中（c8f055f）。"
+      ],
+      "limitDisclosure": "references/localization-coverage.md#known-limitations；references/known-gap-acceptance.md",
+      "trackingIssue": "SYP-718",
+      "decisionRef": "references/gap-decision-syp-700-pr70.md",
+      "reviewCondition": "SYP-718 完成不透明呼叫及 get_mod guard 的回歸驗收、Skill VERSION 變動，或同一家族連續三輪複審出現新 P1／P2 時複查。",
+      "sample": "localization-coverage.md 的樣本在一個 en 使用 table.remove(t)，另一個 zh-tw 使用 string.match(table.concat(t), \".+\")。重排欄位可使繁中變 nil，但掃描仍回報 unchanged / NONE。另有 local mod = get_mod(...) 搭配 if not mod then return end 的實載前提。",
+      "expected": "實載繁中欄位由字串變成 nil、或 get_mod 無法解析而提前回傳時，都須阻擋或升級人工核對；欄位重排與 guard 不得以 unchanged / NONE 當作存續證據。"
+    },
+    {
+      "id": "luajit-dynamic-proxy",
+      "title": "LuaJIT 動態 proxy 值警告後略過",
+      "origin": "SYP-700 / Skill #70 / MOD #438",
+      "direction": "wrong-pass",
+      "class": "unverified-defense",
+      "severity": "P2",
+      "status": "accepted",
+      "introducedIn": "b955d06",
+      "version": "0.7.1 + Unreleased SYP-700 changes",
+      "scope": "MOD #438 遇到由動態代理值構成的翻譯表達式。",
+      "failClosedBoundary": "#438 的 proxy 警告與略過一律為 NOT VERIFIED。若個案要求證明該值存續，缺可比較的實載證據就 BLOCKED，交人工處理。",
+      "independentDefenses": [
+        "Skill 文件級允許清單獨立阻擋不支援的動態形狀。MOD #438 仍比對同檔可比較的既有繁中。"
+      ],
+      "limitDisclosure": "references/localization-coverage.md#known-limitations；references/known-gap-acceptance.md",
+      "trackingIssue": "SYP-718",
+      "decisionRef": "references/gap-decision-syp-700-pr70.md",
+      "reviewCondition": "SYP-718 完成動態 proxy 的逐 key 驗收、Skill VERSION 變動，或同一家族連續三輪複審出現新 P1／P2 時複查。",
+      "sample": "以 vfx_swapper 的 \"停用 \" .. (mood_names_zh_tw[mood_type] or label) 在 #438 的 LuaJIT 比對中遇到 proxy 值的案例，來源見 localization-coverage.md。",
+      "expected": "警告或略過不得算存續通過。可取得真實字串時逐 key 比對；無法取得時記錄具體未驗證 key。"
+    },
+    {
+      "id": "mod-ci-missing-zh-tw",
+      "title": "MOD #438 缺繁中欄位的 CI 驗收",
+      "origin": "SYP-700 / Skill #70 / MOD #438",
+      "direction": "wrong-pass",
+      "class": "unverified-defense",
+      "severity": "P2",
+      "status": "accepted",
+      "introducedIn": "b955d06",
+      "version": "0.7.1 + Unreleased SYP-700 changes",
+      "scope": "MOD CI 對既有繁中欄位在 NEW 消失的必要失敗案例。",
+      "failClosedBoundary": "尚無可信的 MOD CI 負向結果時，該項驗收為 NOT VERIFIED；須完成驗收的放行維持 BLOCKED。",
+      "independentDefenses": [
+        "Skill 端對可證明的 OLD／NEW key 重建繁中存續證據，Apply 與 Receipt 獨立重算。"
+      ],
+      "limitDisclosure": "references/localization-coverage.md#known-limitations；references/known-gap-acceptance.md",
+      "trackingIssue": "SYP-718",
+      "decisionRef": "references/gap-decision-syp-700-pr70.md",
+      "reviewCondition": "SYP-718 補上並執行 MOD CI 負向驗收、Skill VERSION 變動，或同一家族連續三輪複審出現新 P1／P2 時複查。",
+      "sample": "沿用 InterT74 的 hidden key 樣本。OLD 為 hidden={en=\"Hidden\",[\"zh-tw\"]=\"TW\"}，NEW 保留 hidden={en=\"Hidden\"}，只移除繁中欄位。",
+      "expected": "同一存續 key 的 NEW 缺繁中欄位時，MOD #438 CI 必須失敗並指出 hidden 及缺少的 zh-tw；補入持續執行的 CI 驗收案例。"
+    }
+  ]
+}

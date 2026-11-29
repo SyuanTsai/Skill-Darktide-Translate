@@ -5,6 +5,8 @@
 
 ## Unreleased
 
+- SYP-717：建立已知缺口分級、獨立裁決與停損制度，登錄 SYP-700 的八項限制，並加入登錄檢查與測試。
+
 - SYP-700: require explicit `-LuaJitPath` and the MOD #439 LuaJIT pin; block missing or mismatched tools, document manual installation, and retain strict-mode-safe InterT52 fixtures.
 
 - SYP-700：新增來源覆蓋率與 OLD 繁中逐 key 存續證據，Apply／Receipt 獨立重算；部分漏掃與未覆蓋的氛圍生成項目會阻擋。
