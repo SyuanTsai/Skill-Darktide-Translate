@@ -76,6 +76,15 @@ function Get-LocalizationWorksetDynamicList {
     $actual
 }
 
+function Test-LocalizationSequenceEqual {
+    param([string[]] $Previous, [string[]] $Current)
+    if ($Previous.Count -ne $Current.Count) { return $false }
+    for ($i = 0; $i -lt $Previous.Count; $i++) {
+        if (-not [string]::Equals($Previous[$i], $Current[$i], [StringComparison]::Ordinal)) { return $false }
+    }
+    $true
+}
+
 function Get-LocalizationSourceCoverage {
     param([Collections.IDictionary] $Document, [Collections.IDictionary] $DynamicList,
         [Collections.IDictionary] $PreviousDocument)
@@ -109,6 +118,14 @@ function Get-LocalizationSourceCoverage {
     if ($Document.sourceInventory.unprovenFields.Count) { $reasons.Add('unproven_source_fields: ' + (($Document.sourceInventory.unprovenFields | ForEach-Object { $_.key + ' (' + $_.reason + ')' }) -join ', ')) }
     if ($Document.units.Count -eq 0 -and -not $Document.isIoDofileOnlyLoader) { $reasons.Add('no_proven_localization_units') }
     if ($null -ne $PreviousDocument) {
+        $oldCalls = $PreviousDocument.opaqueCallSequence
+        $newCalls = $Document.opaqueCallSequence
+        if ($oldCalls.Count -gt 0 -and $newCalls.Count -gt 0 -and -not (Test-LocalizationSequenceEqual $oldCalls $newCalls)) {
+            $reasons.Add('opaque_call_sequence_changed')
+        }
+        if (-not (Test-LocalizationSequenceEqual $PreviousDocument.getModTargetSequence $Document.getModTargetSequence)) {
+            $reasons.Add('get_mod_target_changed')
+        }
         $paths = [Collections.Generic.HashSet[string]]::new([string[]]$Document.sourceInventory.keyPaths, [StringComparer]::Ordinal)
         foreach ($unit in $PreviousDocument.units) {
             $path = $unit.containerPath + '.' + $unit.key

@@ -1548,6 +1548,125 @@ Describe 'Localization source coverage and OLD zh-tw survival' {
         }
     }
 
+    # Scenario: Both inputs contain opaque calls with different ordering, membership or arguments,
+    # or their get_mod prerequisites refer to different targets.
+    # Purpose: All consumers reject the changed contract even after status and hashes are forged.
+    It 'InterT99_BlocksChangedCallAndModContracts: <Case>' -ForEach @(
+        @{
+            Case='shared state and swapped fields'
+            Old='local t={"TW"}; return {k={["zh-tw"]=string.match(table.concat(t), ".+"),en=table.remove(t)}}'
+            New='local t={"TW"}; return {k={en=table.remove(t),["zh-tw"]=string.match(table.concat(t), ".+")}}'
+            Reason='opaque_call_sequence_changed'
+        }
+        @{
+            Case='swapped keys'
+            Old='return {a={en=f("A"),["zh-tw"]="甲"},b={en=f("B"),["zh-tw"]="乙"}}'
+            New='return {b={en=f("B"),["zh-tw"]="乙"},a={en=f("A"),["zh-tw"]="甲"}}'
+            Reason='opaque_call_sequence_changed'
+        }
+        @{
+            Case='inserted call in another key'
+            Old='return {a={en=f("A"),["zh-tw"]="甲"}}'
+            New='return {a={en=f("A"),["zh-tw"]="甲"},b={en=f("B"),["zh-tw"]="乙"}}'
+            Reason='opaque_call_sequence_changed'
+        }
+        @{
+            Case='removed call from another key'
+            Old='return {a={en=f("A"),["zh-tw"]="甲"},b={en=f("B"),["zh-tw"]="乙"}}'
+            New='return {a={en=f("A"),["zh-tw"]="甲"},b={en="B",["zh-tw"]="乙"}}'
+            Reason='opaque_call_sequence_changed'
+        }
+        @{
+            Case='format call with a nonliteral argument'
+            Old='local value="A"; return {a={en=string.format("%s",value),["zh-tw"]="甲"},b={en=f("B"),["zh-tw"]="乙"}}'
+            New='local value="A"; return {b={en=f("B"),["zh-tw"]="乙"},a={en=string.format("%s",value),["zh-tw"]="甲"}}'
+            Reason='opaque_call_sequence_changed'
+        }
+        @{
+            Case='changed nested argument'
+            Old='return {a={en=f(g("A")),["zh-tw"]="甲"}}'
+            New='return {a={en=f(g("B")),["zh-tw"]="甲"}}'
+            Reason='opaque_call_sequence_changed'
+        }
+        @{
+            Case='changed get_mod target'
+            Old='local mod=get_mod("Example"); if not mod then return end; return {a={en="A",["zh-tw"]="甲"}}'
+            New='local mod=get_mod("Other"); if not mod then return end; return {a={en="A",["zh-tw"]="甲"}}'
+            Reason='get_mod_target_changed'
+        }
+        @{
+            Case='removed get_mod target'
+            Old='local mod=get_mod("Example"); if not mod then return end; return {a={en="A",["zh-tw"]="甲"}}'
+            New='return {a={en="A",["zh-tw"]="甲"}}'
+            Reason='get_mod_target_changed'
+        }
+        @{
+            Case='added empty get_mod target'
+            Old='return {a={en="A",["zh-tw"]="甲"}}'
+            New='local mod=get_mod(""); if not mod then return end; return {a={en="A",["zh-tw"]="甲"}}'
+            Reason='get_mod_target_changed'
+        }
+    ) {
+        $f = New-CoverageFixture $Old $New
+        (& (Join-Path $scripts 'New-LocalizationWorkset.ps1') @f -PassThru).status | Should -BeExactly 'blocked'
+        $w = Get-Content -LiteralPath $f.OutputPath -Raw | ConvertFrom-Json -AsHashtable
+        $w.new.coverage.blockedReasons | Should -Contain $Reason
+        $w.counts.unchanged | Should -Be 0
+        Assert-CoverageConsumersBlocked $f $Reason
+    }
+
+    # Scenario: Order is preserved, only pure calls move, or the same get_mod target is spelled differently.
+    # Purpose: Retain unchanged/NONE through New, Apply and Receipt for equivalent contracts.
+    It 'InterT99_RetainsEquivalentCallAndModContracts: <Case>' -ForEach @(
+        @{
+            Case='identical shared-state calls'
+            Old='local t={"TW"}; return {k={["zh-tw"]=string.match(table.concat(t), ".+"),en=table.remove(t)}}'
+            New='local t={"TW"}; return {k={["zh-tw"]=string.match(table.concat(t), ".+"),en=table.remove(t)}}'
+        }
+        @{
+            Case='call comments and whitespace'
+            Old='return {a={en=f(g("A")),["zh-tw"]="甲"},b={en=f("B"),["zh-tw"]="乙"}}'
+            New='return {a={en=f ( g( --[[note]] "A" ) ),["zh-tw"]="甲"},b={en=f ( "B" ),["zh-tw"]="乙"}}'
+        }
+        @{
+            Case='pure calls reordered'
+            Old='local Localize=Localize; return {a={en=Localize("loc_a").." A",["zh-tw"]="甲"},b={en=string.format("%s%d","B",2),["zh-tw"]="乙"}}'
+            New='local Localize=Localize; return {b={en=string.format("%s%d","B",2),["zh-tw"]="乙"},a={en=Localize("loc_a").." A",["zh-tw"]="甲"}}'
+        }
+        @{
+            Case='same decoded get_mod target'
+            Old='local mod=get_mod("Example"); if not mod then return end; return {a={en="A",["zh-tw"]="甲"}}'
+            New='local mod=get_mod([[Example]]); if not mod then return end; return {a={en="A",["zh-tw"]="甲"}}'
+        }
+    ) {
+        $f = New-CoverageFixture $Old $New
+        $null = Assert-ReadyCoverageRoundTrip $f -Edits 0
+        $w = Get-Content -LiteralPath $f.OutputPath -Raw | ConvertFrom-Json -AsHashtable
+        @($w.units | Select-Object -ExpandProperty changeType -Unique) | Should -BeExactly 'unchanged'
+        @($w.units | Select-Object -ExpandProperty action -Unique) | Should -BeExactly 'NONE'
+    }
+
+    # Scenario: Output bytes change after a passing workset has been applied.
+    # Purpose: The rehashed output is independently compared against raw NEW at all three boundaries.
+    It 'InterT99_BlocksRehashedOutputWithChangedCallOrModContract: <Case>' -ForEach @(
+        @{
+            Case='call order'
+            Lua='return {a={en=f("A"),["zh-tw"]="甲"},b={en=f("B"),["zh-tw"]="乙"}}'
+            Forged='return {b={en=f("B"),["zh-tw"]="乙"},a={en=f("A"),["zh-tw"]="甲"}}'
+            Reason='opaque_call_sequence_changed'
+        }
+        @{
+            Case='get_mod target'
+            Lua='local mod=get_mod("Example"); if not mod then return end; return {a={en="A",["zh-tw"]="甲"}}'
+            Forged='local mod=get_mod("Other"); if not mod then return end; return {a={en="A",["zh-tw"]="甲"}}'
+            Reason='get_mod_target_changed'
+        }
+    ) {
+        $f = New-CoverageFixture $Lua $Lua
+        $files = Assert-ReadyCoverageRoundTrip $f -Edits 0
+        Assert-RehashedCoverageOutputBlocked $f $files $Forged "coverage BLOCKED (OUTPUT)*$Reason" -CheckPending
+    }
+
     # Scenario: Older worksets have no coverage contract, or have the superseded v1 evidence.
     # Purpose: Legacy compatibility must never advertise the new guarantee; v1 requires regeneration.
     It 'InterT77_LabelsLegacyAndRejectsSupersededCoverage: <Version>' -ForEach @(@{ Version=0 }, @{ Version=1 }) {

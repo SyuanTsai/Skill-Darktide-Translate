@@ -115,6 +115,43 @@ if ($SelfTest) {
             }
             $count++
         }
+        $sharedStateOld = 'local t={"TW"}; return {k={["zh-tw"]=string.match(table.concat(t), ".+"),en=table.remove(t)}}'
+        $oldSource = Join-Path $root 'opaque-old.lua'
+        $newSource = Join-Path $root 'opaque-new.lua'
+        [IO.File]::WriteAllText($oldSource, $sharedStateOld)
+        $oldDocument = Get-LuaLocalizationDocument -Path $oldSource -SourceId runtime -LuaJitPath $LuaJitPath
+        $oldCoverage = Get-LocalizationSourceCoverage $oldDocument
+        if (-not $oldCoverage.keyPathsProven) { throw "Shared-state OLD failed coverage: $($oldCoverage.blockedReasons -join ', ')" }
+        $sameValues = '{k={en="TW",["zh-tw"]="TW"}}'
+        & $PSCommandPath -MergedPath $oldSource -ExpectedLua $sameValues -LuaJitPath $LuaJitPath
+        foreach ($case in @(
+            @{ Name='identical source'; Lua=$sharedStateOld; Expected=$sameValues; Blocked=$false }
+            @{
+                Name='identical call order with comments'
+                Lua='local t = {"TW"}; return {k={["zh-tw"]=string.match( --[[ read first ]] table.concat(t), ".+"),en=table.remove ( t )}}'
+                Expected=$sameValues; Blocked=$false
+            }
+            @{
+                Name='table.remove before string.match'
+                Lua='local t={"TW"}; return {k={en=table.remove(t),["zh-tw"]=string.match(table.concat(t), ".+")}}'
+                Expected='{k={en="TW"}}'; Blocked=$true
+            }
+        )) {
+            [IO.File]::WriteAllText($newSource, $case.Lua)
+            & $PSCommandPath -MergedPath $newSource -ExpectedLua $case.Expected -LuaJitPath $LuaJitPath
+            $newDocument = Get-LuaLocalizationDocument -Path $newSource -SourceId runtime -LuaJitPath $LuaJitPath
+            $proof = Get-LocalizationSourceCoverage $newDocument $null $oldDocument
+            if ($case.Blocked) {
+                if ($proof.keyPathsProven -or $proof.blockedReasons.Count -ne 1 -or
+                    $proof.blockedReasons[0] -cne 'opaque_call_sequence_changed') { throw "Unexpected coverage verdict: $($case.Name)" }
+                Write-Output 'verified shared-state reorder: en=TW, zh-tw=nil, coverage BLOCKED'
+            }
+            else {
+                if (-not $proof.keyPathsProven) { throw "Equivalent sequence blocked: $($case.Name)" }
+                Write-Output "verified $($case.Name): en=TW, zh-tw=TW, coverage passed"
+            }
+            $count++
+        }
         # Check the NBSP key with the real VM; it is valid Lua but not zh-tw.
         $nbsp = 'return {k={en="K",["zh-\z' + [char]0xA0 + 'tw"]="TW"}}'
         $source = Join-Path $root 'nbsp.lua'
@@ -349,6 +386,7 @@ local function load_main(path)
         return chunk()
     end
     local env = {pairs=pairs, ipairs=ipairs, type=type, tostring=tostring, string=string,
+        table={concat=table.concat, remove=table.remove},
         Localize=function(key) return "localized:"..key end,
         get_mod=function() return {} end, helper=function(value) return value end,
         f=function() return "fixture" end, cf=function(value) return value end,
