@@ -535,8 +535,10 @@ Describe 'Localization source coverage and OLD zh-tw survival' {
         @{ Case = 'generated nil or call'; Expression = 'nil or f()'; Separator = ''; Generated = $true }
         @{ Case = 'proven generator operand with call suffix'; Expression = '"x" .. tostring(i) .. foo()'; Separator = ','; Generated = $true }
     ) {
-        $open = if ($Generated) { 'local output={} for i=1,2 do output[string.format("group_%s",i)]=' } else { 'return { group=' }
-        $close = if ($Generated) { ' end return output' } else { '}' }
+        # Pester only defines optional -ForEach keys that are present; stay valid under Set-StrictMode.
+        $isGenerated = [bool](Get-Variable -Name Generated -ValueOnly -ErrorAction Ignore)
+        $open = if ($isGenerated) { 'local output={} for i=1,2 do output[string.format("group_%s",i)]=' } else { 'return { group=' }
+        $close = if ($isGenerated) { ' end return output' } else { '}' }
         $prefix = $open + '{en="Group",["zh-tw"]="群",hidden='
         $tail = if ($Separator) { $Separator + 'after="meta"' } else { '' }
         $f = New-CoverageFixture ($prefix + '{en="Hidden",["zh-tw"]="隱藏"}' + $tail + '}' + $close) `
@@ -591,8 +593,10 @@ Describe 'Localization source coverage and OLD zh-tw survival' {
         @{ Case = 'generated positional call'; Expression = '{f()}'; Generated = $true }
         @{ Case = 'generated computed key'; Expression = '{[f()]=1}'; Generated = $true }
     ) {
-        $open = if ($Generated) { 'local output={} for i=1,2 do output[string.format("group_%s",i)]=' } else { 'return { group=' }
-        $close = if ($Generated) { ' end return output' } else { '}' }
+        # Pester only defines optional -ForEach keys that are present; stay valid under Set-StrictMode.
+        $isGenerated = [bool](Get-Variable -Name Generated -ValueOnly -ErrorAction Ignore)
+        $open = if ($isGenerated) { 'local output={} for i=1,2 do output[string.format("group_%s",i)]=' } else { 'return { group=' }
+        $close = if ($isGenerated) { ' end return output' } else { '}' }
         $prefix = $open + '{en="Group",["zh-tw"]="群組",hidden='
         $f = New-CoverageFixture ($prefix + '{en="Hidden",["zh-tw"]="隱藏"}}' + $close) `
             ($prefix + $Expression + '}' + $close)
