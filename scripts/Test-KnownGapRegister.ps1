@@ -70,6 +70,8 @@ function Read-GapDecision {
     param([string] $Text)
 
     $fields = @{}
+    $dispositionLines = [Collections.Generic.List[string]]::new()
+    $inDispositions = $false
     $headerStarted = $false
     $headerEnded = $false
     $titleSeen = $false
@@ -112,9 +114,13 @@ function Read-GapDecision {
             continue
         }
         if (-not $headerEnded) {
-            if ($line -cmatch '^(?<Field>[A-Za-z][A-Za-z0-9_-]*):[ \t]*(?<Value>.*?)[ \t]*$') {
+            if ($inDispositions -and $line.StartsWith('  ')) {
+                $dispositionLines.Add($line.Trim())
+            }
+            elseif ($line -cmatch '^(?<Field>[A-Za-z][A-Za-z0-9_-]*):[ \t]*(?<Value>.*?)[ \t]*$') {
                 $headerStarted = $true
                 $field = $Matches['Field']
+                $inDispositions = $field -ceq 'Dispositions'
                 if (-not $fields.ContainsKey($field)) {
                     $fields[$field] = [Collections.Generic.List[string]]::new()
                 }
@@ -124,12 +130,126 @@ function Read-GapDecision {
                 $headerEnded = $true
             }
         }
-        if ($inNotVerified -and $line -cnotmatch '^(?: {4}|\t)') {
+        if ($inNotVerified -and $line -cnotmatch '^(?: {4}|\t)' -and
+            $line.Trim() -cnotmatch '^(?:[-+*>]|\d{1,9}[.)]|(?:-[ \t]*){3,}|(?:\*[ \t]*){3,}|(?:_[ \t]*){3,})$') {
             $hasNotVerifiedContent = $true
         }
     }
 
-    [pscustomobject]@{ Fields = $fields; HasTitle = $titleSeen; HasNotVerifiedContent = $hasNotVerifiedContent }
+    [pscustomobject]@{
+        Fields = $fields
+        DispositionLines = $dispositionLines
+        HasTitle = $titleSeen
+        HasNotVerifiedContent = $hasNotVerifiedContent
+    }
+}
+
+function Test-GapDispositions {
+    param($Decision, [string] $Id, [string] $Status, [string] $Severity, $OpenVersions)
+
+    $header = $Decision.Fields['Dispositions']
+    if ($null -eq $header -or $header.Count -ne 1 -or $header[0] -cne '' -or $Decision.DispositionLines.Count -eq 0) {
+        'must contain one Dispositions: block with at least one indented disposition in the first header block.'
+        return
+    }
+
+    $gapIds = $Decision.Fields['Gap-IDs']
+    $appliesTo = $Decision.Fields['Applies-To']
+    if ($null -eq $gapIds -or $gapIds.Count -ne 1 -or $null -eq $appliesTo -or $appliesTo.Count -ne 1) {
+        return
+    }
+    $listedIds = $gapIds[0] -split '\s*,\s*'
+    $states = [Collections.Generic.Dictionary[string, string]]::new([StringComparer]::Ordinal)
+    foreach ($line in $Decision.DispositionLines) {
+        if ($line -cnotmatch '^(?<Id>[^\s:,]+):[ \t]+(?<State>accepted|open|tracked-only)[ \t]+@[ \t]+(?<Version>\S.*)$') {
+            "has an invalid Dispositions row '$line'. Expected <id>: accepted|open|tracked-only @ <Applies-To>."
+            continue
+        }
+        $dispositionId = $Matches['Id']
+        $state = $Matches['State']
+        if (-not $states.TryAdd($dispositionId, $state)) {
+            "must contain exactly one disposition for '$dispositionId'."
+        }
+        if ($listedIds -cnotcontains $dispositionId) {
+            "has a disposition for '$dispositionId' outside Gap-IDs."
+        }
+        if ($Matches['Version'] -cne $appliesTo[0]) {
+            "disposition for '$dispositionId' must match Applies-To '$($appliesTo[0])'."
+        }
+        if ($state -cne 'open' -and $OpenVersions.ContainsKey($dispositionId) -and
+            (-not $OpenVersions[$dispositionId] -or $OpenVersions[$dispositionId] -ceq $appliesTo[0])) {
+            "disposition for '$dispositionId' must be open when the entry is open."
+        }
+    }
+    foreach ($listedId in $listedIds) {
+        if (-not $states.ContainsKey($listedId)) {
+            "must contain a disposition for Gap-IDs entry '$listedId'."
+        }
+    }
+    if (-not $states.ContainsKey($Id)) { return }
+
+    $state = $states[$Id]
+    if ($Status -ceq 'accepted' -and $state -cne 'accepted' -and
+        -not ($state -ceq 'tracked-only' -and $Severity -ceq 'P3')) {
+        "disposition for '$Id' must be accepted, or tracked-only for P3, when the entry is accepted."
+    }
+}
+
+function Test-SilentAcceptanceEvidence {
+    param([pscustomobject] $Entry)
+
+    $samples = $Entry.PSObject.Properties['failureSamples']
+    $sampleIds = [Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
+    if ($null -eq $samples -or $samples.Value -isnot [array] -or $samples.Value.Count -eq 0) {
+        'failureSamples must be a non-empty array of unique non-empty strings.'
+    }
+    else {
+        foreach ($sample in $samples.Value) {
+            if (-not (Test-NonEmptyString $sample) -or -not $sampleIds.Add($sample)) {
+                'failureSamples must be a non-empty array of unique non-empty strings.'
+                break
+            }
+        }
+    }
+
+    $evidence = $Entry.PSObject.Properties['defenseEvidence']
+    if ($null -eq $evidence -or $evidence.Value -isnot [array] -or $evidence.Value.Count -eq 0) {
+        'defenseEvidence must be a non-empty array of sample evidence objects.'
+        return
+    }
+
+    $coveredSamples = [Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
+    for ($index = 0; $index -lt $evidence.Value.Count; $index++) {
+        $record = $evidence.Value[$index]
+        $label = "defenseEvidence[$index]"
+        if ($record -isnot [pscustomobject]) {
+            "$label must be a JSON object."
+            continue
+        }
+        $valid = $true
+        foreach ($field in @('sample', 'execution', 'result', 'scope')) {
+            $property = $record.PSObject.Properties[$field]
+            if ($null -eq $property -or -not (Test-NonEmptyString $property.Value)) {
+                "$label.$field must be a non-empty string."
+                $valid = $false
+            }
+        }
+        if (-not $valid) { continue }
+        if ($record.result -cne 'blocked') {
+            "$label.result must be 'blocked' for sample '$($record.sample)'."
+            continue
+        }
+        if (-not $sampleIds.Contains($record.sample)) {
+            "$label.sample '$($record.sample)' must match a failureSamples value."
+            continue
+        }
+        [void]$coveredSamples.Add($record.sample)
+    }
+    foreach ($sample in $sampleIds) {
+        if (-not $coveredSamples.Contains($sample)) {
+            "defenseEvidence must document blocking for failure sample '$sample'."
+        }
+    }
 }
 
 $repositoryPath = (Resolve-Path -LiteralPath $RepositoryRoot).Path
@@ -175,6 +295,18 @@ else {
 }
 
 $ids = [Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
+$openVersions = [Collections.Generic.Dictionary[string, string]]::new([StringComparer]::Ordinal)
+foreach ($row in $rows) {
+    if ($row -isnot [pscustomobject]) { continue }
+    $openId = $row.PSObject.Properties['id']
+    $openStatus = $row.PSObject.Properties['status']
+    if ($null -ne $openId -and (Test-NonEmptyString $openId.Value) -and
+        $null -ne $openStatus -and $openStatus.Value -is [string] -and $openStatus.Value -ceq 'open') {
+        $openVersion = $row.PSObject.Properties['version']
+        $version = if ($null -ne $openVersion -and (Test-NonEmptyString $openVersion.Value)) { $openVersion.Value }
+        $openVersions[$openId.Value] = $version
+    }
+}
 $basicFields = @('id', 'title', 'direction', 'class', 'severity', 'status', 'trackingIssue', 'reviewCondition')
 $acceptanceFields = @('version', 'introducedIn', 'scope', 'failClosedBoundary', 'limitDisclosure', 'decisionRef', 'sample', 'expected')
 $allowedValues = @{
@@ -182,6 +314,8 @@ $allowedValues = @{
     class = @('silent', 'reported', 'false-block', 'unverified-defense')
     severity = @('P1', 'P2', 'P3')
     status = @('accepted', 'open', 'fixed', 'withdrawn')
+    trigger = @('ordinary', 'rare-or-adversarial', 'unverified')
+    defenseStatus = @('verified-blocking', 'missing-or-unverified')
 }
 
 for ($index = 0; $index -lt $rows.Count; $index++) {
@@ -203,8 +337,29 @@ for ($index = 0; $index -lt $rows.Count; $index++) {
     $statusProperty = $entry.PSObject.Properties['status']
     $isAccepted = $null -ne $statusProperty -and $statusProperty.Value -is [string] -and
         $statusProperty.Value -ceq 'accepted'
+    $isFixed = $null -ne $statusProperty -and $statusProperty.Value -is [string] -and
+        $statusProperty.Value -ceq 'fixed'
+    $classProperty = $entry.PSObject.Properties['class']
+    $isReported = $null -ne $classProperty -and $classProperty.Value -is [string] -and
+        $classProperty.Value -ceq 'reported'
+    if ($null -ne $classProperty -and $classProperty.Value -is [string] -and $classProperty.Value -ceq 'unverified-defense') {
+        $warningProperty = $entry.PSObject.Properties['continuesAfterWarning']
+        if ($null -eq $warningProperty -or $warningProperty.Value -isnot [bool]) {
+            $errors.Add("${entryLabel}: continuesAfterWarning must be a boolean for unverified-defense.")
+        }
+        else {
+            $isReported = $warningProperty.Value
+        }
+    }
+    $severityProperty = $entry.PSObject.Properties['severity']
+    $isAcceptedSilentP2 = $isAccepted -and $null -ne $classProperty -and $classProperty.Value -is [string] -and
+        $classProperty.Value -ceq 'silent' -and $null -ne $severityProperty -and $severityProperty.Value -is [string] -and
+        $severityProperty.Value -ceq 'P2'
     $requiredStrings = $basicFields
     if ($isAccepted) { $requiredStrings += $acceptanceFields }
+    if ($isFixed) { $requiredStrings += @('fixedIn', 'verification') }
+    if ($isReported) { $requiredStrings += @('trigger', 'defenseStatus') }
+    if ($isAcceptedSilentP2) { $requiredStrings += 'prDisclosure' }
 
     $values = @{}
     foreach ($field in $requiredStrings) {
@@ -226,6 +381,18 @@ for ($index = 0; $index -lt $rows.Count; $index++) {
             $errors.Add("${entryLabel}: independentDefenses must be a non-empty array of non-empty strings.")
         }
     }
+    if ($isAcceptedSilentP2) {
+        $receipt = $entry.PSObject.Properties['receiptDisclosure']
+        $receiptReason = $entry.PSObject.Properties['receiptNotApplicableReason']
+        if (($null -ne $receipt -and -not (Test-NonEmptyString $receipt.Value)) -or
+            ($null -ne $receiptReason -and -not (Test-NonEmptyString $receiptReason.Value)) -or
+            (($null -eq $receipt) -eq ($null -eq $receiptReason))) {
+            $errors.Add("${entryLabel}: provide exactly one non-empty receiptDisclosure or receiptNotApplicableReason.")
+        }
+        foreach ($evidenceError in (Test-SilentAcceptanceEvidence $entry)) {
+            $errors.Add("${entryLabel}: $evidenceError")
+        }
+    }
 
     if ($values['severity'] -ceq 'P1' -and $values['status'] -ceq 'accepted') {
         $errors.Add("${entryLabel}: P1 cannot have status accepted.")
@@ -236,6 +403,10 @@ for ($index = 0; $index -lt $rows.Count; $index++) {
         }
         if ($values['severity'] -ceq 'P3') {
             $errors.Add("${entryLabel}: wrong-pass cannot have severity P3.")
+        }
+        if ($isReported -and $values['trigger'] -ceq 'ordinary' -and
+            $values['defenseStatus'] -ceq 'missing-or-unverified' -and $values['severity'] -cne 'P1') {
+            $errors.Add("${entryLabel}: a reported wrong-pass with an ordinary trigger and missing or unverified defense must have severity P1.")
         }
     }
     if ($values['direction'] -ceq 'false-block') {
@@ -295,6 +466,9 @@ for ($index = 0; $index -lt $rows.Count; $index++) {
                 $errors.Add("${entryLabel}: decisionRef '$decisionRef' Applies-To must match version '$($versionProperty.Value)'.")
             }
         }
+    }
+    foreach ($dispositionError in (Test-GapDispositions $decision $values['id'] $values['status'] $values['severity'] $openVersions)) {
+        $errors.Add("${entryLabel}: decisionRef '$decisionRef' $dispositionError")
     }
     if (-not $decision.HasNotVerifiedContent) {
         $errors.Add("${entryLabel}: decisionRef '$decisionRef' must contain a ## NOT VERIFIED heading with content in the Markdown body.")

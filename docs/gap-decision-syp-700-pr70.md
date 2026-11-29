@@ -5,10 +5,15 @@
 
 Decision: ACCEPT_WITH_CONDITIONS
 Decider: Codex CLI（cd9df0e 最後一輪歷史裁決）
-Gap-IDs: inline-locale-array, dynamic-mood-keys, numeric-string-concatenation, luajit-pin-no-digest, skill-local-luajit-installer, opaque-calls-and-get-mod-guard, luajit-dynamic-proxy, mod-ci-missing-zh-tw
+Gap-IDs: inline-locale-array, dynamic-mood-keys, numeric-string-concatenation, skill-local-luajit-installer
 Applies-To: 0.7.1 + Unreleased SYP-700 changes
 Conditions: 見「最後一輪裁決」及「裁決涵蓋範圍」。本檔作為四筆 P3 的追蹤紀錄。
 Evidence: ef55b9e 初期意見、cd9df0e LuaJIT 實載、PR #70 最終揭露及 b955d06 合併驗證。
+Dispositions:
+  inline-locale-array: tracked-only @ 0.7.1 + Unreleased SYP-700 changes
+  dynamic-mood-keys: tracked-only @ 0.7.1 + Unreleased SYP-700 changes
+  numeric-string-concatenation: tracked-only @ 0.7.1 + Unreleased SYP-700 changes
+  skill-local-luajit-installer: tracked-only @ 0.7.1 + Unreleased SYP-700 changes
 
 ## 初期兩份意見（ef55b9e）
 
@@ -55,6 +60,8 @@ AGY 與 Codex 各自獨立讀碼取證。可查回的執行中繼資料不足以
 
 Codex 在 `cd9df0e` 作成決策 A，附具體已知限制與執行前提可合併 #70。該輪核對 HEAD、差異及當時 PR 文案，並以記憶體定向檢查及 LuaJIT 實載確認一個無聲 P2 的兩種反例。跨 key 重排與同一 key 內交換 `en`／`zh-tw` 欄位，都會因呼叫的共享狀態副作用，讓已有的 `zh-tw` 從字串變成 `nil`。兩例的欄位運算式及前置不變，coverage 與存續檢查通過，工具仍回報 `unchanged / NONE`。
 
+裁決當時，覆蓋文件已交代語法與相依性保證的邊界，PR 文案仍缺少具體錯放行後果及 guard 執行前提。裁決者將重排在真實 MOD 的風險評為低但非零，要求在 PR 補強揭露後才放行。
+
 `get_mod` guard 是另列的執行前提。變更 MOD 名稱後，工具仍可能判為 unchanged。以明確 stub 模擬取不到 MOD 時，`if not mod then return end` 使檔案未回傳翻譯表。實際 Darktide 載入能否取得目標 MOD，以及未回傳翻譯表會如何呈現，均為 `NOT VERIFIED`。
 
 決策 A 的四項放行條件如下。
@@ -66,7 +73,14 @@ Codex 在 `cd9df0e` 作成決策 A，附具體已知限制與執行前提可合�
 
 ## PR #70 最終揭露
 
-PR #70 說明的「已知限制（務必閱讀）」揭露共享狀態副作用、繁中變為 `nil` 的無聲錯放行、靜態覆蓋的保證邊界及 `get_mod` 前提，並將當時的 MOD #438 列為尚待合併與驗收。「後續追蹤」另列同一 key 內調換語言欄位與 guard 案例。Skill 覆蓋文件的 Known limitations 保留同一限制。Receipt 為個別 workset 的覆蓋率與存續證據，這項掃描器已知限制的揭露由 PR 說明及覆蓋文件承擔。[PR #70 說明](https://github.com/SyuanTsai/Skill-Darktide-Translate/pull/70) · [合併版本覆蓋說明](https://github.com/SyuanTsai/Skill-Darktide-Translate/blob/b955d06cabfa51e26f0951d2302ba7d343fb7023/skills/auto-update-darktide-mod/references/localization-coverage.md#known-limitations)
+| 裁決 A 條件 | 最終 PR 說明所載內容 |
+| --- | --- |
+| 1. 具體錯放行 | 「已知限制」補上跨欄位共享狀態副作用的例子，說明重排後 `zh-tw` 可能變成 `nil` 且工具仍回報 `unchanged / NONE`，也交代這在真實 MOD 中仍有可能。「其他呼叫變動」與同一 key 內調換語言順序只列於「後續追蹤」。 |
+| 2. 保證範圍與執行前提 | 「已知限制」將靜態覆蓋限定於受支援結構及運算式，並說明工具不驗證載入時 `get_mod` 能解析到目標 MOD。文案未明寫執行方須確認目標 MOD 可取得，也未列出執行方須檢查副作用、共享狀態及外部依賴的步驟。guard 前提驗證列於「後續追蹤」。 |
+| 3. MOD #438 | 「已知限制」載明 #438 尚待合併與驗收，動態 proxy 警告或略過的比較不算存續通過。 |
+| 4. 保留 gate 與追蹤 | 「變更」載明 LuaJIT 語法編譯、各階段重算與 legacy 標示。「後續追蹤」列出欄位與呼叫變動（含同一 key 內語言順序）及 `get_mod` guard 案例。 |
+
+Receipt 保存個別 workset 的覆蓋率與存續證據，這項掃描器已知限制的揭露位置為 PR 說明及覆蓋文件。[PR #70 說明](https://github.com/SyuanTsai/Skill-Darktide-Translate/pull/70) · [合併版本覆蓋說明](https://github.com/SyuanTsai/Skill-Darktide-Translate/blob/b955d06cabfa51e26f0951d2302ba7d343fb7023/skills/auto-update-darktide-mod/references/localization-coverage.md#known-limitations)
 
 ## 合併結果與驗證
 
@@ -103,7 +117,7 @@ Skill #70 合併為 `b955d06`。文件級允許清單、無法證明時的 `BLOC
 | `luajit-pin-no-digest` | AGY 第 4 節 A.4 要求可攜的 LuaJIT 測試環境，Codex 第 4 節要求實載交叉驗證。原裁決未涵蓋建置產物摘要缺口。 | 未涵蓋 → `open`。 |
 | `skill-local-luajit-installer` | AGY 第 4 節 A.4、C.4 要求移除個人路徑並揭露可攜的 LuaJIT 執行條件。Skill 本機安裝腳本是由這項要求延伸的安全方向限制。 | P3 僅登錄追蹤。 |
 | `opaque-calls-and-get-mod-guard` | `cd9df0e` 決策 A 附具體限制允許 #70 合併。合併版本有 [前置變更阻擋測試](https://github.com/SyuanTsai/Skill-Darktide-Translate/blob/b955d06cabfa51e26f0951d2302ba7d343fb7023/tests/LocalizationCoverage.Tests.ps1#L979) 與 [guard 靜態樣式測試](https://github.com/SyuanTsai/Skill-Darktide-Translate/blob/b955d06cabfa51e26f0951d2302ba7d343fb7023/tests/LocalizationCoverage.Tests.ps1#L1003)。 | 兩個重排反例缺同一樣本的獨立阻擋證據，依現行制度為 P1、`open`。MOD #438 以 proxy 模擬 `get_mod`，遊戲載入前提另由 SYP-718 補證。 |
-| `luajit-dynamic-proxy` | Codex 第 5 節觀察到 proxy 警告或略過，將該存續結果列為未驗證。原裁決未涵蓋此缺口的放行。 | 未涵蓋 → `open`。 |
+| `luajit-dynamic-proxy` | Codex 第 5 節觀察到 proxy 警告或略過，將該存續結果列為未驗證。原裁決未涵蓋此缺口的放行。 | 真實 MOD 的動態值寫法可觸發警告後略過，且未驗證獨立防線能阻擋同一案例，依現行制度為 P1、`open`。 |
 | `mod-ci-missing-zh-tw` | AGY 第 4 節 D.1 與 Codex 第 4、5 節將 MOD #438 的 CI 防線驗收及必要檢查設定列為後續追蹤。原裁決未涵蓋此缺口的放行。 | 未涵蓋 → `open`。 |
 
 四筆 `open` 缺口由 SYP-718 補齊證據與裁決。四筆 P3 的 `accepted` 僅表示已登錄追蹤。
