@@ -293,6 +293,10 @@ if ($existingWorkset) {
 if ($existingWorkset -and $existingWorkset.new.Contains('coverage') -and $existingWorkset.new.coverage.version -ne 2) {
     throw 'Legacy localization coverage: regenerate the workset for document proof v2.'
 }
+$dynamicList = if ($null -eq $existingWorkset -or $existingWorkset.new.Contains('coverage')) {
+    Get-LocalizationWorksetDynamicList $existingWorkset $DynamicListMapPath
+}
+$moodNames = @(if ($null -ne $dynamicList -and $dynamicList.Contains('rows')) { $dynamicList.rows | ForEach-Object name })
 if ($existingWorkset -and [string]$existingWorkset.status -in @('applying', 'applied')) {
     if ([string]$existingWorkset.baseOid -cne $resolvedBaseOid -or [string]$existingWorkset.sourceId -cne $sourceIdentity -or
         [string]$existingWorkset.modRelativePath -cne $normalizedModPath) {
@@ -333,13 +337,13 @@ if ($existingWorkset -and [string]$existingWorkset.status -in @('applying', 'app
         $proofNewBytes = [Convert]::FromBase64String($existingWorkset.new.coverageInputBase64)
         if ((Get-Sha256Bytes $proofOldBytes) -cne $existingWorkset.old.sha256 -or
             (Get-Sha256Bytes $proofNewBytes) -cne $existingWorkset.new.sha256) { throw 'Localization coverage source snapshot hash mismatch.' }
-        $proofOld = Get-LuaLocalizationDocument -Bytes $proofOldBytes -SourceId $sourceIdentity -SyntaxCompilerForTest $SyntaxCompilerForTest -LuaJitPath $LuaJitPath
-        $proofNew = Get-LuaLocalizationDocument -Bytes $proofNewBytes -SourceId $sourceIdentity -SyntaxCompilerForTest $SyntaxCompilerForTest -LuaJitPath $LuaJitPath
-        $proofOutput = Get-LuaLocalizationDocument -Bytes $existingNewBytes -SourceId $sourceIdentity -SyntaxCompilerForTest $SyntaxCompilerForTest -LuaJitPath $LuaJitPath
-        Assert-LocalizationSourceCoverage $existingWorkset.old.coverage $proofOld 'OLD'
-        Assert-LocalizationSourceCoverage $existingWorkset.new.coverage $proofNew 'NEW' $proofOld
-        $proofCoverage = Get-LocalizationSourceCoverage $proofOutput $null $proofNew
-        Assert-LocalizationSourceCoverage $proofCoverage $proofOutput 'OUTPUT' $proofNew
+        $proofOld = Get-LuaLocalizationDocument -Bytes $proofOldBytes -SourceId $sourceIdentity -SyntaxCompilerForTest $SyntaxCompilerForTest -LuaJitPath $LuaJitPath -MoodNames $moodNames
+        $proofNew = Get-LuaLocalizationDocument -Bytes $proofNewBytes -SourceId $sourceIdentity -SyntaxCompilerForTest $SyntaxCompilerForTest -LuaJitPath $LuaJitPath -MoodNames $moodNames
+        $proofOutput = Get-LuaLocalizationDocument -Bytes $existingNewBytes -SourceId $sourceIdentity -SyntaxCompilerForTest $SyntaxCompilerForTest -LuaJitPath $LuaJitPath -MoodNames $moodNames
+        Assert-LocalizationSourceCoverage $existingWorkset.old.coverage $proofOld 'OLD' -DynamicList $dynamicList
+        Assert-LocalizationSourceCoverage $existingWorkset.new.coverage $proofNew 'NEW' $proofOld -DynamicList $dynamicList
+        $proofCoverage = Get-LocalizationSourceCoverage $proofOutput $dynamicList $proofNew
+        Assert-LocalizationSourceCoverage $proofCoverage $proofOutput 'OUTPUT' $proofNew -DynamicList $dynamicList
         $termEdit = $null
         $terminologyRequested = @('TerminologyRequestPath', 'ExpectedNexusId', 'ExpectedMainFileId').Where({ $PSBoundParameters.ContainsKey($_) }).Count -gt 0
         $recordedTerminology = $existingWorkset.apply.Contains('terminologyCorrection')
@@ -363,14 +367,14 @@ if ($existingWorkset -and [string]$existingWorkset.status -in @('applying', 'app
                 throw 'Repeated New reviewed terminology request or raw NEW evidence changed.'
             }
             $locator = $request.terminologyCorrection
-            $proofOld = Get-LuaLocalizationDocument -Bytes $proofOldBytes -SourceId $sourceIdentity -ReviewedLocator $locator -SyntaxCompilerForTest $SyntaxCompilerForTest -LuaJitPath $LuaJitPath
-            $proofNew = Get-LuaLocalizationDocument -Bytes $proofNewBytes -SourceId $sourceIdentity -ReviewedLocator $locator -SyntaxCompilerForTest $SyntaxCompilerForTest -LuaJitPath $LuaJitPath
+            $proofOld = Get-LuaLocalizationDocument -Bytes $proofOldBytes -SourceId $sourceIdentity -ReviewedLocator $locator -SyntaxCompilerForTest $SyntaxCompilerForTest -LuaJitPath $LuaJitPath -MoodNames $moodNames
+            $proofNew = Get-LuaLocalizationDocument -Bytes $proofNewBytes -SourceId $sourceIdentity -ReviewedLocator $locator -SyntaxCompilerForTest $SyntaxCompilerForTest -LuaJitPath $LuaJitPath -MoodNames $moodNames
             $termEdit = Get-ReviewedTerminologyEdit -Request $request -Workset $existingWorkset -OldDocument $proofOld -NewDocument $proofNew -NewBytes $proofNewBytes
         }
         # Pending application can still contain raw NEW. Validate survival only
         # when these bytes are the recorded output, as Apply does on retry.
         if ($existingNewSha -ceq [string]$existingWorkset.apply.outputSha256) {
-            $newCoverage = Get-LocalizationSourceCoverage $proofNew $null $proofOld
+            $newCoverage = Get-LocalizationSourceCoverage $proofNew $dynamicList $proofOld
             Assert-LocalizationZhTwSurvival $proofOld.units $proofNew.units $proofOutput.units -Recorded $existingWorkset.new.zhTwSurvival `
                 -ReviewSimplifiedChanges:($existingWorkset['positionalLabelReview'] -ceq 'zh-cn-changes') -ReviewedTerminologyEdit $termEdit -NewCoverage $newCoverage
         }
@@ -401,8 +405,8 @@ Assert-NoReparsePath -Path $newPath -Root $stagingRoot
 $oldPath = [string]$oldPaths[0]
 $oldBytes = Get-LocalizationGitBlobBytes -WorkingDirectory $repository -Object ('{0}:{1}' -f ([string]$resolvedBaseOid), ([string]$oldPath)) -HeartbeatAction $HeartbeatAction
 $newBytes = Read-FileBytesWithHeartbeat -Path $newPath
-$oldDocument = Get-LuaLocalizationDocument -Bytes $oldBytes -DisplayPath $oldPath -SourceId $sourceIdentity -HeartbeatAction $HeartbeatAction -SyntaxCompilerForTest $SyntaxCompilerForTest -LuaJitPath $LuaJitPath
-$newDocument = Get-LuaLocalizationDocument -Bytes $newBytes -DisplayPath $newPath -SourceId $sourceIdentity -HeartbeatAction $HeartbeatAction -SyntaxCompilerForTest $SyntaxCompilerForTest -LuaJitPath $LuaJitPath
+$oldDocument = Get-LuaLocalizationDocument -Bytes $oldBytes -DisplayPath $oldPath -SourceId $sourceIdentity -HeartbeatAction $HeartbeatAction -SyntaxCompilerForTest $SyntaxCompilerForTest -LuaJitPath $LuaJitPath -MoodNames $moodNames
+$newDocument = Get-LuaLocalizationDocument -Bytes $newBytes -DisplayPath $newPath -SourceId $sourceIdentity -HeartbeatAction $HeartbeatAction -SyntaxCompilerForTest $SyntaxCompilerForTest -LuaJitPath $LuaJitPath -MoodNames $moodNames
 
 if (@($oldDocument.units).Count -eq 0 -and @($newDocument.units).Count -eq 0 -and
     [bool]$oldDocument.isIoDofileOnlyLoader -and [bool]$newDocument.isIoDofileOnlyLoader) {
@@ -512,10 +516,6 @@ $workset = [ordered]@{
 if ($null -ne $sidecarEvidence) { $workset.new.zhTwSidecar = $sidecarEvidence }
 # Add evidence within the existing immutable OLD/NEW contract; retain legacy contracts.
 if ($null -eq $existingWorkset -or $existingWorkset.new.Contains('coverage')) {
-    if (-not $DynamicListMapPath -and $null -ne $existingWorkset -and $null -ne $existingWorkset.new.coverage.dynamicList) {
-        $DynamicListMapPath = $existingWorkset.new.coverage.dynamicList.path
-    }
-    $dynamicList = Get-LocalizationDynamicListEvidence $DynamicListMapPath
     $workset.old.coverage = Get-LocalizationSourceCoverage $oldDocument $dynamicList
     $workset.new.coverage = Get-LocalizationSourceCoverage $newDocument $dynamicList $oldDocument
     $workset.old.repositoryRoot = $repository

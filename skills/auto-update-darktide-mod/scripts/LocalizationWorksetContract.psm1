@@ -242,6 +242,14 @@ function Get-LocalizationWorksetWriteBlockReason {
         if (-not $SharedNewTable -and $Action -cin @('AI_REQUIRED', 'RESTORE_OLD_ZH_TW') -and (Test-LocalizationWorksetPositionalAppend $NewUnit)) { return }
         return 'generated_positional_locale_requires_review'
     }
+    if ($null -ne $NewUnit -and $NewUnit['generatedBinding'] -and $NewUnit.generatedBinding.kind -ceq 'mood-list-loop') {
+        # Only the per-mood literal is writable. A new key can keep its in-file
+        # literal through preservation review; edits cannot replace the loop.
+        if ($Action -ceq 'RESTORE_OLD_ZH_TW' -and $null -ne $OldUnit -and $null -ne $OldUnit.zhTwExpression) { return }
+        if ($Action -ceq 'AI_REQUIRED' -and ($null -eq $Review -or
+            ($Review['reviewStatus'] -ceq 'preserved' -and $null -eq $Review['suggestedZhTwExpression']))) { return }
+        return 'dynamic_mood_write_unproven'
+    }
     $hasLiteralTranslation = $null -ne $NewUnit -and $null -ne $NewUnit['generatedBinding'] -and
         $NewUnit.generatedBinding.kind -ceq 'literal-list-loop' -and $null -ne $NewUnit.zhTwExpression
     $isLiteralOverlay = $false

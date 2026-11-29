@@ -15,7 +15,8 @@ function Get-LocalizationDynamicListEvidence {
     if (Test-PortableReparseItem -Path $full -Label 'Dynamic list map') {
         throw 'Dynamic list map path contains a symlink or reparse point.'
     }
-    $bytes = [IO.File]::ReadAllBytes($full)
+    try { $bytes = [IO.File]::ReadAllBytes($full) }
+    catch [IO.FileNotFoundException], [IO.DirectoryNotFoundException] { throw 'dynamic_list_map_missing' }
     $map = [Text.UTF8Encoding]::new($false, $true).GetString($bytes) | ConvertFrom-Json -AsHashtable
     if ($map['schemaVersion'] -ne 1 -or $map['entries'] -isnot [Collections.IDictionary] -or
         [string]::IsNullOrWhiteSpace([string]$map['sourcePath'])) { throw 'dynamic_list_mapping_invalid' }
@@ -24,7 +25,8 @@ function Get-LocalizationDynamicListEvidence {
     if (Test-PortableReparseItem -Path $source -Label 'Dynamic list source') {
         throw 'Dynamic list source path contains a symlink or reparse point.'
     }
-    $sourceBytes = [IO.File]::ReadAllBytes($source)
+    try { $sourceBytes = [IO.File]::ReadAllBytes($source) }
+    catch [IO.FileNotFoundException], [IO.DirectoryNotFoundException] { throw 'dynamic_list_source_missing' }
     $keys = @(Get-LuaMoodListKeys $sourceBytes)
     $rows = @(foreach ($key in $keys) {
         $candidate = $map.entries[$key]
@@ -41,6 +43,37 @@ function Get-LocalizationDynamicListEvidence {
         missingNames = @($rows | Where-Object { $null -eq $_.candidateZhTw } | ForEach-Object name)
         extraNames = @($map.entries.Keys | Where-Object { $_ -cnotin $keys } | Sort-Object -CaseSensitive)
     }
+}
+
+function Get-LocalizationWorksetDynamicList {
+    param([Collections.IDictionary] $Workset, [string] $Path)
+    $old = $null
+    $new = $null
+    if ($null -ne $Workset) {
+        if ($Workset.old['coverage']) { $old = $Workset.old.coverage['dynamicList'] }
+        if ($Workset.new['coverage']) { $new = $Workset.new.coverage['dynamicList'] }
+    }
+    $recorded = if ($null -ne $new) { $new } else { $old }
+    if ($null -ne $old -and $null -ne $new -and
+        ($old | ConvertTo-Json -Depth 40 -Compress) -cne ($new | ConvertTo-Json -Depth 40 -Compress)) {
+        throw 'Localization source coverage BLOCKED: dynamic_list_evidence_conflict'
+    }
+    if ($null -ne $recorded) {
+        if ($Path -and [IO.Path]::GetFullPath($Path) -cne $recorded.path) {
+            throw 'Localization source coverage BLOCKED: dynamic_list_evidence_path_changed'
+        }
+        $Path = $recorded.path
+    }
+    try { $actual = Get-LocalizationDynamicListEvidence $Path }
+    catch {
+        if ($_.Exception.Message -cnotmatch '^dynamic_list_(source_(missing|unproven)|map_missing|mapping_invalid)') { throw }
+        $actual = [ordered]@{ path = [IO.Path]::GetFullPath($Path); blockedReason = $_.Exception.Message }
+    }
+    if ($null -ne $recorded -and ($recorded | ConvertTo-Json -Depth 40 -Compress) -cne ($actual | ConvertTo-Json -Depth 40 -Compress)) {
+        $reason = if ($null -ne $actual -and $actual['blockedReason']) { $actual.blockedReason } else { 'dynamic_list_evidence_hash_mismatch' }
+        throw "Localization source coverage BLOCKED: $reason"
+    }
+    $actual
 }
 
 function Get-LocalizationSourceCoverage {
@@ -86,40 +119,50 @@ function Get-LocalizationSourceCoverage {
     }
     if ($dynamic) {
         if ($null -eq $DynamicList) { $reasons.Add('dynamic_entries_uncovered: MoodSettings.mood_types requires a source and name mapping') }
+        elseif ($DynamicList['blockedReason']) { $reasons.Add($DynamicList.blockedReason) }
         elseif ($DynamicList.missingNames.Count -or $DynamicList.extraNames.Count) {
             $reasons.Add('dynamic_list_mapping_incomplete: ' + ((@($DynamicList.missingNames) + @($DynamicList.extraNames)) -join ', '))
         }
-        else {
+        elseif ('hide_mood_vfx_' -cin $prefixes) {
             # A terminology candidate is not a translation in the output file.
             # Keep the existing writer boundary: do not silently authorize a new
             # runtime lookup or accept the English fallback as translated output.
             $reasons.Add('dynamic_candidates_require_review: hide_mood_vfx_* has English-only runtime output')
         }
+        elseif (-not $Document.sourceInventory.Contains('moodExtraNames')) {
+            $reasons.Add('dynamic_mood_loop_unproven')
+        }
     }
-    [ordered]@{
+    $coverage = [ordered]@{
         version = 2; unitCount = $Document.units.Count
         keyPaths = $Document.sourceInventory.keyPaths
         keyPathsProven = $reasons.Count -eq 0
         categories = @(
-            foreach ($category in @('named-language-table', 'positional-array', 'dynamic-assignment', 'numeric-loop', 'literal-helper', 'literal-list-loop')) {
+            $categories = @('named-language-table', 'positional-array', 'dynamic-assignment', 'numeric-loop', 'literal-helper', 'literal-list-loop')
+            if ($Document.sourceInventory.Contains('moodExtraNames')) { $categories += 'mood-list-loop' }
+            foreach ($category in $categories) {
                 [ordered]@{ method = $category; unitCount = @($methods | Where-Object method -CEQ $category).Count }
             }
         )
         units = $methods; blockedUnits = $blocked; uncoveredLanguageFields = $uncovered; unprovenFields = $Document.sourceInventory.unprovenFields
         runtimePrefixes = $prefixes; dynamicSources = $Document.sourceInventory.dynamicSources
-        dynamicEntryCount = if ($dynamic -and $null -ne $DynamicList) { $DynamicList.rows.Count } elseif ($dynamic) { $null } else { 0 }
+        dynamicEntryCount = if ($dynamic -and $null -ne $DynamicList -and $DynamicList.Contains('rows')) { $DynamicList.rows.Count } elseif ($dynamic) { $null } else { 0 }
         dynamicList = if ($dynamic) { $DynamicList } else { $null }
         blockedReasons = @($reasons)
     }
+    if ($Document.sourceInventory.Contains('moodExtraNames')) { $coverage.moodExtraNames = $Document.sourceInventory.moodExtraNames }
+    $coverage
 }
 
 function Assert-LocalizationSourceCoverage {
     param([Collections.IDictionary] $Recorded, [Collections.IDictionary] $Document, [string] $Side,
-        [Collections.IDictionary] $PreviousDocument)
+        [Collections.IDictionary] $PreviousDocument, [Collections.IDictionary] $DynamicList)
     if ($null -eq $Recorded) { return } # Existing pre-coverage worksets remain readable.
     if ($Recorded['version'] -ne 2) { throw 'Legacy localization coverage: regenerate the workset for document proof v2.' }
-    $list = if ($null -ne $Recorded['dynamicList']) { Get-LocalizationDynamicListEvidence $Recorded.dynamicList.path }
-    $actual = Get-LocalizationSourceCoverage $Document $list $PreviousDocument
+    if (-not $PSBoundParameters.ContainsKey('DynamicList') -and $null -ne $Recorded['dynamicList']) {
+        $DynamicList = Get-LocalizationDynamicListEvidence $Recorded.dynamicList.path
+    }
+    $actual = Get-LocalizationSourceCoverage $Document $DynamicList $PreviousDocument
     if ($actual.blockedReasons.Count) { throw "Localization source coverage BLOCKED ($Side): $($actual.blockedReasons -join '; ')" }
     if (($Recorded | ConvertTo-Json -Depth 40 -Compress) -cne ($actual | ConvertTo-Json -Depth 40 -Compress)) {
         throw "Localization source coverage differs from independently scanned $Side bytes."
@@ -164,6 +207,17 @@ function Assert-LocalizationZhTwSurvival {
     foreach ($unit in $OutputUnits) { $outputs[$unit.unitId] = $unit }
     $originals = [Collections.Generic.Dictionary[string, object]]::new([StringComparer]::Ordinal)
     foreach ($unit in $OldUnits) { $originals[$unit.unitId] = $unit }
+    foreach ($unit in $NewUnits) {
+        if (-not $unit['generatedBinding'] -or $unit.generatedBinding.kind -cne 'mood-list-loop') { continue }
+        $output = if ($outputs.ContainsKey($unit.unitId)) { $outputs[$unit.unitId] }
+        if ($null -eq $output -or -not $output['generatedBinding'] -or $output.generatedBinding.kind -cne 'mood-list-loop' -or
+            $output.sourceExpression.canonical -cne $unit.sourceExpression.canonical) {
+            throw "Dynamic mood output differs from raw NEW: $($unit.key)"
+        }
+        if (-not $originals.ContainsKey($unit.unitId) -and $output.zhTwExpression.canonical -cne $unit.zhTwExpression.canonical) {
+            throw "Dynamic mood output differs from its in-file NEW translation: $($unit.key)"
+        }
+    }
     foreach ($entry in $actual) {
         if ($entry.reason -ceq 'new_key_set_unproven') { throw 'OLD zh-tw survival BLOCKED: NEW key set unproven.' }
         if ($entry.reason -ceq 'localization_key_no_longer_unit') { throw "OLD zh-tw survival BLOCKED: localization_key_no_longer_unit: $($entry.key)" }
@@ -188,4 +242,4 @@ function Assert-LocalizationZhTwSurvival {
     }
 }
 
-Export-ModuleMember -Function Get-LocalizationDynamicListEvidence, Get-LocalizationSourceCoverage, Assert-LocalizationSourceCoverage, Get-LocalizationZhTwSurvival, Assert-LocalizationZhTwSurvival
+Export-ModuleMember -Function Get-LocalizationDynamicListEvidence, Get-LocalizationWorksetDynamicList, Get-LocalizationSourceCoverage, Assert-LocalizationSourceCoverage, Get-LocalizationZhTwSurvival, Assert-LocalizationZhTwSurvival

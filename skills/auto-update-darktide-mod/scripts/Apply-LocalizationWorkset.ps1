@@ -303,23 +303,23 @@ function Assert-ApplyCoverage {
     if ((Get-Sha256Bytes $oldBytes) -cne $Workset.old.sha256 -or (Get-Sha256Bytes $inputBytes) -cne $Workset.new.sha256) {
         throw 'Localization coverage source snapshot hash mismatch.'
     }
-    $old = Get-LuaLocalizationDocument -Bytes $oldBytes -SourceId $Workset.sourceId -HeartbeatAction $HeartbeatAction -SyntaxCompilerForTest $SyntaxCompilerForTest -LuaJitPath $LuaJitPath
-    $inputDocument = Get-LuaLocalizationDocument -Bytes $inputBytes -SourceId $Workset.sourceId -HeartbeatAction $HeartbeatAction -SyntaxCompilerForTest $SyntaxCompilerForTest -LuaJitPath $LuaJitPath
+    $old = Get-LuaLocalizationDocument -Bytes $oldBytes -SourceId $Workset.sourceId -HeartbeatAction $HeartbeatAction -SyntaxCompilerForTest $SyntaxCompilerForTest -LuaJitPath $LuaJitPath -MoodNames $moodNames
+    $inputDocument = Get-LuaLocalizationDocument -Bytes $inputBytes -SourceId $Workset.sourceId -HeartbeatAction $HeartbeatAction -SyntaxCompilerForTest $SyntaxCompilerForTest -LuaJitPath $LuaJitPath -MoodNames $moodNames
     if ($Workset.new.Contains('zhTwSidecar')) {
         $old.units = @($old.units | Where-Object { -not $_['conditionalZhTwSidecar'] })
         $inputDocument.units = @($inputDocument.units | Where-Object { -not $_['conditionalZhTwSidecar'] })
     }
-    Assert-LocalizationSourceCoverage $Workset.old.coverage $old 'OLD'
-    Assert-LocalizationSourceCoverage $Workset.new.coverage $inputDocument 'NEW' $old
+    Assert-LocalizationSourceCoverage $Workset.old.coverage $old 'OLD' -DynamicList $dynamicList
+    Assert-LocalizationSourceCoverage $Workset.new.coverage $inputDocument 'NEW' $old -DynamicList $dynamicList
     $ids = @(@($old.units) + @($inputDocument.units) | ForEach-Object unitId | Sort-Object -CaseSensitive -Unique)
     $reviewIds = @($Workset.units | ForEach-Object unitId | Sort-Object -CaseSensitive -Unique)
     if ($reviewIds.Count -ne $Workset.units.Count -or
         ($ids | ConvertTo-Json -Compress) -cne ($reviewIds | ConvertTo-Json -Compress)) { throw 'Localization source coverage unit inventory mismatch.' }
     if ($null -ne $OutputBytes) {
-        $output = Get-LuaLocalizationDocument -Bytes $OutputBytes -SourceId $Workset.sourceId -HeartbeatAction $HeartbeatAction -SyntaxCompilerForTest $SyntaxCompilerForTest -LuaJitPath $LuaJitPath
-        $outputCoverage = Get-LocalizationSourceCoverage $output $null $inputDocument
-        Assert-LocalizationSourceCoverage $outputCoverage $output 'OUTPUT' $inputDocument
-        $newCoverage = Get-LocalizationSourceCoverage $inputDocument $null $old
+        $output = Get-LuaLocalizationDocument -Bytes $OutputBytes -SourceId $Workset.sourceId -HeartbeatAction $HeartbeatAction -SyntaxCompilerForTest $SyntaxCompilerForTest -LuaJitPath $LuaJitPath -MoodNames $moodNames
+        $outputCoverage = Get-LocalizationSourceCoverage $output $dynamicList $inputDocument
+        Assert-LocalizationSourceCoverage $outputCoverage $output 'OUTPUT' $inputDocument -DynamicList $dynamicList
+        $newCoverage = Get-LocalizationSourceCoverage $inputDocument $dynamicList $old
         Assert-LocalizationZhTwSurvival $old.units $inputDocument.units $output.units -Recorded $Workset.new.zhTwSurvival -ReviewSimplifiedChanges:($Workset['positionalLabelReview'] -ceq 'zh-cn-changes') -ReviewedTerminologyEdit $ReviewedTerminologyEdit -NewCoverage $newCoverage
     }
 }
@@ -356,6 +356,8 @@ foreach ($unit in @($workset.units)) {
         throw ('Localization review fields were edited outside AI_REQUIRED: {0}' -f ([string]$unit.unitId))
     }
 }
+$dynamicList = Get-LocalizationWorksetDynamicList $workset
+$moodNames = @(if ($null -ne $dynamicList -and $dynamicList.Contains('rows')) { $dynamicList.rows | ForEach-Object name })
 $expectedStagingParent = [IO.Path]::GetFullPath((Join-Path $worksetRunRoot 'staging/localization-workset-input'))
 $expectedStagingRoot = [IO.Path]::GetFullPath((Join-Path $expectedStagingParent (Split-Path -Leaf ([string]$workset.modRelativePath))))
 $recordedStagingRoot = [IO.Path]::GetFullPath([string]$workset.new.root)
@@ -423,7 +425,7 @@ if ($hasApplyReceipt) {
             throw 'Workset applied output size differs from its pending receipt.'
         }
         if ($workset.new.Contains('zhTwSidecar')) {
-            $appliedDocument = Get-LuaLocalizationDocument -Bytes $currentBytes -DisplayPath $stagedPath -SourceId ([string]$workset.sourceId) -HeartbeatAction $HeartbeatAction -SyntaxCompilerForTest $SyntaxCompilerForTest -LuaJitPath $LuaJitPath
+            $appliedDocument = Get-LuaLocalizationDocument -Bytes $currentBytes -DisplayPath $stagedPath -SourceId ([string]$workset.sourceId) -HeartbeatAction $HeartbeatAction -SyntaxCompilerForTest $SyntaxCompilerForTest -LuaJitPath $LuaJitPath -MoodNames $moodNames
             Assert-ApplySidecarAbsent $workset $appliedDocument $recordedStagingRoot $stagedPath
         }
         if ($applyStatus -ceq 'applied' -and [string]$workset.status -cne 'applied') {
@@ -447,7 +449,7 @@ if ($hasApplyReceipt) {
 }
 if (-not $alreadyWritten -and $currentSha -cne [string]$workset.new.sha256) { throw 'Workset NEW localization SHA-256 changed before apply.' }
 $reviewedLocator = if ($terminologyRequested) { $terminology.terminologyCorrection }
-$before = Get-LuaLocalizationDocument -Bytes $originalBytes -DisplayPath $stagedPath -SourceId ([string]$workset.sourceId) -HeartbeatAction $HeartbeatAction -ReviewedLocator $reviewedLocator -SyntaxCompilerForTest $SyntaxCompilerForTest -LuaJitPath $LuaJitPath
+$before = Get-LuaLocalizationDocument -Bytes $originalBytes -DisplayPath $stagedPath -SourceId ([string]$workset.sourceId) -HeartbeatAction $HeartbeatAction -ReviewedLocator $reviewedLocator -SyntaxCompilerForTest $SyntaxCompilerForTest -LuaJitPath $LuaJitPath -MoodNames $moodNames
 Assert-ApplyCoverage $workset
 if ($workset.new.Contains('zhTwSidecar') -or $before.Contains('zhTwSidecarPath')) {
     Assert-ApplySidecarAbsent $workset $before $recordedStagingRoot $stagedPath
@@ -459,7 +461,7 @@ $termEdit = $null
 if ($terminologyRequested) {
     $oldObject = "${ExpectedBaseOid}^{commit}:" + $workset.old.path
     $oldBytes = Get-LocalizationGitBlobBytes -WorkingDirectory $repositoryFull -Object $oldObject -HeartbeatAction $HeartbeatAction
-    $oldDocument = Get-LuaLocalizationDocument -Bytes $oldBytes -DisplayPath $workset.old.path -SourceId $workset.sourceId -HeartbeatAction $HeartbeatAction -ReviewedLocator $reviewedLocator -SyntaxCompilerForTest $SyntaxCompilerForTest -LuaJitPath $LuaJitPath
+    $oldDocument = Get-LuaLocalizationDocument -Bytes $oldBytes -DisplayPath $workset.old.path -SourceId $workset.sourceId -HeartbeatAction $HeartbeatAction -ReviewedLocator $reviewedLocator -SyntaxCompilerForTest $SyntaxCompilerForTest -LuaJitPath $LuaJitPath -MoodNames $moodNames
     Assert-LocalizationDocumentMetadata -Document $oldDocument -Expected $workset.old -Label 'OLD metadata differs from the immutable base blob'
     Assert-LocalizationDocumentMetadata -Document $before -Expected $workset.new -Label 'NEW metadata differs from raw NEW evidence'
     $termEdit = Get-ReviewedTerminologyEdit -Request $terminology -Workset $workset -OldDocument $oldDocument -NewDocument $before -NewBytes $originalBytes
@@ -545,7 +547,7 @@ if ($terminologyRequested) {
 }
 
 $updatedBytes = Invoke-ByteEdits -Bytes $originalBytes -Edits @($edits)
-$after = Get-LuaLocalizationDocument -Bytes $updatedBytes -DisplayPath $stagedPath -SourceId ([string]$workset.sourceId) -HeartbeatAction $HeartbeatAction -SyntaxCompilerForTest $SyntaxCompilerForTest -LuaJitPath $LuaJitPath
+$after = Get-LuaLocalizationDocument -Bytes $updatedBytes -DisplayPath $stagedPath -SourceId ([string]$workset.sourceId) -HeartbeatAction $HeartbeatAction -SyntaxCompilerForTest $SyntaxCompilerForTest -LuaJitPath $LuaJitPath -MoodNames $moodNames
 Assert-ApplyCoverage $workset $updatedBytes -ReviewedTerminologyEdit $termEdit
 if ([bool]$after.bom -ne [bool]$workset.new.bom -or [string]$after.newline -cne [string]$workset.new.newline) {
     throw 'Localization apply changed the immutable NEW BOM or newline style.'
