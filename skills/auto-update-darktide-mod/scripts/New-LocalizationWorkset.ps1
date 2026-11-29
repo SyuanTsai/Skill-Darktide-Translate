@@ -525,7 +525,9 @@ $newCoverage = $null
 if ($null -eq $existingWorkset -or $existingWorkset.new.Contains('coverage')) {
     $oldCoverage = Get-LocalizationSourceCoverage $oldDocument $dynamicList
     $newCoverage = Get-LocalizationSourceCoverage $newDocument $dynamicList $oldDocument
-    $changedContract = @($newCoverage.blockedReasons | Where-Object { $_ -cin @('opaque_call_sequence_changed', 'get_mod_target_changed') })
+    $changedContract = @($newCoverage.blockedReasons | Where-Object {
+        $_ -cin @('opaque_call_sequence_changed', 'get_mod_target_changed', 'get_mod_prelude_changed')
+    })
     if ($changedContract.Count) {
         foreach ($record in $records) {
             if ($record.changeType -cne 'unchanged') { continue }

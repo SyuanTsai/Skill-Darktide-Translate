@@ -69,6 +69,7 @@ if ($SelfTest) {
             'local true=1; return {k={en="K",["zh-tw"]="TW"}}'
             'return {k={en=f("K",),["zh-tw"]="TW"}}'
             'return {k={en=f("K";"x"),["zh-tw"]="TW"}}'
+            'return {k={en="K",["zh-tw"]="TW",metadata=f(}}'
         )
         $base = 'return {k={en="K",["zh-tw"]="TW"}}'
         foreach ($tail in @('--[[ unfinished','--[==[ unfinished ]=]','[[ unfinished','[==[ unfinished ]]',
@@ -150,6 +151,59 @@ if ($SelfTest) {
                 if (-not $proof.keyPathsProven) { throw "Equivalent sequence blocked: $($case.Name)" }
                 Write-Output "verified $($case.Name): en=TW, zh-tw=TW, coverage passed"
             }
+            $count++
+        }
+        foreach ($case in @(
+            @{
+                Name='identical calls bound to swapped language fields'
+                Old='local t={"one","two"}; return {k={en=table.remove(t),["zh-tw"]=table.remove(t)}}'
+                New='local t={"one","two"}; return {k={["zh-tw"]=table.remove(t),en=table.remove(t)}}'
+                OldExpected='{k={en="two",["zh-tw"]="one"}}'; NewExpected='{k={en="one",["zh-tw"]="two"}}'
+                Reason='opaque_call_sequence_changed'
+            }
+            @{
+                Name='rawset moved across literal format'
+                Old='return {k={en=type(rawset(string,"format",tostring)),["zh-tw"]=string.format("%s!","E")}}'
+                New='return {k={["zh-tw"]=string.format("%s!","E"),en=type(rawset(string,"format",tostring))}}'
+                OldExpected='{k={en="table",["zh-tw"]="%s!"}}'; NewExpected='{k={en="table",["zh-tw"]="E!"}}'
+                Reason='opaque_call_sequence_changed'
+            }
+            @{
+                Name='inserted mutating key before literal format'
+                Old='return {k={en="E",["zh-tw"]=string.format("%s!","T")}}'
+                New='return {mutation={en=type(rawset(string,"format",tostring))},k={en="E",["zh-tw"]=string.format("%s!","T")}}'
+                OldExpected='{k={en="E",["zh-tw"]="T!"}}'; NewExpected='{mutation={en="table"},k={en="E",["zh-tw"]="%s!"}}'
+                Reason='opaque_call_sequence_changed'
+            }
+            @{
+                Name='get_mod observes global write before its guard'
+                Old='en="Y"; local mod=get_mod("guard-fixture"); if not mod then return end; return {k={en="E",["zh-tw"]="TW"}}'
+                New='local mod=get_mod("guard-fixture"); en="Y"; if not mod then return end; return {k={en="E",["zh-tw"]="TW"}}'
+                OldExpected='{k={en="E",["zh-tw"]="TW"}}'; NewExpected='nil'
+                Reason='get_mod_prelude_changed'
+            }
+            @{
+                Name='equivalent grouped format expressions conservatively blocked'
+                Old='return {k={en=string.format("%s",("E")),["zh-tw"]=string.format("%s",("E"))}}'
+                New='return {k={["zh-tw"]=string.format("%s",("E")),en=string.format("%s",("E"))}}'
+                OldExpected='{k={en="E",["zh-tw"]="E"}}'; NewExpected='{k={en="E",["zh-tw"]="E"}}'
+                Reason='opaque_call_sequence_changed'
+            }
+        )) {
+            [IO.File]::WriteAllText($oldSource, $case.Old)
+            [IO.File]::WriteAllText($newSource, $case.New)
+            & $PSCommandPath -MergedPath $oldSource -ExpectedLua $case.OldExpected -LuaJitPath $LuaJitPath
+            & $PSCommandPath -MergedPath $newSource -ExpectedLua $case.NewExpected -LuaJitPath $LuaJitPath
+            $oldDocument = Get-LuaLocalizationDocument -Path $oldSource -SourceId runtime -LuaJitPath $LuaJitPath
+            $newDocument = Get-LuaLocalizationDocument -Path $newSource -SourceId runtime -LuaJitPath $LuaJitPath
+            if (-not (Get-LocalizationSourceCoverage $oldDocument).keyPathsProven) { throw "Fixture OLD blocked: $($case.Name)" }
+            foreach ($proof in @((Get-LocalizationSourceCoverage $newDocument $null $oldDocument),
+                    (Get-LocalizationSourceCoverage $oldDocument $null $newDocument))) {
+                if ($proof.keyPathsProven -or $case.Reason -cnotin $proof.blockedReasons) {
+                    throw "Unexpected coverage verdict for $($case.Name): $($proof.blockedReasons -join ', ')"
+                }
+            }
+            Write-Output "verified $($case.Name) with LuaJIT: coverage BLOCKED in both directions"
             $count++
         }
         # Check the NBSP key with the real VM; it is valid Lua but not zh-tw.
@@ -385,10 +439,16 @@ local function load_main(path)
         end}})
         return chunk()
     end
-    local env = {pairs=pairs, ipairs=ipairs, type=type, tostring=tostring, string=string,
+    local isolated_string = {}
+    for key, value in pairs(string) do isolated_string[key] = value end
+    local env
+    env = {pairs=pairs, ipairs=ipairs, type=type, tostring=tostring, string=isolated_string, rawset=rawset,
         table={concat=table.concat, remove=table.remove},
         Localize=function(key) return "localized:"..key end,
-        get_mod=function() return {} end, helper=function(value) return value end,
+        get_mod=function(name)
+            if name == "guard-fixture" and env.en ~= "Y" then return nil end
+            return {}
+        end, helper=function(value) return value end,
         f=function() return "fixture" end, cf=function(value) return value end,
         require=load_mood_settings}
     local chunk = assert(loadfile(path))
@@ -399,6 +459,11 @@ end
     if ($ExpectedLua) {
         $program += "`nlocal expected = " + $ExpectedLua + "`n" + @'
 local actual = load_main(arg[2])
+if expected == nil or actual == nil then
+    assert(actual == expected, "unexpected early return")
+    print("verified nil runtime return")
+    return
+end
 local count = 0
 for key, languages in pairs(expected) do
     if type(languages) == "table" then

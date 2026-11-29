@@ -1340,9 +1340,9 @@ return {
             Should -Throw '*reparse*'
     }
 
-    # Scenario: Uptime's Localize alias precedes direct, punctuation and format calls, alongside SoloPlay's format and a preserved opaque expression.
-    # Purpose: Avoid redundant zh-tw fields and verify a byte-preserved expression through Apply and Receipt.
-    It 'InterT35_ClassifiesGameLocalizedFormatsAndPreservesOpaqueExpressions' {
+    # Scenario: Uptime's Localize alias precedes direct, punctuation and format expressions alongside SoloPlay's format.
+    # Purpose: Avoid redundant zh-tw fields and validate translation of contentful Localize expressions through Apply and Receipt.
+    It 'InterT35_ClassifiesGameLocalizedFormatsAndAppliesReviewedExpressions' {
         $repository = Join-Path $TestDrive 'direct-localize-repo'
         $oldModRoot = Join-Path $repository 'mods/ExampleMod'
         New-Item -ItemType Directory -Path $oldModRoot -Force | Out-Null
@@ -1390,7 +1390,6 @@ return {
     loc_havoc_rank = { en = Localize("loc_havoc_name") .. " %d" },
     format_expedition = { en = Localize("loc_zone_expeditions") .. ": %s" },
     contentful_composed = { en = Localize("loc_social_menu_leave_party") .. " now" },
-    opaque = { en = Localize("loc_zone_expeditions") .. helper(" Expedition: %s"), ["zh-tw"] = helper("上游譯文") },
     DIRECT_ENTRIES
 }
 '@
@@ -1424,20 +1423,12 @@ return {
         $composed = @($workset.units | Where-Object key -eq 'contentful_composed')[0]
         $composed.changeType | Should -Be 'missing_zh_tw'
         $composed.action | Should -Be 'AI_REQUIRED'
-        $opaque = @($workset.units | Where-Object key -eq 'opaque')[0]
-        $opaque.action | Should -Be 'AI_REQUIRED'
-        $opaque.reviewStatus = 'preserved'
         $composed.reviewStatus = 'approved'
         $composed.suggestedZhTwExpression = 'Localize("loc_other") .. " 現在"'
         $workset | ConvertTo-Json -Depth 40 | Set-Content -LiteralPath $outputPath -NoNewline
         { & (Join-Path $scriptRoot 'Apply-LocalizationWorkset.ps1') -WorksetPath $outputPath -PassThru } |
             Should -Throw '*token structure differs*'
         $composed.suggestedZhTwExpression = 'Localize("loc_social_menu_leave_party") .. " 現在"'
-        $opaque.suggestedZhTwExpression = 'helper("不能在保留處置中改寫")'
-        $workset | ConvertTo-Json -Depth 40 | Set-Content -LiteralPath $outputPath -NoNewline
-        { & (Join-Path $scriptRoot 'Apply-LocalizationWorkset.ps1') -WorksetPath $outputPath -PassThru } |
-            Should -Throw '*not approved*'
-        $opaque.suggestedZhTwExpression = $null
         $workset | ConvertTo-Json -Depth 40 | Set-Content -LiteralPath $outputPath -NoNewline
 
         (& (Join-Path $scriptRoot 'Apply-LocalizationWorkset.ps1') -WorksetPath $outputPath -PassThru).result | Should -Be 'passed'
@@ -1450,7 +1441,6 @@ return {
             Should -Be '"保留既有翻譯"'
         (@($applied.units | Where-Object key -eq 'contentful_composed')[0]).zhTwExpression.raw |
             Should -Be 'Localize("loc_social_menu_leave_party") .. " 現在"'
-        (@($applied.units | Where-Object key -eq 'opaque')[0]).zhTwExpression.raw | Should -Be 'helper("上游譯文")'
         (& (Join-Path $scriptRoot 'Test-LocalizationWorksetReceipt.ps1') `
                 -WorksetPath $outputPath -NewPath $rawNewPath -MergedPath $newPath `
                 -RepositoryRoot $repository -ExpectedBaseOid $baseOid -ExpectedModRelativePath 'mods/ExampleMod' -PassThru).result |
