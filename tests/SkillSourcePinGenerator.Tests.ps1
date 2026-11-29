@@ -63,6 +63,7 @@ Describe 'Skill source pin generator' {
         @($pin.skillFiles.repositoryPath) | Should -Contain 'skills/auto-update-darktide-mod/scripts/LocalizationWorksetContract.psm1'
         @($pin.skillFiles.repositoryPath) | Should -Contain 'skills/auto-update-darktide-mod/scripts/DarktideArchiveCrc.cs'
         @($pin.skillFiles.repositoryPath) | Should -Contain 'skills/auto-update-darktide-mod/assets/api-rules-manifest.json'
+        @($pin.skillFiles.repositoryPath) | Should -Contain 'skills/auto-update-darktide-mod/config/luajit-pin.json'
         @($pin.skillFiles.repositoryPath) | Should -Not -Contain 'packages/darktide-translate/darktide_translate.py'
         $pythonFiles = @($pin.skillFiles | Where-Object { $_.repositoryPath -like '*.py' })
         $pythonFiles.Count | Should -Be 1

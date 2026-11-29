@@ -1143,7 +1143,7 @@ Describe 'Localization source coverage and OLD zh-tw survival' {
                 @{ Case='compiler timeout'; Prefix='-- timeout compiler' + "`n"; Reason='syntax_unverified_timeout' }
                 @{ Case='compiler failed'; Prefix='-- failed compiler' + "`n"; Reason='syntax_unverified_compiler_failed' }
             )) {
-                $lua = if ($case.Lua) { $case.Lua } else { $case.Prefix + 'local mod=get_mod("Example"); return {k={en="K",["zh-tw"]="TW"}}' }
+                $lua = if ($case.ContainsKey('Lua')) { $case.Lua } else { $case.Prefix + 'local mod=get_mod("Example"); return {k={en="K",["zh-tw"]="TW"}}' }
                 @{ Side=$side; Case=$case.Case; Lua=$lua; Reason=$case.Reason }
             }
         }
@@ -1225,47 +1225,63 @@ Describe 'Localization source coverage and OLD zh-tw survival' {
         $w.new.SyntaxCompilerForTest = 'valid'
         $w.immutableContractSha256 = Get-ImmutableWorksetContractSha256 $w
         Save-CoverageWorkset $w $f.OutputPath
-        $previous = $env:SYP700_LUAJIT
-        try {
-            $env:SYP700_LUAJIT = Join-Path $TestDrive 'missing-compiler.exe'
-            { & (Join-Path $scripts 'New-LocalizationWorkset.ps1') @f -SyntaxCompilerForTest $null -PassThru } | Should -Throw '*syntax_unverified_luajit_unavailable*'
-            { & (Join-Path $scripts 'Apply-LocalizationWorkset.ps1') -WorksetPath $f.OutputPath -SyntaxCompilerForTest $null -PassThru } | Should -Throw '*syntax_unverified_luajit_unavailable*'
-            { & (Join-Path $scripts 'Test-LocalizationWorksetReceipt.ps1') -WorksetPath $f.OutputPath -NewPath $raw -MergedPath $path `
-                -RepositoryRoot $f.RepositoryRoot -ExpectedBaseOid $f.BaseOid -ExpectedModRelativePath 'mods/Example' -SyntaxCompilerForTest $null -PassThru } | Should -Throw '*syntax_unverified_luajit_unavailable*'
-        }
-        finally { $env:SYP700_LUAJIT = $previous }
+        { & (Join-Path $scripts 'New-LocalizationWorkset.ps1') @f -SyntaxCompilerForTest $null -PassThru } | Should -Throw '*syntax_unverified_luajit_unavailable*'
+        { & (Join-Path $scripts 'Apply-LocalizationWorkset.ps1') -WorksetPath $f.OutputPath -SyntaxCompilerForTest $null -PassThru } | Should -Throw '*syntax_unverified_luajit_unavailable*'
+        { & (Join-Path $scripts 'Test-LocalizationWorksetReceipt.ps1') -WorksetPath $f.OutputPath -NewPath $raw -MergedPath $path `
+            -RepositoryRoot $f.RepositoryRoot -ExpectedBaseOid $f.BaseOid -ExpectedModRelativePath 'mods/Example' -SyntaxCompilerForTest $null -PassThru } | Should -Throw '*syntax_unverified_luajit_unavailable*'
     }
 
-    # Scenario: Tool discovery must be deterministic without depending on installed LuaJIT.
-    # Purpose: Preserve SYP700_LUAJIT > LUAJIT > PATH and do not fall back past a broken explicit choice.
-    It 'UnitT92_ResolvesCompilerPriority: <Preferred> / <Fallback>' -ForEach @(
-        @{ Preferred='preferred-luajit'; Fallback='fallback-luajit'; Expected='preferred-luajit' }
-        @{ Preferred=''; Fallback='fallback-luajit'; Expected='fallback-luajit' }
-        @{ Preferred=''; Fallback=''; Expected='luajit' }
+    # Scenario: Only an explicit executable with the pinned version is available.
+    # Purpose: Verify the tool boundary without installing a real compiler in the consumer gate.
+    It 'UnitT92_ValidatesExplicitCompilerPin: <Version>' -ForEach @(
+        @{ Version='LuaJIT 2.1.1795687819 -- Copyright'; Status='pass'; Reason='luajit' }
+        @{ Version='LuaJIT 2.1.0-beta3'; Status='blocked'; Reason='syntax_unverified_luajit_version_mismatch' }
+        @{ Version='LuaJIT 2.1.17956878190'; Status='blocked'; Reason='syntax_unverified_luajit_version_mismatch' }
     ) {
-        $savedPreferred = $env:SYP700_LUAJIT; $savedFallback = $env:LUAJIT
-        try {
-            $env:SYP700_LUAJIT = $Preferred; $env:LUAJIT = $Fallback
-            InModuleScope LuaLocalizationScanner -Parameters @{ Expected=$Expected } {
-                Mock Get-Command { $null }
-                Invoke-LuaSyntaxCompiler ([Text.Encoding]::UTF8.GetBytes('return {}')) | Should -BeExactly 'syntax_unverified_luajit_unavailable'
-                Should -Invoke Get-Command -Times 1 -Exactly -ParameterFilter { $Name -ceq $Expected -and $CommandType -eq 'Application' }
+        InModuleScope LuaLocalizationScanner -Parameters @{ FakePath=(Join-Path $TestDrive 'luajit.exe'); Version=$Version; Status=$Status; Reason=$Reason } {
+            Mock Test-Path { $true }
+            Mock Test-PortableReparseItem { $false }
+            Mock Get-LuaJitVersion { $Version }
+            $check = Test-LuaJitTool -LuaJitPath $FakePath
+            $check.status | Should -BeExactly $Status
+            $check.id | Should -BeExactly $Reason
+            Should -Invoke Get-LuaJitVersion -Times 1 -Exactly -ParameterFilter { $LuaJitPath -ceq $FakePath }
+            if ($Status -eq 'blocked') {
+                $doc = Get-LuaLocalizationDocument -Bytes ([Text.Encoding]::UTF8.GetBytes('return {k={en="K"}}')) -SourceId test -SyntaxCompilerForTest $null -LuaJitPath $FakePath
+                $doc.documentBlockedReasons | Should -Contain $Reason
             }
         }
-        finally { $env:SYP700_LUAJIT = $savedPreferred; $env:LUAJIT = $savedFallback }
     }
 
-    # Scenario: A resolved compiler path is redirected by a reparse point.
-    # Purpose: Reject before starting a process, using the same ancestor-aware PathSafety boundary.
-    It 'UnitT93_RejectsRedirectedCompilerBeforeLaunch' {
-        InModuleScope LuaLocalizationScanner -Parameters @{ FakePath=(Join-Path $TestDrive 'luajit.exe') } {
-            Mock Get-Command { [pscustomobject]@{ Source=$FakePath } }
-            Mock Test-PortableReparseItem { $true }
-            Invoke-LuaSyntaxCompiler ([Text.Encoding]::UTF8.GetBytes('return {}')) | Should -BeExactly 'syntax_unverified_luajit_unsafe_path'
-            Should -Invoke Test-PortableReparseItem -Times 1 -Exactly -ParameterFilter { $Path -ceq $FakePath }
+    # Scenario: No path, a bare command, or a missing executable is supplied.
+    # Purpose: Fail closed without command discovery and provide actionable installation guidance.
+    It 'UnitT92_BlocksWithoutAnExplicitExecutable: <Candidate>' -ForEach @(
+        @{ Candidate='' }, @{ Candidate='luajit' }, @{ Candidate='missing' }
+    ) {
+        $candidatePath = if ($Candidate -eq 'missing') { Join-Path $TestDrive 'missing.exe' } else { $Candidate }
+        $doc = Get-LuaLocalizationDocument -Bytes ([Text.Encoding]::UTF8.GetBytes('return {k={en="K"}}')) -SourceId test -SyntaxCompilerForTest $null -LuaJitPath $candidatePath
+        $proof = Get-LocalizationSourceCoverage $doc
+        $proof.keyPathsProven | Should -BeFalse
+        $proof.blockedReasons | Should -Contain 'syntax_unverified_luajit_unavailable'
+        InModuleScope LuaLocalizationScanner {
+            $check = Test-LuaJitTool
+            $check.remediation | Should -Match '3bfb8fa4ab970b36d42d108ead04e92341c49998'
+            $check.remediation | Should -Match 'resolve_luajit\(\)'
+            $check.remediation | Should -Match 'scripts/test_env/Install-LuaJIT.ps1'
         }
     }
 
+    # Scenario: A supplied compiler path is redirected by a reparse point.
+    # Purpose: Reject before starting a process, using the ancestor-aware PathSafety boundary.
+    It 'UnitT93_RejectsRedirectedCompilerBeforeLaunch' {
+        InModuleScope LuaLocalizationScanner -Parameters @{ FakePath=(Join-Path $TestDrive 'luajit.exe') } {
+            Mock Test-PortableReparseItem { $Path -ceq $FakePath }
+            Mock Get-LuaJitVersion { throw 'Must not launch' }
+            Invoke-LuaSyntaxCompiler ([Text.Encoding]::UTF8.GetBytes('return {}')) -LuaJitPath $FakePath | Should -BeExactly 'syntax_unverified_luajit_unsafe_path'
+            Should -Invoke Test-PortableReparseItem -Times 1 -Exactly -ParameterFilter { $Path -ceq $FakePath }
+            Should -Invoke Get-LuaJitVersion -Times 0 -Exactly
+        }
+    }
     # Scenario: A test compiler returns no usable verdict or throws.
     # Purpose: The injection boundary itself must never accidentally grant coverage.
     It 'UnitT94_RejectsMalformedCompilerVerdicts: <Case>' -ForEach @(

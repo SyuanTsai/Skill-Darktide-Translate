@@ -6,17 +6,93 @@ $script:luaScannerHeartbeatAction = $null
 $script:luaScannerHeartbeatProgress = 0
 Import-Module (Join-Path $PSScriptRoot 'PathSafety.psm1') -Scope Local -ErrorAction Stop
 
+function Get-LuaJitPin {
+    $path = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '../config/luajit-pin.json'))
+    if (Test-PortableReparseItem -Path $path -Label 'LuaJIT pin') { throw 'Unsafe LuaJIT pin path.' }
+    $pin = [Text.Encoding]::UTF8.GetString((Read-LuaScannerFileBytes -Path $path)) | ConvertFrom-Json
+    if ($pin.schemaVersion -ne 1 -or $pin.luajit.commit -cnotmatch '^[0-9a-f]{40}$' -or
+        $pin.luajit.expectedVersion -cnotmatch '^LuaJIT 2\.1\.[0-9]+$' -or $null -ne $pin.luajit.expectedSha256) {
+        throw 'Invalid LuaJIT pin; expected the MOD #439 source-build contract without a portable binary hash.'
+    }
+    $pin.luajit
+}
+
+function Get-LuaJitRemediation {
+    $pin = Get-LuaJitPin
+    "Requires $($pin.expectedVersion), commit $($pin.commit). Cloud: the MOD #439 workflow builds this commit and passes resolve_luajit() as -LuaJitPath. Local manual installation: in the MOD #439 checkout, install Git and Visual Studio C++ Build Tools, run pwsh -NoProfile -File scripts/test_env/Install-LuaJIT.ps1, then pass the installed executable as -LuaJitPath. See references/localization-coverage.md."
+}
+
+function Get-LuaJitVersion {
+    param([string] $LuaJitPath, [int] $TimeoutMilliseconds = 5000)
+    $start = [Diagnostics.ProcessStartInfo]::new()
+    $start.FileName = $LuaJitPath
+    $start.WorkingDirectory = [IO.Path]::GetDirectoryName($LuaJitPath)
+    $start.UseShellExecute = $false
+    $start.CreateNoWindow = $true
+    $start.RedirectStandardOutput = $true
+    $start.RedirectStandardError = $true
+    $start.ArgumentList.Add('-E')
+    $start.ArgumentList.Add('-v')
+    $process = [Diagnostics.Process]::new()
+    try {
+        $process.StartInfo = $start
+        [void]$process.Start()
+        $stdout = $process.StandardOutput.ReadToEndAsync()
+        $stderr = $process.StandardError.ReadToEndAsync()
+        if (-not $process.WaitForExit($TimeoutMilliseconds)) { throw 'LuaJIT version probe timed out.' }
+        if ($process.ExitCode -ne 0) { throw 'LuaJIT version probe failed.' }
+        ($stdout.GetAwaiter().GetResult() + $stderr.GetAwaiter().GetResult()).Trim()
+    }
+    finally {
+        try { if (-not $process.HasExited) { $process.Kill($true) } } catch { }
+        $process.Dispose()
+    }
+}
+
+function Test-LuaJitTool {
+    param([string] $LuaJitPath, [int] $TimeoutMilliseconds = 5000)
+    $pin = Get-LuaJitPin
+    $reason = 'syntax_unverified_luajit_unavailable'
+    $actual = 'No explicit -LuaJitPath executable.'
+    if (-not [string]::IsNullOrWhiteSpace($LuaJitPath)) {
+        try {
+            # A bare command name is never resolved through PATH.
+            if (-not [IO.Path]::IsPathFullyQualified($LuaJitPath)) { throw 'LuaJitPath must be an absolute executable path.' }
+            if (Test-PortableReparseItem -Path $LuaJitPath -Label 'LuaJIT compiler') {
+                $reason = 'syntax_unverified_luajit_unsafe_path'
+                $actual = 'Executable path contains a symlink or reparse point.'
+            }
+            elseif (Test-Path -LiteralPath $LuaJitPath -PathType Leaf) {
+                $reason = 'syntax_unverified_compiler_failed'
+                $actual = Get-LuaJitVersion -LuaJitPath $LuaJitPath -TimeoutMilliseconds $TimeoutMilliseconds
+                if ($actual -cmatch ('^' + [regex]::Escape($pin.expectedVersion) + '(?:\s|$)')) { $reason = '' }
+                else { $reason = 'syntax_unverified_luajit_version_mismatch' }
+            }
+        }
+        catch { $actual = $_.Exception.Message }
+    }
+    # Match the standard test-environment check shape; keep the named scanner reason in id.
+    [pscustomobject][ordered]@{
+        id = if ($reason) { $reason } else { 'luajit' }
+        status = if ($reason) { 'blocked' } else { 'pass' }
+        expected = "$($pin.expectedVersion); commit $($pin.commit)"
+        actual = $actual
+        remediation = if ($reason) { Get-LuaJitRemediation } else { '' }
+    }
+}
+
 function Invoke-LuaSyntaxCompiler {
-    param([byte[]] $Bytes, [ValidateRange(1, 60000)][int] $TimeoutMilliseconds = 5000)
+    param([byte[]] $Bytes, [ValidateRange(1, 60000)][int] $TimeoutMilliseconds = 5000, [string] $LuaJitPath)
     # Only the fixed driver runs. Source travels as bytes on stdin and load's
     # text-only mode compiles it without ever invoking the returned function.
-    $executable = if ($env:SYP700_LUAJIT) { $env:SYP700_LUAJIT } elseif ($env:LUAJIT) { $env:LUAJIT } else { 'luajit' }
     $process = $null
     try {
-        $command = Get-Command -Name $executable -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
-        if ($null -eq $command) { return 'syntax_unverified_luajit_unavailable' }
-        $executable = [IO.Path]::GetFullPath($command.Source)
-        if (Test-PortableReparseItem -Path $executable -Label 'LuaJIT compiler') { return 'syntax_unverified_luajit_unsafe_path' }
+        $check = Test-LuaJitTool -LuaJitPath $LuaJitPath -TimeoutMilliseconds $TimeoutMilliseconds
+        if ($check.status -cne 'pass') {
+            Write-Warning "$($check.id): $($check.actual) $($check.remediation)"
+            return $check.id
+        }
+        $executable = [IO.Path]::GetFullPath($LuaJitPath)
         $start = [Diagnostics.ProcessStartInfo]::new()
         $start.FileName = $executable
         $start.WorkingDirectory = [IO.Path]::GetDirectoryName($executable)
@@ -56,13 +132,13 @@ function Invoke-LuaSyntaxCompiler {
 }
 
 function Get-LuaSyntaxStatus {
-    param([byte[]] $Bytes, [scriptblock] $SyntaxCompilerForTest)
+    param([byte[]] $Bytes, [scriptblock] $SyntaxCompilerForTest, [string] $LuaJitPath)
     # This injection is an explicit in-process test API, never serialized or
     # recovered from worksets, receipts, source text or environment variables.
     try {
-        $status = if ($null -ne $SyntaxCompilerForTest) { & $SyntaxCompilerForTest $Bytes } else { Invoke-LuaSyntaxCompiler $Bytes }
+        $status = if ($null -ne $SyntaxCompilerForTest) { & $SyntaxCompilerForTest $Bytes } else { Invoke-LuaSyntaxCompiler $Bytes -LuaJitPath $LuaJitPath }
         if ($status -is [string] -and $status -cin @('valid', 'syntax_invalid', 'syntax_unverified_luajit_unavailable',
-            'syntax_unverified_luajit_unsafe_path', 'syntax_unverified_timeout', 'syntax_unverified_compiler_failed')) { return $status }
+            'syntax_unverified_luajit_version_mismatch', 'syntax_unverified_luajit_unsafe_path', 'syntax_unverified_timeout', 'syntax_unverified_compiler_failed')) { return $status }
     } catch { }
     'syntax_unverified_compiler_failed'
 }
@@ -2462,6 +2538,7 @@ function Get-LuaLocalizationDocument {
         [switch] $ZhTwSidecar,
         [scriptblock] $HeartbeatAction,
         [scriptblock] $SyntaxCompilerForTest,
+        [string] $LuaJitPath,
         [Collections.IDictionary] $ReviewedLocator
     )
     $previousHeartbeatAction = $script:luaScannerHeartbeatAction
@@ -2477,7 +2554,7 @@ function Get-LuaLocalizationDocument {
             $Bytes = Read-LuaScannerFileBytes -Path $fullPath
         }
         $bytes = $Bytes
-        $syntaxStatus = Get-LuaSyntaxStatus $bytes $SyntaxCompilerForTest
+        $syntaxStatus = Get-LuaSyntaxStatus $bytes $SyntaxCompilerForTest -LuaJitPath $LuaJitPath
         $bomLength = if ($bytes.Length -ge 3 -and $bytes[0] -eq 0xEF -and $bytes[1] -eq 0xBB -and $bytes[2] -eq 0xBF) { 3 } else { 0 }
         $encoding = [Text.UTF8Encoding]::new($false, $true)
         try { $text = $encoding.GetString($bytes, $bomLength, $bytes.Length - $bomLength) }

@@ -1,0 +1,8 @@
+{
+  "schemaVersion": 1,
+  "luajit": {
+    "commit": "3bfb8fa4ab970b36d42d108ead04e92341c49998",
+    "expectedVersion": "LuaJIT 2.1.1795687819",
+    "expectedSha256": null
+  }
+}

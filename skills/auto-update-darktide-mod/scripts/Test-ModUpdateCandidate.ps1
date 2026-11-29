@@ -6,6 +6,7 @@
 param(
     [Parameter(Mandatory)]
     [string] $StatePath,
+    [string] $LuaJitPath,
     [switch] $SecurityPayloadOnly,
     [switch] $ReviewCompletion,
     [switch] $CheckOnly,
@@ -1945,7 +1946,7 @@ Add-ValidationCheck -Name 'localization-workset-boundary' -Action {
                 ExpectedMainFileId = [long]$nexus.mainFileId
             }
         }
-        $receiptVerification = & $receiptVerifier -WorksetPath $worksetPath -NewPath $newPath -MergedPath $mergedPath -RunRoot ([string]$state.runRoot) -RepositoryRoot ([string]$state.repositoryRoot) -ExpectedBaseOid ([string]$chain.c0Oid) -ExpectedUpstreamOid ([string]$chain.c2Oid) -ExpectedModRelativePath ([string]$state.modRelativePath) @terminologyParameters -HeartbeatAction $HeartbeatAction -PassThru
+        $receiptVerification = & $receiptVerifier -LuaJitPath $LuaJitPath -WorksetPath $worksetPath -NewPath $newPath -MergedPath $mergedPath -RunRoot ([string]$state.runRoot) -RepositoryRoot ([string]$state.repositoryRoot) -ExpectedBaseOid ([string]$chain.c0Oid) -ExpectedUpstreamOid ([string]$chain.c2Oid) -ExpectedModRelativePath ([string]$state.modRelativePath) @terminologyParameters -HeartbeatAction $HeartbeatAction -PassThru
         if ($receiptVerification.result -cne 'passed') { throw 'Independent localization apply receipt verification failed.' }
         if ($terminologyParameters.Count -gt 0 -and
             [string]$receiptVerification.terminologyCorrection.requestSha256 -cne [string]$state.localizationWorkset.terminologyRequest.sha256) {
@@ -1981,7 +1982,7 @@ Add-ValidationCheck -Name 'localization-byte-boundary' -Action {
         if ((Get-Sha256Bytes -Bytes $indexed) -ne $record.indexedSha256) { throw 'Indexed localization artifact sha256 mismatch.' }
         if ((Get-Sha256Bytes -Bytes $merged) -ne $record.mergedSha256) { throw 'Merged localization artifact sha256 mismatch.' }
         try {
-            $null = Get-LuaLocalizationDocument -Bytes $merged -DisplayPath ([string]$record.relativePath) -SourceId ([string]$record.relativePath) -HeartbeatAction $HeartbeatAction
+            $null = Get-LuaLocalizationDocument -Bytes $merged -DisplayPath ([string]$record.relativePath) -SourceId ([string]$record.relativePath) -HeartbeatAction $HeartbeatAction -LuaJitPath $LuaJitPath
         }
         catch {
             throw ("Merged Schema 14 localization structure is invalid: {0}" -f ([string]$_.Exception.Message))

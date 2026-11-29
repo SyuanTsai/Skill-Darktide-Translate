@@ -20,6 +20,7 @@ param(
     [long] $ExpectedMainFileId,
     [scriptblock] $HeartbeatAction,
     [scriptblock] $SyntaxCompilerForTest,
+    [string] $LuaJitPath,
     [switch] $PassThru
 )
 
@@ -332,9 +333,9 @@ if ($existingWorkset -and [string]$existingWorkset.status -in @('applying', 'app
         $proofNewBytes = [Convert]::FromBase64String($existingWorkset.new.coverageInputBase64)
         if ((Get-Sha256Bytes $proofOldBytes) -cne $existingWorkset.old.sha256 -or
             (Get-Sha256Bytes $proofNewBytes) -cne $existingWorkset.new.sha256) { throw 'Localization coverage source snapshot hash mismatch.' }
-        $proofOld = Get-LuaLocalizationDocument -Bytes $proofOldBytes -SourceId $sourceIdentity -SyntaxCompilerForTest $SyntaxCompilerForTest
-        $proofNew = Get-LuaLocalizationDocument -Bytes $proofNewBytes -SourceId $sourceIdentity -SyntaxCompilerForTest $SyntaxCompilerForTest
-        $proofOutput = Get-LuaLocalizationDocument -Bytes $existingNewBytes -SourceId $sourceIdentity -SyntaxCompilerForTest $SyntaxCompilerForTest
+        $proofOld = Get-LuaLocalizationDocument -Bytes $proofOldBytes -SourceId $sourceIdentity -SyntaxCompilerForTest $SyntaxCompilerForTest -LuaJitPath $LuaJitPath
+        $proofNew = Get-LuaLocalizationDocument -Bytes $proofNewBytes -SourceId $sourceIdentity -SyntaxCompilerForTest $SyntaxCompilerForTest -LuaJitPath $LuaJitPath
+        $proofOutput = Get-LuaLocalizationDocument -Bytes $existingNewBytes -SourceId $sourceIdentity -SyntaxCompilerForTest $SyntaxCompilerForTest -LuaJitPath $LuaJitPath
         Assert-LocalizationSourceCoverage $existingWorkset.old.coverage $proofOld 'OLD'
         Assert-LocalizationSourceCoverage $existingWorkset.new.coverage $proofNew 'NEW' $proofOld
         $proofCoverage = Get-LocalizationSourceCoverage $proofOutput $null $proofNew
@@ -362,8 +363,8 @@ if ($existingWorkset -and [string]$existingWorkset.status -in @('applying', 'app
                 throw 'Repeated New reviewed terminology request or raw NEW evidence changed.'
             }
             $locator = $request.terminologyCorrection
-            $proofOld = Get-LuaLocalizationDocument -Bytes $proofOldBytes -SourceId $sourceIdentity -ReviewedLocator $locator -SyntaxCompilerForTest $SyntaxCompilerForTest
-            $proofNew = Get-LuaLocalizationDocument -Bytes $proofNewBytes -SourceId $sourceIdentity -ReviewedLocator $locator -SyntaxCompilerForTest $SyntaxCompilerForTest
+            $proofOld = Get-LuaLocalizationDocument -Bytes $proofOldBytes -SourceId $sourceIdentity -ReviewedLocator $locator -SyntaxCompilerForTest $SyntaxCompilerForTest -LuaJitPath $LuaJitPath
+            $proofNew = Get-LuaLocalizationDocument -Bytes $proofNewBytes -SourceId $sourceIdentity -ReviewedLocator $locator -SyntaxCompilerForTest $SyntaxCompilerForTest -LuaJitPath $LuaJitPath
             $termEdit = Get-ReviewedTerminologyEdit -Request $request -Workset $existingWorkset -OldDocument $proofOld -NewDocument $proofNew -NewBytes $proofNewBytes
         }
         # Pending application can still contain raw NEW. Validate survival only
@@ -400,8 +401,8 @@ Assert-NoReparsePath -Path $newPath -Root $stagingRoot
 $oldPath = [string]$oldPaths[0]
 $oldBytes = Get-LocalizationGitBlobBytes -WorkingDirectory $repository -Object ('{0}:{1}' -f ([string]$resolvedBaseOid), ([string]$oldPath)) -HeartbeatAction $HeartbeatAction
 $newBytes = Read-FileBytesWithHeartbeat -Path $newPath
-$oldDocument = Get-LuaLocalizationDocument -Bytes $oldBytes -DisplayPath $oldPath -SourceId $sourceIdentity -HeartbeatAction $HeartbeatAction -SyntaxCompilerForTest $SyntaxCompilerForTest
-$newDocument = Get-LuaLocalizationDocument -Bytes $newBytes -DisplayPath $newPath -SourceId $sourceIdentity -HeartbeatAction $HeartbeatAction -SyntaxCompilerForTest $SyntaxCompilerForTest
+$oldDocument = Get-LuaLocalizationDocument -Bytes $oldBytes -DisplayPath $oldPath -SourceId $sourceIdentity -HeartbeatAction $HeartbeatAction -SyntaxCompilerForTest $SyntaxCompilerForTest -LuaJitPath $LuaJitPath
+$newDocument = Get-LuaLocalizationDocument -Bytes $newBytes -DisplayPath $newPath -SourceId $sourceIdentity -HeartbeatAction $HeartbeatAction -SyntaxCompilerForTest $SyntaxCompilerForTest -LuaJitPath $LuaJitPath
 
 if (@($oldDocument.units).Count -eq 0 -and @($newDocument.units).Count -eq 0 -and
     [bool]$oldDocument.isIoDofileOnlyLoader -and [bool]$newDocument.isIoDofileOnlyLoader) {
@@ -437,7 +438,7 @@ if ($newDocument.Contains('zhTwSidecarPath')) {
         Assert-NoReparsePath -Path $sidecarPath -Root $stagingRoot -AllowMissing
         if (Test-Path -LiteralPath $sidecarPath -PathType Leaf) {
             $sidecarBytes = Read-FileBytesWithHeartbeat -Path $sidecarPath
-            $sidecar = Get-LuaLocalizationDocument -Bytes $sidecarBytes -DisplayPath $sidecarPath -SourceId $sourceIdentity -ZhTwSidecar -HeartbeatAction $HeartbeatAction -SyntaxCompilerForTest $SyntaxCompilerForTest
+            $sidecar = Get-LuaLocalizationDocument -Bytes $sidecarBytes -DisplayPath $sidecarPath -SourceId $sourceIdentity -ZhTwSidecar -HeartbeatAction $HeartbeatAction -SyntaxCompilerForTest $SyntaxCompilerForTest -LuaJitPath $LuaJitPath
             $sidecarEvidence = [ordered]@{
                 loaderPath = $loaderPath; path = $sidecarPath; sha256 = $sidecar.sha256
                 size = $sidecar.size; blockedReason = $sidecar.blockedReason

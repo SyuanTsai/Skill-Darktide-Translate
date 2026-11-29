@@ -76,7 +76,10 @@ $scopedFiles = @($runtimePowerShellFiles)
 # LocalizationCoverage reads exact map/source bytes for strict UTF-8 parsing and SHA-256.
 # Both reads follow PathSafety reparse checks (including ancestors); the JSON sourcePath
 # is additionally confined to the caller-selected map directory before reading.
+# Test-LuaJitTool checks only the explicitly supplied absolute executable after
+# ancestor-aware PathSafety validation; the pin uses the existing guarded reader.
 $reviewedPathnameCallAllowances = @'
+skills/auto-update-darktide-mod/scripts/LuaLocalizationScanner.psm1|Test-LuaJitTool|Test-Path|1
 skills/auto-update-darktide-mod/scripts/LocalizationCoverage.psm1|Get-LocalizationDynamicListEvidence|IO.File::ReadAllBytes|2
 skills/auto-update-darktide-mod/scripts/LocalizationWorksetContract.psm1|Read-LocalizationRuleFile|Get-Item|1
 skills/auto-update-darktide-mod/scripts/LocalizationWorksetContract.psm1|Read-LocalizationRuleFile|IO.File::ReadAllBytes|1
