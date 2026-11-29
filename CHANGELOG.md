@@ -5,6 +5,8 @@
 
 ## Unreleased
 
+- SYP-718：已知缺口登錄將內聯語系陣列、動態 mood 鍵與數字串接三項標為 fixed（Skill PR #73），附驗證證據；其餘項目維持原狀。
+
 - SYP-717：建立已知缺口分級、獨立裁決與停損制度，登錄 SYP-700 的八項限制，並加入登錄檢查與測試。
 
 - SYP-700: require explicit `-LuaJitPath` and the MOD #439 LuaJIT pin; block missing or mismatched tools, document manual installation, and retain strict-mode-safe InterT52 fixtures.
