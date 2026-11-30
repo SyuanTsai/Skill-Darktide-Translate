@@ -77,16 +77,10 @@ The independent `tests/runtime/LocalizationCoverage.LuaJIT.ps1 -SelfTest -LuaJit
 
 `assets/luajit-pin.json` inside the Skill uses the existing `schemaVersion: 1` / `luajit` configuration style. It pins commit `3bfb8fa4ab970b36d42d108ead04e92341c49998` and `expectedVersion: LuaJIT 2.1.1795687819`, matching MOD #439. The scanner checks `-E -v` before compilation, with a bounded five-second version probe and an exact version-token boundary. A matching banner is version evidence, not cryptographic proof of the build's source commit.
 
-`expectedSha256` is explicitly `null`: #439 verifies checkout HEAD and the version banner, but supplies no portable expected binary digest. Its local installer records the actual build SHA-256 in `install-receipt.json`; that receipt hash is machine/build-specific and is not a universal pin. Cloud provenance is guaranteed by the #439 pinned build workflow (雲端由 #439 編譯保證). The Skill does not invent a binary hash or download/build LuaJIT. The pin contains no installation paths and is covered by the normal Skill source manifest.
+The Skill source manifest covers the pin, whose `expectedSha256` stays `null`. The installer verifies checkout HEAD and the version banner and records a machine/build-specific SHA-256 in `install-receipt.json`. The MOD #439 pinned build workflow supplies cloud provenance.
 
-For a local Windows installation:
+From the Skill repository root, manually run `pwsh -NoProfile -File scripts/Install-LuaJit.ps1`. It requires Git and Visual Studio Build Tools with Desktop development with C++ and the MSVC x64/x86 tools on Windows, or make and a C toolchain on Unix. Use `-ToolRoot` to override the configured tool root. The installer publishes the validated build atomically. Pass the printed absolute executable path explicitly as `-LuaJitPath` to New / Apply / Receipt or the harness. The consumer gate and coverage tools never run the installer.
 
-1. Use the MOD #439 checkout containing `scripts/test_env/Install-LuaJIT.ps1`; verify its `config/test-environment.json` has the exact commit/version above.
-2. Install Git and Visual Studio Build Tools with Desktop development with C++ and MSVC x64/x86 tools if needed.
-3. From that MOD checkout, manually run `pwsh -NoProfile -File scripts/test_env/Install-LuaJIT.ps1`. Its default tool root is `F:\GitFile\AI-Test-Env`; it builds the pinned source, validates the banner, publishes atomically, and records the actual digest in the existing `install-receipt.json`.
-4. Pass the resulting absolute `luajit/<commit>/luajit.exe` path with `-LuaJitPath` to New / Apply / Receipt or the harness. Check the installed banner and receipt; do not treat a tool's presence alone as coverage evidence.
-
-No Skill-local installer is included in this change. Follow-up: provide a minimal local installation script aligned with Skill #71's validation, atomic installation, and `install-receipt.json` conventions. Skill #70 published this pin before MOD #438 merged as `c8f055f` and integrated reading the Skill pin on the MOD side.
 ## Known limitations
 
 - Named concatenation restoration across LF and CRLF can be blocked. For example, OLD has `return { a = { en = "E", ["zh-tw"] = [[A<LF>B]] .. "C" } }` and a CRLF NEW has `return { a = { en = "E" } }`. Here `<LF>` is a literal line break inside the Lua long string.
