@@ -150,12 +150,12 @@ function Get-ConsumerRunId([string]$Repository, [string]$RunId, [string]$Attempt
      $value[8] = ($value[8] -band 0x3f) -bor 0x80
     ([Convert]::ToHexString($value)).ToLowerInvariant()
 }
-function Assert-Revisions([string]$Event, [string]$Base, [string]$Candidate, [string]$Head, [string]$BasePath, [string]$CandidatePath) {
+function Assert-Revisions([string]$TriggerName, [string]$Base, [string]$Candidate, [string]$Head, [string]$BasePath, [string]$CandidatePath) {
     foreach ($revision in @($Base, $Candidate, $Head)) { if ($revision -cnotmatch '^[0-9a-f]{40}$') { Throw-ConsumerResult INVALID `
         'Revision inputs must be full lowercase commit IDs.' } }
     $candidateHead = ([string](Invoke-PinnedGit $CandidatePath @('rev-parse', 'HEAD^{commit}')).Output[0]).Trim()
     if ($candidateHead -cne $Candidate) { Throw-ConsumerResult FAILED 'Candidate checkout HEAD differs from CandidateRevision.' }
-    if ($Event -in @('pull_request_target', 'pull_request')) {
+    if ($TriggerName -in @('pull_request_target', 'pull_request')) {
         $parents = @((Invoke-PinnedGit $CandidatePath @('show', '-s', '--format=%P', $Candidate)).Output[0] -split ' ')
         if ($parents.Count -ne 2 -or $parents[0] -cne $Base -or $parents[1] -cne $Head) { Throw-ConsumerResult FAILED `
             'Merge parents differ from the event binding; base may have advanced, please retrigger.' }

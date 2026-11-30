@@ -48,6 +48,69 @@ jobs:
           ref: ${{ github.event_name == 'push' && github.sha || format('refs/pull/{0}/merge', github.event.pull_request.number) }}
           fetch-depth: 0
           persist-credentials: false
+      # GitHub 會非同步更新 PR 合併 ref，只有尚未對上事件 head 時才重新 checkout。
+      - name: Check candidate merge parents
+        id: merge_ref_status
+        if: github.event_name == 'pull_request_target'
+        shell: pwsh
+        env:
+          PR_BASE: ${{ github.sha }}
+          PR_HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          $parentLine = git -C candidate show -s --format=%P HEAD
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $parents = $parentLine -split ' '
+          $retry = $parents.Count -ne 2 -or $parents[1] -cne $env:PR_HEAD
+          if (-not $retry -and $parents[0] -cne $env:PR_BASE) {
+            Write-Host '候選合併提交的 base 與事件不符，交由既有修訂檢查處理。'
+          }
+          "retry=$($retry.ToString().ToLowerInvariant())" | Add-Content -LiteralPath $env:GITHUB_OUTPUT
+      - name: Wait before first candidate checkout retry
+        id: wait_merge_ref_retry_1
+        if: github.event_name == 'pull_request_target' && steps.merge_ref_status.outputs.retry == 'true'
+        shell: pwsh
+        run: |
+          Start-Sleep -Seconds 20
+      - name: Retry candidate checkout once
+        id: checkout_candidate_retry_1
+        if: github.event_name == 'pull_request_target' && steps.merge_ref_status.outputs.retry == 'true'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          path: candidate
+          ref: ${{ github.event_name == 'push' && github.sha || format('refs/pull/{0}/merge', github.event.pull_request.number) }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Check candidate merge parents after first retry
+        id: merge_ref_status_after_retry_1
+        if: github.event_name == 'pull_request_target' && steps.merge_ref_status.outputs.retry == 'true'
+        shell: pwsh
+        env:
+          PR_BASE: ${{ github.sha }}
+          PR_HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          $parentLine = git -C candidate show -s --format=%P HEAD
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $parents = $parentLine -split ' '
+          $retry = $parents.Count -ne 2 -or $parents[1] -cne $env:PR_HEAD
+          if (-not $retry -and $parents[0] -cne $env:PR_BASE) {
+            Write-Host '候選合併提交的 base 與事件不符，交由既有修訂檢查處理。'
+          }
+          "retry=$($retry.ToString().ToLowerInvariant())" | Add-Content -LiteralPath $env:GITHUB_OUTPUT
+      - name: Wait before second candidate checkout retry
+        id: wait_merge_ref_retry_2
+        if: github.event_name == 'pull_request_target' && steps.merge_ref_status_after_retry_1.outputs.retry == 'true'
+        shell: pwsh
+        run: |
+          Start-Sleep -Seconds 40
+      - name: Retry candidate checkout a second time
+        id: checkout_candidate_retry_2
+        if: github.event_name == 'pull_request_target' && steps.merge_ref_status_after_retry_1.outputs.retry == 'true'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          path: candidate
+          ref: ${{ github.event_name == 'push' && github.sha || format('refs/pull/{0}/merge', github.event.pull_request.number) }}
+          fetch-depth: 0
+          persist-credentials: false
       - name: Detect transition push
         id: transition_push
         shell: pwsh
