@@ -76,6 +76,27 @@ function Get-LocalizationWorksetDynamicList {
     $actual
 }
 
+function Test-LocalizationSequenceEqual {
+    param([string[]] $Previous, [string[]] $Current)
+    if ($Previous.Count -ne $Current.Count) { return $false }
+    for ($i = 0; $i -lt $Previous.Count; $i++) {
+        if (-not [string]::Equals($Previous[$i], $Current[$i], [StringComparison]::Ordinal)) { return $false }
+    }
+    $true
+}
+
+function Test-LocalizationCallSequenceEqual {
+    param([object[]] $Previous, [object[]] $Current)
+    if ($Previous.Count -ne $Current.Count) { return $false }
+    for ($i = 0; $i -lt $Previous.Count; $i++) {
+        $old = $Previous[$i]
+        $new = $Current[$i]
+        if ($old.isOpaque -ne $new.isOpaque -or -not [string]::Equals($old.text, $new.text, [StringComparison]::Ordinal) -or
+            -not (Test-LocalizationSequenceEqual $old.destinations $new.destinations)) { return $false }
+    }
+    $true
+}
+
 function Get-LocalizationSourceCoverage {
     param([Collections.IDictionary] $Document, [Collections.IDictionary] $DynamicList,
         [Collections.IDictionary] $PreviousDocument)
@@ -109,6 +130,16 @@ function Get-LocalizationSourceCoverage {
     if ($Document.sourceInventory.unprovenFields.Count) { $reasons.Add('unproven_source_fields: ' + (($Document.sourceInventory.unprovenFields | ForEach-Object { $_.key + ' (' + $_.reason + ')' }) -join ', ')) }
     if ($Document.units.Count -eq 0 -and -not $Document.isIoDofileOnlyLoader) { $reasons.Add('no_proven_localization_units') }
     if ($null -ne $PreviousDocument) {
+        if (($PreviousDocument.hasOpaqueCalls -or $Document.hasOpaqueCalls) -and
+            -not (Test-LocalizationCallSequenceEqual $PreviousDocument.callSequence $Document.callSequence)) {
+            $reasons.Add('opaque_call_sequence_changed')
+        }
+        if (-not (Test-LocalizationSequenceEqual $PreviousDocument.getModTargetSequence $Document.getModTargetSequence)) {
+            $reasons.Add('get_mod_target_changed')
+        }
+        elseif (-not (Test-LocalizationSequenceEqual $PreviousDocument.getModPreludeSequence $Document.getModPreludeSequence)) {
+            $reasons.Add('get_mod_prelude_changed')
+        }
         $paths = [Collections.Generic.HashSet[string]]::new([string[]]$Document.sourceInventory.keyPaths, [StringComparer]::Ordinal)
         foreach ($unit in $PreviousDocument.units) {
             $path = $unit.containerPath + '.' + $unit.key

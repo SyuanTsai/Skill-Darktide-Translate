@@ -1548,6 +1548,357 @@ Describe 'Localization source coverage and OLD zh-tw survival' {
         }
     }
 
+    # Scenario: An opaque-call contract changes, or the prelude through the get_mod guard changes.
+    # Purpose: All consumers reject the changed contract even after status and hashes are forged.
+    It 'InterT99_BlocksChangedCallAndModContracts: <Case>' -ForEach @(
+        @{
+            Case='identical calls with swapped language fields'
+            Old='local t={"one","two"}; return {k={en=table.remove(t),["zh-tw"]=table.remove(t)}}'
+            New='local t={"one","two"}; return {k={["zh-tw"]=table.remove(t),en=table.remove(t)}}'
+            Reason='opaque_call_sequence_changed'
+        }
+        @{
+            Case='identical calls with swapped root keys'
+            Old='return {a={en=f(),["zh-tw"]="甲"},b={en=f(),["zh-tw"]="乙"}}'
+            New='return {b={en=f(),["zh-tw"]="乙"},a={en=f(),["zh-tw"]="甲"}}'
+            Reason='opaque_call_sequence_changed'
+        }
+        @{
+            Case='identical calls with swapped nested keys'
+            Old='return {group={a={en=f(),["zh-tw"]="甲"},b={en=f(),["zh-tw"]="乙"}}}'
+            New='return {group={b={en=f(),["zh-tw"]="乙"},a={en=f(),["zh-tw"]="甲"}}}'
+            Reason='opaque_call_sequence_changed'
+        }
+        @{
+            Case='identical call moved between containing tables'
+            Old='return {a={k={en=f(),["zh-tw"]="甲"}},b={k={en="B",["zh-tw"]="乙"}}}'
+            New='return {a={k={en="A",["zh-tw"]="甲"}},b={k={en=f(),["zh-tw"]="乙"}}}'
+            Reason='opaque_call_sequence_changed'
+        }
+        @{
+            Case='identical calls with swapped accumulator assignments'
+            Old='local out={}; out.a={en=f(),["zh-tw"]="甲"}; out.b={en=f(),["zh-tw"]="乙"}; return out'
+            New='local out={}; out.b={en=f(),["zh-tw"]="乙"}; out.a={en=f(),["zh-tw"]="甲"}; return out'
+            Reason='opaque_call_sequence_changed'
+        }
+        @{
+            Case='rawset reordered relative to literal format'
+            Old='return {k={en=type(rawset(string,"format",tostring)),["zh-tw"]=string.format("%s!","E")}}'
+            New='return {k={["zh-tw"]=string.format("%s!","E"),en=type(rawset(string,"format",tostring))}}'
+            Reason='opaque_call_sequence_changed'
+        }
+        @{
+            Case='mutating key inserted immediately before literal format'
+            Old='return {k={en="E",["zh-tw"]=string.format("%s!","T")}}'
+            New='return {mutation={en=type(rawset(string,"format",tostring))},k={en="E",["zh-tw"]=string.format("%s!","T")}}'
+            Reason='opaque_call_sequence_changed'
+        }
+        @{
+            Case='mutating key removed from immediately before literal format'
+            Old='return {mutation={en=type(rawset(string,"format",tostring))},k={en="E",["zh-tw"]=string.format("%s!","T")}}'
+            New='return {k={en="E",["zh-tw"]=string.format("%s!","T")}}'
+            Reason='opaque_call_sequence_changed'
+        }
+        @{
+            Case='Localize reordered relative to an opaque call'
+            Old='return {a={en=f(),["zh-tw"]="甲"},b={en=Localize("loc_b"),["zh-tw"]="乙"}}'
+            New='return {b={en=Localize("loc_b"),["zh-tw"]="乙"},a={en=f(),["zh-tw"]="甲"}}'
+            Reason='opaque_call_sequence_changed'
+        }
+        @{
+            Case='first opaque call added to an empty sequence'
+            Old='return {k={en="E",["zh-tw"]="T"}}'
+            New='return {k={en=f(),["zh-tw"]="T"}}'
+            Reason='opaque_call_sequence_changed'
+        }
+        @{
+            Case='last opaque call removed from a nonempty sequence'
+            Old='return {k={en=f(),["zh-tw"]="T"}}'
+            New='return {k={en="E",["zh-tw"]="T"}}'
+            Reason='opaque_call_sequence_changed'
+        }
+        @{
+            Case='equivalent grouped format arguments remain conservative'
+            Old='return {k={en=string.format("%s",("E")),["zh-tw"]=string.format("%s",("E"))}}'
+            New='return {k={["zh-tw"]=string.format("%s",("E")),en=string.format("%s",("E"))}}'
+            Reason='opaque_call_sequence_changed'
+        }
+        @{
+            Case='global scalar write moved across get_mod'
+            Old='en="Y"; local mod=get_mod("Example"); if not mod then return end; return {a={en="A",["zh-tw"]="甲"}}'
+            New='local mod=get_mod("Example"); en="Y"; if not mod then return end; return {a={en="A",["zh-tw"]="甲"}}'
+            Reason='get_mod_prelude_changed'
+        }
+        @{
+            Case='scalar write changed between get_mod and its guard'
+            Old='local mod=get_mod("Example"); en="Y"; if not mod then return end; return {a={en="A",["zh-tw"]="甲"}}'
+            New='local mod=get_mod("Example"); en="Z"; if not mod then return end; return {a={en="A",["zh-tw"]="甲"}}'
+            Reason='get_mod_prelude_changed'
+        }
+        @{
+            Case='changed decoded string before get_mod'
+            Old='local marker=[[Alpha]]; local mod=get_mod("Example"); if not mod then return end; return {a={en="A",["zh-tw"]="甲"}}'
+            New='local marker=[[Beta]]; local mod=get_mod("Example"); if not mod then return end; return {a={en="A",["zh-tw"]="甲"}}'
+            Reason='get_mod_prelude_changed'
+        }
+        @{
+            Case='literal accumulator fields reordered before get_mod'
+            Old='local out={a={en="A",["zh-tw"]="甲"},b={en="B",["zh-tw"]="乙"}}; local mod=get_mod("Example"); return out'
+            New='local out={b={en="B",["zh-tw"]="乙"},a={en="A",["zh-tw"]="甲"}}; local mod=get_mod("Example"); return out'
+            Reason='get_mod_prelude_changed'
+        }
+        @{
+            Case='shared state and swapped fields'
+            Old='local t={"TW"}; return {k={["zh-tw"]=string.match(table.concat(t), ".+"),en=table.remove(t)}}'
+            New='local t={"TW"}; return {k={en=table.remove(t),["zh-tw"]=string.match(table.concat(t), ".+")}}'
+            Reason='opaque_call_sequence_changed'
+        }
+        @{
+            Case='swapped keys'
+            Old='return {a={en=f("A"),["zh-tw"]="甲"},b={en=f("B"),["zh-tw"]="乙"}}'
+            New='return {b={en=f("B"),["zh-tw"]="乙"},a={en=f("A"),["zh-tw"]="甲"}}'
+            Reason='opaque_call_sequence_changed'
+        }
+        @{
+            Case='inserted call in another key'
+            Old='return {a={en=f("A"),["zh-tw"]="甲"}}'
+            New='return {a={en=f("A"),["zh-tw"]="甲"},b={en=f("B"),["zh-tw"]="乙"}}'
+            Reason='opaque_call_sequence_changed'
+        }
+        @{
+            Case='removed call from another key'
+            Old='return {a={en=f("A"),["zh-tw"]="甲"},b={en=f("B"),["zh-tw"]="乙"}}'
+            New='return {a={en=f("A"),["zh-tw"]="甲"},b={en="B",["zh-tw"]="乙"}}'
+            Reason='opaque_call_sequence_changed'
+        }
+        @{
+            Case='format call with a nonliteral argument'
+            Old='local value="A"; return {a={en=string.format("%s",value),["zh-tw"]="甲"},b={en=f("B"),["zh-tw"]="乙"}}'
+            New='local value="A"; return {b={en=f("B"),["zh-tw"]="乙"},a={en=string.format("%s",value),["zh-tw"]="甲"}}'
+            Reason='opaque_call_sequence_changed'
+        }
+        @{
+            Case='changed nested argument'
+            Old='return {a={en=f(g("A")),["zh-tw"]="甲"}}'
+            New='return {a={en=f(g("B")),["zh-tw"]="甲"}}'
+            Reason='opaque_call_sequence_changed'
+        }
+        @{
+            Case='concatenation operand passed to a metamethod'
+            Old='local t={"A","B"}; local mt={}; return {a={en=setmetatable(t, rawset(mt,"__concat",rawget(table,"remove"))) .. "1", ["zh-tw"]="T"}, k={en="E",["zh-tw"]=table.concat(t)}}'
+            New='local t={"A","B"}; local mt={}; return {a={en=setmetatable(t, rawset(mt,"__concat",rawget(table,"remove"))) .. "2", ["zh-tw"]="T"}, k={en="E",["zh-tw"]=table.concat(t)}}'
+            Reason='opaque_call_sequence_changed'
+        }
+        @{
+            Case='changed operand of an exempt call alongside an opaque call'
+            Old='return {a={en=Localize("loc_a") .. "!",["zh-tw"]="T"},k={en=f(),["zh-tw"]="TW"}}'
+            New='return {a={en=Localize("loc_a") .. "?",["zh-tw"]="T"},k={en=f(),["zh-tw"]="TW"}}'
+            Reason='opaque_call_sequence_changed'
+        }
+        @{
+            Case='changed get_mod target'
+            Old='local mod=get_mod("Example"); if not mod then return end; return {a={en="A",["zh-tw"]="甲"}}'
+            New='local mod=get_mod("Other"); if not mod then return end; return {a={en="A",["zh-tw"]="甲"}}'
+            Reason='get_mod_target_changed'
+        }
+        @{
+            Case='removed get_mod target'
+            Old='local mod=get_mod("Example"); if not mod then return end; return {a={en="A",["zh-tw"]="甲"}}'
+            New='return {a={en="A",["zh-tw"]="甲"}}'
+            Reason='get_mod_target_changed'
+        }
+        @{
+            Case='added empty get_mod target'
+            Old='return {a={en="A",["zh-tw"]="甲"}}'
+            New='local mod=get_mod(""); if not mod then return end; return {a={en="A",["zh-tw"]="甲"}}'
+            Reason='get_mod_target_changed'
+        }
+    ) {
+        $f = New-CoverageFixture $Old $New
+        (& (Join-Path $scripts 'New-LocalizationWorkset.ps1') @f -PassThru).status | Should -BeExactly 'blocked'
+        $w = Get-Content -LiteralPath $f.OutputPath -Raw | ConvertFrom-Json -AsHashtable
+        $w.new.coverage.blockedReasons | Should -Contain $Reason
+        $w.counts.unchanged | Should -Be 0
+        Assert-CoverageConsumersBlocked $f $Reason
+    }
+
+    # Scenario: Bound calls and the get_mod guard stay aligned, or only exempt calls move.
+    # Purpose: Retain unchanged/NONE through New, Apply and Receipt for equivalent contracts.
+    It 'InterT99_RetainsEquivalentCallAndModContracts: <Case>' -ForEach @(
+        @{
+            Case='identical shared-state calls'
+            Old='local t={"TW"}; return {k={["zh-tw"]=string.match(table.concat(t), ".+"),en=table.remove(t)}}'
+            New='local t={"TW"}; return {k={["zh-tw"]=string.match(table.concat(t), ".+"),en=table.remove(t)}}'
+        }
+        @{
+            Case='call comments and whitespace'
+            Old='return {a={en=f(g("A")),["zh-tw"]="甲"},b={en=f("B"),["zh-tw"]="乙"}}'
+            New='return {a={en=f ( g( --[[note]] "A" ) ),["zh-tw"]="甲"},b={en=f ( "B" ),["zh-tw"]="乙"}}'
+        }
+        @{
+            Case='pure calls reordered'
+            Old='local Localize=Localize; return {a={en=Localize("loc_a").." A",["zh-tw"]="甲"},b={en=string.format("%s%d","B",2),["zh-tw"]="乙"}}'
+            New='local Localize=Localize; return {b={en=string.format("%s%d","B",2),["zh-tw"]="乙"},a={en=Localize("loc_a").." A",["zh-tw"]="甲"}}'
+        }
+        @{
+            Case='identical decoded field and containing key paths'
+            Old='return {a={k={en=f(),["zh-tw"]="甲"}}}'
+            New='return {["\097"]={ [ [=[k]=] ]={ ["\101n"]=f(),["zh-\116w"]="甲"}}}'
+        }
+        @{
+            Case='get_mod prelude differs only in whitespace and comments'
+            Old='local mod=get_mod("Example"); if not mod then return end; return {a={en="A",["zh-tw"]="甲"}}'
+            New='local mod = get_mod ( "Example" ); if not mod then --[[ guard ]] return end; return {a={en="A",["zh-tw"]="甲"}}'
+        }
+        @{
+            Case='get_mod prelude uses equivalent string delimiters and omits a semicolon before the guard'
+            Old='local mod=get_mod("Example"); if not mod then return end; return {a={en=f(),["zh-tw"]="甲"}}'
+            New='local mod=get_mod([[Example]]) if not mod then return end; return {a={en=f(),["zh-tw"]="甲"}}'
+        }
+        @{
+            Case='get_mod prelude uses CRLF inside a long string with an opaque call later'
+            Old='local marker=[[A{NL}B]]; local mod=get_mod("Example"); return {a={en=f(marker),["zh-tw"]="甲"}}'.Replace('{NL}', "`n")
+            New='local marker=[[A{NL}B]]; local mod=get_mod("Example"); return {a={en=f(marker),["zh-tw"]="甲"}}'.Replace('{NL}', "`r`n")
+        }
+        @{
+            Case='accumulator get_mod prelude uses CRLF inside a long string and omits a semicolon'
+            Old='local marker=[[A{NL}B]]; local out={a={en=f(marker),["zh-tw"]="甲"}}; local mod=get_mod("Example"); return out'.Replace('{NL}', "`n")
+            New='local marker=[[A{NL}B]] local out={a={en=f(marker),["zh-tw"]="甲"}}; local mod=get_mod("Example"); return out'.Replace('{NL}', "`r`n")
+        }
+        @{
+            Case='constant after the get_mod guard can change'
+            Old='local mod=get_mod("Example"); if not mod then return end; local unused="A"; return {a={en="A",["zh-tw"]="甲"}}'
+            New='local mod=get_mod("Example"); if not mod then return end; local unused="B"; return {a={en="A",["zh-tw"]="甲"}}'
+        }
+    ) {
+        $f = New-CoverageFixture $Old $New
+        $null = Assert-ReadyCoverageRoundTrip $f -Edits 0
+        $w = Get-Content -LiteralPath $f.OutputPath -Raw | ConvertFrom-Json -AsHashtable
+        @($w.units | Select-Object -ExpandProperty changeType -Unique) | Should -BeExactly 'unchanged'
+        @($w.units | Select-Object -ExpandProperty action -Unique) | Should -BeExactly 'NONE'
+    }
+
+    # Scenario: A reviewed source changes a call-free field alongside an unchanged opaque expression.
+    # Purpose: Allow both preserving and replacing a call-free translation through New, Apply and Receipt.
+    It 'InterT99_WritesReviewedTranslationInCallFreeField: <Disposition>' -ForEach @(
+        @{ Disposition='preserved' }, @{ Disposition='approved' }
+    ) {
+        $old = 'return {opaque={en=helper("source"),["zh-tw"]=helper("上游譯文")},plain={en=" A",["zh-tw"]="保留"}}'
+        $new = $old.Replace('" A"', '" B"')
+        $f = New-CoverageFixture $old $new
+        (& (Join-Path $scripts 'New-LocalizationWorkset.ps1') @f -PassThru).coverageAssurance | Should -BeExactly 'document-proof-v2'
+        $path = Join-Path $f.StagingModPath 'Example_localization.lua'
+        $raw = Join-Path (Split-Path -Parent $f.OutputPath) 'new.lua'
+        Copy-Item -LiteralPath $path -Destination $raw
+        $w = Get-Content $f.OutputPath -Raw | ConvertFrom-Json -AsHashtable
+        $plain = $w.units | Where-Object key -CEQ 'plain'
+        $plain.action | Should -BeExactly 'AI_REQUIRED'
+        $plain.reviewStatus = $Disposition
+        $plain.suggestedZhTwExpression = '"新譯文"'
+        $expected = $new.Replace('"保留"', '"新譯文"')
+        if ($Disposition -ceq 'preserved') {
+            Save-CoverageWorkset $w $f.OutputPath
+            { & (Join-Path $scripts 'Apply-LocalizationWorkset.ps1') -WorksetPath $f.OutputPath -PassThru } | Should -Throw '*not approved*'
+            $plain.suggestedZhTwExpression = $null
+            $expected = $new
+        }
+        Save-CoverageWorkset $w $f.OutputPath
+        (& (Join-Path $scripts 'Apply-LocalizationWorkset.ps1') -WorksetPath $f.OutputPath -PassThru).coverageAssurance |
+            Should -BeExactly 'document-proof-v2'
+        [IO.File]::ReadAllText($path) | Should -BeExactly $expected
+        (& (Join-Path $scripts 'New-LocalizationWorkset.ps1') @f -PassThru).idempotent | Should -BeTrue
+        (& (Join-Path $scripts 'Test-LocalizationWorksetReceipt.ps1') -WorksetPath $f.OutputPath -NewPath $raw -MergedPath $path `
+            -RepositoryRoot $f.RepositoryRoot -ExpectedBaseOid $f.BaseOid -ExpectedModRelativePath 'mods/Example' -PassThru).coverageAssurance |
+            Should -BeExactly 'document-proof-v2'
+    }
+
+    # Scenario: Output bytes change after a passing workset has been applied.
+    # Purpose: The rehashed output is independently compared against raw NEW at all three boundaries.
+    It 'InterT99_BlocksRehashedOutputWithChangedCallOrModContract: <Case>' -ForEach @(
+        @{
+            Case='concatenation operand passed to a metamethod'
+            Lua='local t={"A","B"}; local mt={}; return {a={en=setmetatable(t, rawset(mt,"__concat",rawget(table,"remove"))) .. "1", ["zh-tw"]="T"}, k={en="E",["zh-tw"]=table.concat(t)}}'
+            Forged='local t={"A","B"}; local mt={}; return {a={en=setmetatable(t, rawset(mt,"__concat",rawget(table,"remove"))) .. "2", ["zh-tw"]="T"}, k={en="E",["zh-tw"]=table.concat(t)}}'
+            Reason='opaque_call_sequence_changed'
+        }
+        @{
+            Case='identical calls rebound to different language fields'
+            Lua='local t={"one","two"}; return {k={en=table.remove(t),["zh-tw"]=table.remove(t)}}'
+            Forged='local t={"one","two"}; return {k={["zh-tw"]=table.remove(t),en=table.remove(t)}}'
+            Reason='opaque_call_sequence_changed'
+        }
+        @{
+            Case='exempt call moved before mutating call'
+            Lua='return {k={en=type(rawset(string,"format",tostring)),["zh-tw"]=string.format("%s!","T")}}'
+            Forged='return {k={["zh-tw"]=string.format("%s!","T"),en=type(rawset(string,"format",tostring))}}'
+            Reason='opaque_call_sequence_changed'
+        }
+        @{
+            Case='opaque mutation removed'
+            Lua='return {mutation={en=type(rawset(string,"format",tostring)),["zh-tw"]="M"},k={en="E",["zh-tw"]=string.format("%s!","T")}}'
+            Forged='return {k={en="E",["zh-tw"]=string.format("%s!","T")}}'
+            Reason='opaque_call_sequence_changed'
+        }
+        @{
+            Case='get_mod prelude order'
+            Lua='en="Y"; local mod=get_mod("Example"); if not mod then return end; return {a={en="A",["zh-tw"]="甲"}}'
+            Forged='local mod=get_mod("Example"); en="Y"; if not mod then return end; return {a={en="A",["zh-tw"]="甲"}}'
+            Reason='get_mod_prelude_changed'
+        }
+        @{
+            Case='call order'
+            Lua='return {a={en=f("A"),["zh-tw"]="甲"},b={en=f("B"),["zh-tw"]="乙"}}'
+            Forged='return {b={en=f("B"),["zh-tw"]="乙"},a={en=f("A"),["zh-tw"]="甲"}}'
+            Reason='opaque_call_sequence_changed'
+        }
+        @{
+            Case='get_mod target'
+            Lua='local mod=get_mod("Example"); if not mod then return end; return {a={en="A",["zh-tw"]="甲"}}'
+            Forged='local mod=get_mod("Other"); if not mod then return end; return {a={en="A",["zh-tw"]="甲"}}'
+            Reason='get_mod_target_changed'
+        }
+    ) {
+        $f = New-CoverageFixture $Lua $Lua
+        $files = Assert-ReadyCoverageRoundTrip $f -Edits 0
+        Assert-RehashedCoverageOutputBlocked $f $files $Forged "coverage BLOCKED (OUTPUT)*$Reason" -CheckPending
+    }
+
+    # Scenario: All four coverage fields are removed from a rehashed workset whose OLD and NEW violate document proof.
+    # Purpose: The rehashed workset retains legacy behavior and explicitly loses document assurance.
+    It 'InterT99_LabelsStrippedCallAndModCoverageAsUnverified' {
+        $lua = 'en="Y"; local mod=get_mod("Example"); if not mod then return end; local t={"one","two"}; return {k={en=table.remove(t),["zh-tw"]=table.remove(t)}}'
+        $changed = 'local mod=get_mod("Example"); en="Y"; if not mod then return end; local t={"one","two"}; return {k={["zh-tw"]=table.remove(t),en=table.remove(t)}}'
+        $f = New-CoverageFixture $lua $changed
+        (& (Join-Path $scripts 'New-LocalizationWorkset.ps1') @f -PassThru).status | Should -BeExactly 'blocked'
+        Assert-CoverageConsumersBlocked $f 'opaque_call_sequence_changed*get_mod_prelude_changed'
+        $w = Get-Content $f.OutputPath -Raw | ConvertFrom-Json -AsHashtable
+        $w.old.Remove('coverage'); $w.new.Remove('coverage'); $w.new.Remove('coverageInputBase64'); $w.new.Remove('zhTwSurvival')
+        # The two fields are classified as unchanged by the original unit contract.
+        $w.status = 'ready'
+        $w.Remove('apply')
+        $w.units[0].changeType = 'unchanged'
+        $w.units[0].blockedReason = $null
+        $w.counts.unchanged = 1
+        $w.counts.blocked = 0
+        $w.immutableContractSha256 = Get-ImmutableWorksetContractSha256 $w
+        Save-CoverageWorkset $w $f.OutputPath
+        $path = Join-Path $f.StagingModPath 'Example_localization.lua'
+        $raw = Join-Path (Split-Path -Parent $f.OutputPath) 'new.lua'
+        (& (Join-Path $scripts 'Apply-LocalizationWorkset.ps1') -WorksetPath $f.OutputPath -PassThru).coverageAssurance | Should -BeExactly 'legacy-no-document-proof'
+        (& (Join-Path $scripts 'New-LocalizationWorkset.ps1') @f -PassThru).coverageAssurance | Should -BeExactly 'legacy-no-document-proof'
+        (& (Join-Path $scripts 'Test-LocalizationWorksetReceipt.ps1') -WorksetPath $f.OutputPath -NewPath $raw -MergedPath $path `
+            -RepositoryRoot $f.RepositoryRoot -ExpectedBaseOid $f.BaseOid -ExpectedModRelativePath 'mods/Example' -PassThru).coverageAssurance |
+            Should -BeExactly 'legacy-no-document-proof'
+    }
+
+    # Scenario: A reader checks the guarantees for exempt calls and host callbacks.
+    # Purpose: Keep host-supplied rebindings explicitly outside the static proof.
+    It 'UnitT99_DocumentsHostCallbackBindingAssumptions' {
+        $reference = Get-Content -LiteralPath (Join-Path $scripts '../references/localization-coverage.md') -Raw
+        $reference | Should -BeLike "*the host's get_mod/require callbacks and any code outside the document are not proven*"
+        $reference | Should -BeLike '*exempt-call purity assumes unmodified standard bindings*'
+    }
+
     # Scenario: Older worksets have no coverage contract, or have the superseded v1 evidence.
     # Purpose: Legacy compatibility must never advertise the new guarantee; v1 requires regeneration.
     It 'InterT77_LabelsLegacyAndRejectsSupersededCoverage: <Version>' -ForEach @(@{ Version=0 }, @{ Version=1 }) {
@@ -1725,6 +2076,9 @@ return locr
                 @{ Case='reserved local'; Lua='local true=1; return {k={en="K",["zh-tw"]="TW"}}'; Reason='syntax_invalid' }
                 @{ Case='trailing call comma'; Lua='return {k={en=f("K",),["zh-tw"]="TW"}}'; Reason='syntax_invalid' }
                 @{ Case='semicolon arguments'; Lua='return {k={en=f("K";"x"),["zh-tw"]="TW"}}'; Reason='syntax_invalid' }
+                @{ Case='unmatched non-language call'; Lua='return {k={en="K",["zh-tw"]="TW",metadata=f(}}'; Reason='syntax_invalid' }
+                @{ Case='unmatched language call'; Lua='return {k={en=f(}}'; Reason='syntax_invalid' }
+                @{ Case='unmatched language grouping'; Lua='return {k={en=(}}'; Reason='syntax_invalid' }
                 @{ Case='get_mod scalar'; Prefix='local get_mod=false;'; Reason='document_prerequisite_shadowed: get_mod' }
                 @{ Case='get_mod multi-local'; Prefix='local unused,get_mod=nil,false;'; Reason='document_prerequisite_shadowed: get_mod' }
                 @{ Case='get_mod function parameter'; Prefix='local function f(get_mod) return get_mod end;'; Reason='document_prerequisite_shadowed: get_mod' }
