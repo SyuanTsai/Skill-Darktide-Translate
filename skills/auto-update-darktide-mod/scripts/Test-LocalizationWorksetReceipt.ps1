@@ -151,7 +151,7 @@ function Get-ExpectedClassification {
 }
 
 $luaJitInstallIntegrity = Get-LuaJitInstallIntegrity -LuaJitPath $LuaJitPath -LuaJitReceiptPath $LuaJitReceiptPath
-if ($luaJitInstallIntegrity.reason) { throw "Localization source coverage BLOCKED: $($luaJitInstallIntegrity.reason). $($luaJitInstallIntegrity.actual)" }
+Assert-LuaJitIntegrity -Reason $luaJitInstallIntegrity.reason -Detail $luaJitInstallIntegrity.actual
 $worksetFull = if ([string]::IsNullOrWhiteSpace($RunRoot)) { Assert-RegularFile -Path $WorksetPath -Label 'Localization workset' }
     else { Assert-NoReparsePath -Path $WorksetPath -Root $RunRoot -Label 'Localization workset' }
 $newFull = if ([string]::IsNullOrWhiteSpace($RunRoot)) { Assert-RegularFile -Path $NewPath -Label 'Raw NEW localization evidence' }

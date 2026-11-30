@@ -5269,10 +5269,11 @@ function Invoke-Validate {
     $completed = Get-CompletedStageResult -State $State -Name 'validate'
     if ($completed -and $State.candidateGate.status -eq 'passed') { return $completed }
     $stage = Start-Stage -Name 'validate'
+    $gateResult = $null
     if ([string]$State.candidateGate.status -cne 'passed') {
-        $result = & $validator -LuaJitPath $LuaJitPath -LuaJitReceiptPath $LuaJitReceiptPath -StatePath $State.statePath -HeartbeatAction { Update-ActiveReservationHeartbeat } -PassThru
+        $gateResult = & $validator -LuaJitPath $LuaJitPath -LuaJitReceiptPath $LuaJitReceiptPath -StatePath $State.statePath -HeartbeatAction { Update-ActiveReservationHeartbeat } -PassThru
         $State = Read-State -Path $State.statePath
-        if ($result.result -ne 'passed') { throw 'Independent Final Candidate Gate rejected the candidate.' }
+        if ($gateResult.result -ne 'passed') { throw 'Independent Final Candidate Gate rejected the candidate.' }
         if (Repair-SuccessfulCandidateGateState -State $State) {
             Save-State -State $State
             $State = Read-State -Path $State.statePath
@@ -5283,10 +5284,16 @@ function Invoke-Validate {
             $State = Read-State -Path $State.statePath
         }
     }
-    Complete-Stage -State $State -Context $stage -ArtifactSha256 ([string]$State.candidateGate.validationReportSha256) -Data ([ordered]@{
+    $result = Complete-Stage -State $State -Context $stage -ArtifactSha256 ([string]$State.candidateGate.validationReportSha256) -Data ([ordered]@{
         validationReportPath = $State.candidateGate.validationReportPath
         worksetDeletionReceiptSha256 = if ([int]$State.schemaVersion -ge 15) { $State.localizationWorkset.deletionReceiptSha256 } else { $null }
     })
+    if ($null -ne $gateResult) {
+        foreach ($field in $gateResult.Keys) {
+            if ($field.StartsWith('luajit', [StringComparison]::Ordinal)) { $result[$field] = $gateResult[$field] }
+        }
+    }
+    $result
 }
 
 function Get-PrBody {
@@ -5687,7 +5694,7 @@ function Invoke-StageCommand {
         'finalize-merge' { Invoke-ModUpdateMergeFinalization -State $State }
         default { throw "Unsupported stage: $StageName" }
     }
-    if ($null -ne $integrity) {
+    if ($StageName -ceq 'localization') {
         foreach ($field in $integrity.evidence.Keys) { $result[$field] = $integrity.evidence[$field] }
     }
     $result

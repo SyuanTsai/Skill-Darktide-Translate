@@ -4178,8 +4178,8 @@ function Update-ActiveSharedCoordinationHeartbeat { param([switch] $Force) }
     }
 
     # Scenario: A real ZIP changes an active localization file, uses archive path casing that differs from the tracked index, and exercises resumable failures.
-    # Purpose: Prove index-path casing canonicalization, fail-closed metadata validation, C0/C1/C2/C3/F recovery, byte preservation, manifests, timings, and rerun idempotency.
-    It 'InterT200_ExecutesABytePreservingLocalizedCandidateEndToEnd' {
+    # Purpose: Prove byte-preserving recovery and scope LuaJIT receipt evidence to the gate invocation and scans that produced it.
+    It 'InterT200_ExecutesABytePreservingLocalizedCandidateAndChecksCompilerReceiptEvidenceEndToEnd' {
         $fixtureRepo = Join-Path $TestDrive 'fixture-repository'
         $modRoot = Join-Path $fixtureRepo 'Warhammer 40,000 DARKTIDE/mods/ExampleMod'
         $queueRoot = Join-Path $fixtureRepo 'AI Auto Update'
@@ -4584,9 +4584,25 @@ function Update-ActiveSharedCoordinationHeartbeat { param([switch] $Force) }
         }
         $validation = & $runnerPath validate -RepositoryRoot $fixtureRepo -StatePath $statePath -PassThru
         $validation.result | Should -Be 'passed'
+        $validation.luajitIntegrity | Should -BeExactly 'none (no receipt supplied)'
 
         $state = Get-Content -LiteralPath $statePath -Raw | ConvertFrom-TestJson -AsHashtable
         $state.candidateGate.status | Should -Be 'passed'
+        $pin = (Get-Content -LiteralPath (Join-Path $skillRoot 'assets/luajit-pin.json') -Raw | ConvertFrom-Json).luajit
+        $toolRoot = Join-Path $TestDrive 'candidate-luajit'
+        $toolDirectory = Join-Path $toolRoot "luajit/$($pin.commit)"
+        $null = [IO.Directory]::CreateDirectory($toolDirectory)
+        $toolPath = Join-Path $toolDirectory $(if ($IsWindows) { 'luajit.exe' } else { 'luajit' })
+        [IO.File]::WriteAllText($toolPath, 'compiler fixture')
+        $toolReceiptPath = Join-Path $toolRoot 'install-receipt.json'
+        $toolReceipt = @{ luajit = @{ commit = $pin.commit; version = $pin.expectedVersion; sha256 = (Get-FileHash -LiteralPath $toolPath).Hash.ToLowerInvariant() } }
+        [IO.File]::WriteAllText($toolReceiptPath, ($toolReceipt | ConvertTo-Json))
+        $toolArguments = @{ LuaJitPath = $toolPath; LuaJitReceiptPath = $toolReceiptPath }
+        $cached = & $runnerPath validate -RepositoryRoot $fixtureRepo -StatePath $statePath @toolArguments -PassThru
+        $cached.idempotent | Should -BeTrue
+        $cached.Contains('luajitIntegrity') | Should -BeFalse -Because 'the returned gate result refers to an earlier invocation'
+        (Get-FileHash -LiteralPath $state.candidateGate.validationReportPath).Hash.ToLowerInvariant() |
+            Should -BeExactly $state.candidateGate.validationReportSha256
         $state.sourceTuple.contract.acquisitionMethod | Should -Be 'manual-queue'
         $state.sourceTuple.contract.archive.fileName | Should -Be 'ExampleMod.zip'
         $state.metadataPreview.sourceTupleContractSha256 | Should -Be $state.sourceTuple.contractSha256
@@ -4663,7 +4679,33 @@ function Update-ActiveSharedCoordinationHeartbeat { param([switch] $Force) }
         [IO.File]::WriteAllText($decisionsPath, '{"approvedSpans":[]}', [Text.UTF8Encoding]::new($false))
         { & $validatorPath -StatePath $statePath -PassThru } | Should -Throw '*decisions artifact SHA-256 changed*'
         [IO.File]::WriteAllBytes($decisionsPath, $decisionsBytes)
+        # Inject after preflight, inside the Schema 14 localization scanner's heartbeat.
+        $invalidateReceipt = {
+            if ((Get-PSCallStack).FunctionName -contains 'Get-LuaLocalizationDocument' -and
+                (Get-Item -LiteralPath $toolReceiptPath).Length -gt 1) {
+                [IO.File]::WriteAllText($toolReceiptPath, '{')
+            }
+        }.GetNewClosure()
+        $rejected = [Collections.Generic.List[object]]::new()
+        { & $validatorPath -StatePath $statePath @toolArguments -HeartbeatAction $invalidateReceipt -PassThru |
+            ForEach-Object { $rejected.Add($_) } } | Should -Throw '*localization-byte-boundary*integrity_receipt_invalid_json*'
+        $rejected.Count | Should -Be 1
+        $report = Get-Content -LiteralPath $rejected[0].validationReportPath -Raw | ConvertFrom-Json -AsHashtable
+        $report.checks['luajit-install-integrity'].result | Should -BeExactly 'passed'
+        $report.checks['localization-byte-boundary'].result | Should -BeExactly 'rejected'
+        $rejected[0].luajitIntegrity | Should -BeExactly 'blocked (receipt verification failed)'
+        $rejected[0].luajitIntegrityReason | Should -BeExactly 'integrity_receipt_invalid_json'
+        $rejected[0].Contains('luajitReceiptSha256Prefix') | Should -BeFalse
+
         $missingCompilerReceipt = Join-Path $TestDrive 'missing-luajit-install-receipt.json'
+        $phaseMarker = 'not evaluated (phase does not run LuaJIT)'
+        $security = & $validatorPath -StatePath $statePath -LuaJitReceiptPath $missingCompilerReceipt -SecurityPayloadOnly -CheckOnly -PassThru
+        $security.luajitIntegrity | Should -BeExactly $phaseMarker
+        $completion = [Collections.Generic.List[object]]::new()
+        { & $validatorPath -StatePath $statePath -LuaJitReceiptPath $missingCompilerReceipt -ReviewCompletion -CheckOnly -PassThru |
+            ForEach-Object { $completion.Add($_) } } | Should -Throw '*Review completion validation rejected*'
+        $completion.Count | Should -Be 1
+        $completion[0].luajitIntegrity | Should -BeExactly $phaseMarker
         { & $validatorPath -StatePath $statePath -LuaJitReceiptPath $missingCompilerReceipt -PassThru } |
             Should -Throw '*integrity_receipt_unreadable*'
         (Get-Content -LiteralPath $statePath -Raw | ConvertFrom-Json).candidateGate.status | Should -Be 'rejected'

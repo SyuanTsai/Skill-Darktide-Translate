@@ -12,6 +12,11 @@ test runner, and coverage tooling never invoke it. Pass the absolute path it
 prints explicitly as -LuaJitPath. The receipt SHA-256 is machine/build-specific
 evidence. The Skill pin specifies the source commit and expected version.
 
+The receipt only verifies integrity since installation. A short gap between
+hashing and process launch (TOCTOU) remains. Location binding uses the platform's
+case rule for the whole path. Mixed case-sensitivity directory trees are
+unsupported. The receipt carries no MOD #439 build provenance.
+
 The LuaJIT installer holds a lock beside install-receipt.json.
 Install-TestEnvironment.ps1 does not take that lock. Run the two installers separately.
 

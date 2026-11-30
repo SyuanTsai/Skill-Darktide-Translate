@@ -1999,11 +1999,12 @@ Describe 'Localization source coverage and OLD zh-tw survival' {
             Should -Throw '*differs from the deterministic edit plan*'
     }
 
-    # Scenario: The recognized sidecar has unpaired keys whose linguistic order differs by culture.
-    # Purpose: Persist identical ordinal evidence, including the UTF-8 key, in both cultures.
-    It 'InterT64_OrdersUnpairedSidecarKeysOrdinally: <Culture>' -ForEach @(
-        @{ Culture = 'en-US' }
-        @{ Culture = 'sv-SE' }
+    # Scenario: A recognized sidecar has unpaired keys or its receipt fails after both main scans.
+    # Purpose: Preserve ordinal evidence on success and block writes with the later failure reason.
+    It 'InterT64_ReportsSidecarEvidence: <Case>' -ForEach @(
+        @{ Case = 'en-US'; BreakReceipt = $false }
+        @{ Case = 'sv-SE'; BreakReceipt = $false }
+        @{ Case = 'LateReceiptFailure'; BreakReceipt = $true }
     ) {
         $path = 'scripts/mods/Example/Example_localization'
         $tail = @'
@@ -2034,9 +2035,29 @@ return locr
         $lua = $newLua.Replace('return locr', $tail) -replace '\r\n', "`n"
         $f = New-CoverageFixture $lua $lua "$path.lua" "$path.lua"
         [IO.File]::WriteAllText((Join-Path $f.StagingModPath "${path}_zh-tw.lua"), 'return { common = { ["ä"] = "first", z = "second" } }')
+        if ($BreakReceipt) {
+            $fixture = New-CompilerReceiptFixture
+            $tool = $fixture.arguments
+            $receiptPath = $tool.LuaJitReceiptPath
+            $scans = [Collections.Generic.List[int]]::new()
+            $compiler = {
+                param($Bytes)
+                $scans.Add($Bytes.Length)
+                if ($scans.Count -eq 2) { [IO.File]::WriteAllText($receiptPath, '{') }
+                'valid'
+            }.GetNewClosure()
+            $result = & (Join-Path $scripts 'New-LocalizationWorkset.ps1') @f @tool -SyntaxCompilerForTest $compiler -PassThru
+            $scans.Count | Should -Be 2
+            $result.result | Should -BeExactly 'blocked'
+            $result.reason | Should -BeExactly 'integrity_receipt_invalid_json'
+            $result.luajitIntegrity | Should -BeExactly 'blocked (receipt verification failed)'
+            $result.Contains('luajitReceiptSha256Prefix') | Should -BeFalse
+            Test-Path -LiteralPath $f.OutputPath | Should -BeFalse
+            return
+        }
         $original = [Globalization.CultureInfo]::CurrentCulture
         try {
-            [Globalization.CultureInfo]::CurrentCulture = [Globalization.CultureInfo]::GetCultureInfo($Culture)
+            [Globalization.CultureInfo]::CurrentCulture = [Globalization.CultureInfo]::GetCultureInfo($Case)
             $null = & (Join-Path $scripts 'New-LocalizationWorkset.ps1') @f -PassThru
             $w = Get-Content -LiteralPath $f.OutputPath -Raw | ConvertFrom-Json -AsHashtable
             $w.new.zhTwSidecar.unpairedKeys -join ',' | Should -BeExactly 'z,ä'
@@ -2278,6 +2299,10 @@ return locr
         @{ WithCompanions = $false }, @{ WithCompanions = $true }
     ) {
         $fixture = New-CompilerReceiptFixture -WithCompanions:$WithCompanions
+        if ($WithCompanions) {
+            $receiptPath = $fixture.arguments.LuaJitReceiptPath
+            [IO.File]::AppendAllText($receiptPath, ' ' * (64KB - (Get-Item -LiteralPath $receiptPath).Length))
+        }
         InModuleScope LuaLocalizationScanner -Parameters @{ Tool = $fixture.arguments; Sha = $fixture.receipt.luajit.sha256; WithCompanions = $WithCompanions } {
             Mock Get-LuaJitVersion { 'LuaJIT 2.1.1795687819 -- Copyright' }
             $check = Test-LuaJitTool @Tool
@@ -2289,6 +2314,34 @@ return locr
                 'verified (receipt files match install directory)'
             } else { 'unchecked (receipt has no files table)' })
             Should -Invoke Get-LuaJitVersion -Times 1 -Exactly
+        }
+    }
+
+    # Scenario: The same drive-qualified executable is spelled with the Windows extended prefix.
+    # Purpose: Bind equivalent Windows paths while retaining ordinary path semantics on other hosts.
+    It 'UnitT96_NormalizesWindowsDrivePathsForCompilerReceiptBinding' {
+        $fixture = New-CompilerReceiptFixture -WithCompanions
+        InModuleScope LuaLocalizationScanner -Parameters @{ Tool = $fixture.arguments } {
+            Mock Get-LuaJitVersion { 'LuaJIT 2.1.1795687819 -- Copyright' }
+            $prefixed = '\\?\' + $Tool.LuaJitPath
+            $check = Test-LuaJitTool -LuaJitPath $prefixed -LuaJitReceiptPath $Tool.LuaJitReceiptPath
+            if ($IsWindows) {
+                $check.status | Should -BeExactly 'pass'
+                Should -Invoke Get-LuaJitVersion -Times 1 -Exactly -ParameterFilter { $LuaJitPath -ceq $Tool.LuaJitPath }
+                $uncPath = '\\?\UNC\invalid\share\luajit.exe'
+                Mock Test-PortableReparseItem { $false }
+                Mock Test-Path { [IO.File]::Exists($LiteralPath) }
+                Mock Test-PortableReparseItem { throw 'Unexpected UNC filesystem access' } -ParameterFilter { $Path -ceq $uncPath }
+                Mock Test-Path { throw 'Unexpected UNC filesystem access' } -ParameterFilter { $LiteralPath -ceq $uncPath }
+                $unc = Test-LuaJitTool -LuaJitPath $uncPath -LuaJitReceiptPath $Tool.LuaJitReceiptPath
+                $unc.id | Should -BeExactly 'integrity_receipt_location_mismatch'
+                Should -Invoke Test-PortableReparseItem -Times 0 -Exactly -ParameterFilter { $Path -ceq $uncPath }
+                Should -Invoke Test-Path -Times 0 -Exactly -ParameterFilter { $LiteralPath -ceq $uncPath }
+            }
+            else {
+                $check.id | Should -BeExactly 'integrity_receipt_location_mismatch' -Because 'the Windows prefix must have no special meaning on this host'
+                Should -Invoke Get-LuaJitVersion -Times 0 -Exactly
+            }
         }
     }
 
@@ -2337,17 +2390,21 @@ return locr
         @{ Case = 'missing receipt'; Reason = 'unreadable' }
         @{ Case = 'relative receipt'; Reason = 'unreadable' }
         @{ Case = 'directory receipt'; Reason = 'unreadable' }
+        @{ Case = 'oversized receipt'; Reason = 'unreadable' }
         @{ Case = 'array receipt'; Reason = 'invalid_json' }
         @{ Case = 'non-object luajit'; Reason = 'invalid_json' }
         @{ Case = 'duplicate JSON members'; Reason = 'invalid_json' }
         @{ Case = 'malformed JSON'; Reason = 'invalid_json' }
         @{ Case = 'wrong commit'; Reason = 'commit_mismatch' }
+        @{ Case = 'NUL inside commit'; Reason = 'commit_mismatch' }
+        @{ Case = 'zero-width space inside commit'; Reason = 'commit_mismatch' }
         @{ Case = 'version near miss'; Reason = 'version_mismatch' }
         @{ Case = 'missing executable argument'; Reason = 'executable_missing' }
         @{ Case = 'executable outside receipt layout'; Reason = 'location_mismatch' }
         @{ Case = 'changed executable bytes'; Reason = 'sha256_mismatch' }
         @{ Case = 'uppercase SHA'; Reason = 'sha256_mismatch' }
         @{ Case = 'files wrong type'; Reason = 'files_mismatch' }
+        @{ Case = 'zero-width space inside companion path'; Reason = 'files_mismatch' }
         @{ Case = 'changed companion bytes'; Reason = 'files_mismatch' }
         @{ Case = 'missing companion'; Reason = 'files_mismatch' }
         @{ Case = 'unlisted file'; Reason = 'files_mismatch' }
@@ -2360,6 +2417,7 @@ return locr
             'missing receipt' { [IO.File]::Delete($receiptPath) }
             'relative receipt' { $tool.LuaJitReceiptPath = 'install-receipt.json' }
             'directory receipt' { $tool.LuaJitReceiptPath = $fixture.root }
+            'oversized receipt' { [IO.File]::AppendAllText($receiptPath, ' ' * 16MB) }
             'array receipt' { [IO.File]::WriteAllText($receiptPath, '[{"luajit":{}}]') }
             'non-object luajit' { [IO.File]::WriteAllText($receiptPath, '{"luajit":[]}') }
             'duplicate JSON members' {
@@ -2368,10 +2426,15 @@ return locr
             }
             'malformed JSON' { [IO.File]::WriteAllText($receiptPath, '{"luajit":') }
             'wrong commit' { $fixture.receipt.luajit.commit = '0' * 40; Save-CoverageWorkset $fixture.receipt $receiptPath }
+            { $_ -in @('NUL inside commit', 'zero-width space inside commit') } {
+                $character = if ($Case -eq 'NUL inside commit') { [char]0 } else { [char]0x200B }
+                $fixture.receipt.luajit.commit = $fixture.receipt.luajit.commit.Insert(10, $character)
+                Save-CoverageWorkset $fixture.receipt $receiptPath
+            }
             'version near miss' { $fixture.receipt.luajit.version = 'LuaJIT 2.1.17956878190'; Save-CoverageWorkset $fixture.receipt $receiptPath }
             'missing executable argument' { $tool.Remove('LuaJitPath') }
             'executable outside receipt layout' {
-                $outside = Join-Path $fixture.root ([IO.Path]::GetFileName($tool.LuaJitPath))
+                $outside = Join-Path $fixture.root ('outside-' + [IO.Path]::GetFileName($tool.LuaJitPath))
                 [IO.File]::Copy($tool.LuaJitPath, $outside)
                 $tool.LuaJitPath = $outside
             }
@@ -2381,6 +2444,10 @@ return locr
                 Save-CoverageWorkset $fixture.receipt $receiptPath
             }
             'files wrong type' { $fixture.receipt.luajit.files = @(); Save-CoverageWorkset $fixture.receipt $receiptPath }
+            'zero-width space inside companion path' {
+                $json = [IO.File]::ReadAllText($receiptPath).Replace('jit/vmdef.lua', 'jit/vm\u200bdef.lua', [StringComparison]::Ordinal)
+                [IO.File]::WriteAllText($receiptPath, $json)
+            }
             'changed companion bytes' { [IO.File]::AppendAllText($fixture.companion, 'changed') }
             'missing companion' { [IO.File]::Delete($fixture.companion) }
             'unlisted file' { [IO.File]::WriteAllText((Join-Path $fixture.install 'unexpected.dll'), 'extra') }
@@ -2396,8 +2463,8 @@ return locr
         $proof.keyPathsProven | Should -BeFalse
         $baseline = Restore-CoverageFixtureBaseline $syntaxBaseline
         $f = $baseline.fixture
-        $fresh = $f.Clone()
-        $fresh.OutputPath = Join-Path (Split-Path -Parent $f.OutputPath) 'failed-tool-workset.json'
+        $fresh = New-CoverageFixture $validSyntaxLua $validSyntaxLua
+        Test-Path -LiteralPath $fresh.OutputPath | Should -BeFalse
         $new = & (Join-Path $scripts 'New-LocalizationWorkset.ps1') @fresh @tool -PassThru
         $new.status | Should -BeExactly 'blocked'
         $new.reason | Should -BeExactly $code
@@ -2428,7 +2495,7 @@ return locr
 
     # Scenario: The receipt is accessed through a reparse-point ancestor.
     # Purpose: Reject the receipt before trusting its contents or running the version probe.
-    It 'UnitT96_RejectsAReparsePointInTheReceiptPath' {
+    It 'UnitT97_RejectsAReparsePointInTheReceiptPath' {
         $fixture = New-CompilerReceiptFixture
         $tool = $fixture.arguments
         $redirect = Join-Path $TestDrive ([guid]::NewGuid().ToString('N'))

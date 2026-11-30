@@ -1278,6 +1278,7 @@ if ($SecurityPayloadOnly) {
         result = $securityResult; path = $securityPath
         sha256 = if ($CheckOnly) { Get-ContractSha256 -Contract $securityReport } else { Get-FileSha256 -Path $securityPath }
         errors = @($securityErrors)
+        luajitIntegrity = 'not evaluated (phase does not run LuaJIT)'
     }
     if ($PassThru) {
         $securityOutput
@@ -1492,6 +1493,7 @@ if ($ReviewCompletion) {
         result = $reviewResultName; path = $reviewValidationPath
         sha256 = if ($CheckOnly) { Get-ContractSha256 -Contract $reviewReport } else { Get-FileSha256 -Path $reviewValidationPath }
         errors = @($reviewErrors)
+        luajitIntegrity = 'not evaluated (phase does not run LuaJIT)'
     }
     if ($PassThru) { $reviewOutput; if ($reviewResultName -ne 'passed') { throw ("Review completion validation rejected the run: {0}" -f ([string]($reviewErrors -join '; '))) } }
     else { $reviewOutput | ConvertTo-Json -Depth 20 -Compress; if ($reviewResultName -ne 'passed') { exit 1 } }
@@ -1500,6 +1502,7 @@ if ($ReviewCompletion) {
 
 $checks = [ordered]@{}
 $errors = [Collections.Generic.List[string]]::new()
+$luaJitIntegrityFailures = [Collections.Generic.List[string]]::new()
 
 function Add-ValidationCheck {
     param([string] $Name, [scriptblock] $Action)
@@ -1509,6 +1512,8 @@ function Add-ValidationCheck {
         $checks[$Name] = [ordered]@{ result = 'passed'; evidence = $value }
     }
     catch {
+        $integrityReason = [string]$_.Exception.Data['luajitIntegrityReason']
+        if ($integrityReason) { $luaJitIntegrityFailures.Add($integrityReason) }
         $checks[$Name] = [ordered]@{ result = 'rejected'; evidence = $_.Exception.Message }
         $errors.Add(("{0}: {1}" -f ([string]$Name), ([string]$_.Exception.Message)))
     }
@@ -1830,7 +1835,7 @@ $verifiedTerminologyCorrection = $null
 $luaJitInstallIntegrity = Get-LuaJitInstallIntegrity -LuaJitPath $LuaJitPath -LuaJitReceiptPath $LuaJitReceiptPath
 if ($LuaJitReceiptPath) {
     Add-ValidationCheck -Name 'luajit-install-integrity' -Action {
-        if ($luaJitInstallIntegrity.reason) { throw "$($luaJitInstallIntegrity.reason). $($luaJitInstallIntegrity.actual)" }
+        Assert-LuaJitIntegrity -Reason $luaJitInstallIntegrity.reason -Detail $luaJitInstallIntegrity.actual
         $luaJitInstallIntegrity.evidence
     }
 }
@@ -1997,6 +2002,7 @@ Add-ValidationCheck -Name 'localization-byte-boundary' -Action {
             if ($LuaJitReceiptPath) { Assert-LuaJitScanIntegrity $document }
         }
         catch {
+            if ($_.Exception.Data.Contains('luajitIntegrityReason')) { throw }
             throw ("Merged Schema 14 localization structure is invalid: {0}" -f ([string]$_.Exception.Message))
         }
         $relativeToMod = ([string]$record.relativePath).Substring(([string]$state.modRelativePath).Length).TrimStart('/')
@@ -2022,6 +2028,12 @@ Add-ValidationCheck -Name 'localization-byte-boundary' -Action {
 
 $validationPath = Join-Path $state.artifactsRoot 'validation-report.json'
 $resultName = if ($errors.Count -eq 0) { 'passed' } else { 'rejected' }
+$luaJitEvidence = if ($luaJitIntegrityFailures.Count) {
+    [ordered]@{
+        luajitIntegrity = 'blocked (receipt verification failed)'
+        luajitIntegrityReason = $luaJitIntegrityFailures[0]
+    }
+} else { $luaJitInstallIntegrity.evidence }
 $sourceReceiptEvidence = if ($state.Contains('sourceReceipt')) { $state.sourceReceipt } else { $null }
 $localizationWorksetEvidence = if ($state.Contains('localizationWorkset')) { $state.localizationWorkset } else { $null }
 $report = [ordered]@{
@@ -2109,7 +2121,7 @@ $output = [ordered]@{
     validationReportSha256 = $validationSha
     errors = @($errors)
 }
-foreach ($field in $luaJitInstallIntegrity.evidence.Keys) { $output[$field] = $luaJitInstallIntegrity.evidence[$field] }
+foreach ($field in $luaJitEvidence.Keys) { $output[$field] = $luaJitEvidence[$field] }
 
 if ($PassThru) {
     $output
