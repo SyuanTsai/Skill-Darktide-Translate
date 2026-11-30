@@ -5,6 +5,8 @@
 
 ## Unreleased
 
+- SYP-718：缺口登錄更新 `mod-ci-missing-zh-tw`（附 MOD #443 證據，仍 open），並如實登錄三項殘留缺口。
+
 - SYP-717：建立已知缺口分級、獨立裁決與停損制度，登錄 SYP-700 的八項限制，並加入登錄檢查與測試。
 
 - SYP-700: require explicit `-LuaJitPath` and the MOD #439 LuaJIT pin; block missing or mismatched tools, document manual installation, and retain strict-mode-safe InterT52 fixtures.
