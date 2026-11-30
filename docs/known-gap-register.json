@@ -103,7 +103,7 @@
         "Skill 選用的 `-LuaJitReceiptPath`（本 PR）驗證本機安裝收據與執行檔一致，只證明安裝後未被替換或損毀，不是來源證明。"
       ],
       "limitDisclosure": "skills/auto-update-darktide-mod/references/localization-coverage.md#known-limitations；skills/auto-update-darktide-mod/references/localization-coverage.md#luajit-pin-and-local-manual-installation；docs/known-gap-acceptance.md",
-      "trackingIssue": "SYP-718",
+      "trackingIssue": "SYP-739",
       "reviewCondition": "日後出現獨立來源的二進位雜湊或簽章（例如發布的簽章產物或可重現建置的獨立見證）、CI 的 LuaJIT 改由有獨立證據的來源提供、Skill VERSION 變動，或同一家族連續三輪複審出現新 P1／P2 時複查。",
       "sample": "assets/luajit-pin.json 的 commit 為 3bfb8fa4ab970b36d42d108ead04e92341c49998，expectedVersion 為 LuaJIT 2.1.1795687819。",
       "currentState": "assets/luajit-pin.json 的 expectedSha256: null（二進位雜湊不可攜）。本機安裝路徑可用 receipt 取得完整性證據；**CI 路徑沒有完整性證據**：MOD #439 的 setup-luajit action 只建置、比對版本前綴並以 actions/cache 快取，不產出 receipt；即使補寫 receipt，它與快取二進位同源，只是自證，不提供獨立保證，故協調者決定不改該 action。",
@@ -160,8 +160,8 @@
       "limitDisclosure": "Skill PR #70 說明「已知限制（務必閱讀）」(https://github.com/SyuanTsai/Skill-Darktide-Translate/pull/70) 及 skills/auto-update-darktide-mod/references/localization-coverage.md#known-limitations。",
       "prDisclosure": "Skill PR #70 說明「已知限制（務必閱讀）」(https://github.com/SyuanTsai/Skill-Darktide-Translate/pull/70)。",
       "receiptNotApplicableReason": "Receipt 保存個別 workset 的覆蓋率與存續證據，這項跨 workset 的掃描器已知限制記錄在 PR 說明與覆蓋文件。",
-      "trackingIssue": "SYP-718",
-      "reviewCondition": "SYP-718 取得兩個重排樣本由獨立防線實際阻擋的紀錄，或補證 get_mod 的實際遊戲載入前提、Skill VERSION 變動或家族觸發停損時複查。",
+      "trackingIssue": "SYP-736",
+      "reviewCondition": "SYP-736 取得兩個重排樣本由獨立防線實際阻擋的紀錄，或補證 get_mod 的實際遊戲載入前提、Skill VERSION 變動或家族觸發停損時複查。",
       "sample": "cd9df0e 的兩個 LuaJIT 實載反例：(1) 跨 key 重排：將 en = table.remove(t) 的 key 移到讀取共享狀態的 zh-tw = string.match(table.concat(t), \".+\") 前。(2) 同一 key 內交換 en 與 zh-tw 欄位，使移除共享狀態的 en 先求值。兩者的既有 zh-tw 均由 TW 變為 nil，掃描仍回報 unchanged / NONE。",
       "guardPrecondition": "另列執行前提：local mod = get_mod(...) 搭配 if not mod then return end 屬可辨識的靜態前置。變更 MOD 名稱後，以明確 stub 模擬取不到 MOD 時，檔案未回傳翻譯表。須確認遊戲載入時 get_mod 能取得預期 MOD 並執行至回傳，實際 Darktide 結果為 NOT VERIFIED。",
       "expected": "副作用與欄位重排使實載繁中值變成 nil 時，須阻擋或升級人工核對。get_mod 無法取得預期 MOD 而提早回傳時，也須阻擋或升級人工核對。兩者均不得以 unchanged / NONE 當作存續證據。"
@@ -190,7 +190,7 @@
         "MOD #444 提供 NOT VERIFIED 摘要、Actions 註解與選用的 --strict-dynamic；預設不啟用，且 CI 必要檢查設定尚未查證。"
       ],
       "limitDisclosure": "skills/auto-update-darktide-mod/references/localization-coverage.md#known-limitations；docs/known-gap-acceptance.md",
-      "trackingIssue": "SYP-718",
+      "trackingIssue": "SYP-736",
       "reviewCondition": "MOD CI 啟用 --strict-dynamic 並查證遠端必要檢查設定、或使用者依制度具名縮小承諾範圍至 Skill 自動更新流程並補齊 Skill 掃描器對真實樣本的 BLOCKED 實證、Skill VERSION 變動，或同一家族連續三輪複審出現新 P1／P2 時複查。",
       "sample": "AutoBlitz_localization.lua 的 cf(\"…\", Color[…]) 動態英文、debuff_indicator 的 pairs(Breeds)／ipairs(Color.list)、LoadoutMonitor 的 mod:io_dofile(\"…_lookup\") 後 pairs(datalookup.class_index)；舊樣本 vfx_swapper 的 mood 對照已由 Skill #73（dynamic-mood-keys）覆蓋。",
       "expected": "警告或略過不得算存續通過：摘要必須明示 NOT VERIFIED 數量與項目；啟用 --strict-dynamic 時失敗；可取得真實字串時逐 key 比對。"
@@ -216,8 +216,8 @@
         "MOD #438 的 localization_lint 對既有繁中消失失敗（InterT50 以真實 git 暫存倉庫與 CLI 驗收）。MOD #443（merge cc4a153）對新增檔案／新增詞條／英文異動詞條缺有效 zh-tw 失敗，附端到端驗收（真實 git 暫存倉庫、`--diff`／`--cached`、非零結束）、CI 的 lint 與 test job 通過；異源 AGY 決策 ACCEPT_WITH_CONDITIONS（獨立性標 unverified）且 6 項必修已完成。"
       ],
       "limitDisclosure": "skills/auto-update-darktide-mod/references/localization-coverage.md#known-limitations；docs/known-gap-acceptance.md",
-      "trackingIssue": "SYP-718",
-      "reviewCondition": "SYP-718 查證遠端分支必要檢查設定並裁決、Skill VERSION 變動、MOD localization_lint 規則或 english_ok.json 機制變更，或同一家族連續三輪複審出現新 P1／P2 時複查。",
+      "trackingIssue": "SYP-736",
+      "reviewCondition": "SYP-736 查證遠端分支必要檢查設定並裁決、Skill VERSION 變動、MOD localization_lint 規則或 english_ok.json 機制變更，或同一家族連續三輪複審出現新 P1／P2 時複查。",
       "sample": "沿用 InterT74 的 hidden key 樣本。OLD 為 hidden={en=\"Hidden\",[\"zh-tw\"]=\"TW\"}，NEW 保留 hidden={en=\"Hidden\"}，只移除繁中欄位；以及 NEW 新增詞條 added={en=\"Added\"} 無 zh-tw。",
       "expected": "兩者皆使 MOD CI 的 localization_lint 失敗並指出 key 與缺少的 zh-tw。MOD #443 已補持續執行的 CI 驗收案例；待查證遠端分支必要檢查設定後才可結案。"
     },
@@ -234,7 +234,7 @@
       "scope": "MOD #443 的缺繁中檢查對 group={en={\"Alpha\"}, other={en=\"Other\",[\"zh-tw\"]=\"其他\"}} 形狀。",
       "rationale": "巢狀位置式子表名為 en 與具名兄弟並存時，扁平化把它當成父詞條的英文欄位，僅印 NOT CHECKED 後放行。尚無獨立防線對同一樣本實際阻擋的證據，故維持 P2／open，不得容納。",
       "failClosedBoundary": "該形狀只標 NOT CHECKED；其他形狀的缺繁中仍使檢查失敗。",
-      "reviewCondition": "SYP-718 修正扁平化區分子表形狀並補驗收、Skill VERSION 變動，或同一家族連續三輪複審出現新 P1／P2 時複查。",
+      "reviewCondition": "SYP-737 修正扁平化區分子表形狀並補驗收、Skill VERSION 變動，或同一家族連續三輪複審出現新 P1／P2 時複查。",
       "sample": "return {group={en={\"Alpha\"}, other={en=\"Other\",[\"zh-tw\"]=\"其他\"}}}，期望 return[\"group\"][\"en\"] 缺 zh-tw 失敗。",
       "expected": "缺繁中的巢狀位置式列失敗並指出 key；反向的子表名為 [\"zh-tw\"] 不再被誤判為非字串。",
       "family": "mod-runtime-survival",
@@ -247,7 +247,7 @@
         "Skill 端文件級允許清單對自動更新流程獨立阻擋不支援的形狀；手動 PR 無此防線。"
       ],
       "limitDisclosure": "scripts/localization_lint/README.md；docs/known-gap-acceptance.md",
-      "trackingIssue": "SYP-718"
+      "trackingIssue": "SYP-737"
     },
     {
       "id": "lint-comment-dynamic-prefix-false-block",
@@ -258,7 +258,7 @@
       "status": "open",
       "scope": "MOD #438 既有的動態 key 清單規則對原始位元組掃描前綴，含註解。",
       "failClosedBoundary": "誤擋為安全方向：檢查失敗並交人工處理。",
-      "reviewCondition": "SYP-718 或後續把前綴掃描改為語法感知、Skill VERSION 變動，或同一家族連續三輪複審出現新 P1／P2 時複查。",
+      "reviewCondition": "SYP-739 或後續把前綴掃描改為語法感知、Skill VERSION 變動，或同一家族連續三輪複審出現新 P1／P2 時複查。",
       "sample": "註解內寫 -- example: translations[\"group_\"..id]，NEW 另新增已翻譯的靜態 group_b。",
       "expected": "已翻譯的靜態新增詞條通過；真正的動態 key 清單改變仍被擋。",
       "family": "mod-runtime-survival",
@@ -269,7 +269,7 @@
         "Skill 端文件級允許清單對自動更新流程獨立阻擋不支援的形狀；手動 PR 無此防線。"
       ],
       "limitDisclosure": "scripts/localization_lint/README.md；docs/known-gap-acceptance.md",
-      "trackingIssue": "SYP-718",
+      "trackingIssue": "SYP-739",
       "withinPromisedScope": null,
       "defenseEvidenceAppliesTo": null
     },
@@ -282,7 +282,7 @@
       "status": "open",
       "scope": "MOD localization_lint 載入基準版本時不容許畸形 zh-tw。",
       "failClosedBoundary": "誤擋為安全方向：檢查失敗；需另一個變更先修復基準。",
-      "reviewCondition": "SYP-718 或後續讓基準載入容許畸形 zh-tw 並在候選修復時放行、Skill VERSION 變動，或同一家族連續三輪複審出現新 P1／P2 時複查。",
+      "reviewCondition": "SYP-739 或後續讓基準載入容許畸形 zh-tw 並在候選修復時放行、Skill VERSION 變動，或同一家族連續三輪複審出現新 P1／P2 時複查。",
       "sample": "main 上 a={en=\"Alpha\",[\"zh-tw\"]=false}，PR 將其修為 \"甲\"。",
       "expected": "修復 PR 通過；基準仍畸形而候選未修復時失敗。",
       "family": "mod-runtime-survival",
@@ -293,7 +293,7 @@
         "Skill 端文件級允許清單對自動更新流程獨立阻擋不支援的形狀；手動 PR 無此防線。"
       ],
       "limitDisclosure": "scripts/localization_lint/README.md；docs/known-gap-acceptance.md",
-      "trackingIssue": "SYP-718",
+      "trackingIssue": "SYP-739",
       "withinPromisedScope": null,
       "defenseEvidenceAppliesTo": null
     },
@@ -319,7 +319,7 @@
       "withinPromisedScope": false,
       "defenseEvidenceAppliesTo": null,
       "limitDisclosure": "scripts/localization_lint/README.md；docs/known-gap-acceptance.md",
-      "trackingIssue": "SYP-718",
+      "trackingIssue": "SYP-737",
       "independentDefenses": [
         "Skill 文件級允許清單對自動更新流程獨立阻擋不支援的形狀；手動 MOD PR 無此防線。"
       ]
@@ -346,7 +346,7 @@
       "withinPromisedScope": false,
       "defenseEvidenceAppliesTo": null,
       "limitDisclosure": "scripts/localization_lint/README.md；docs/known-gap-acceptance.md",
-      "trackingIssue": "SYP-718",
+      "trackingIssue": "SYP-737",
       "independentDefenses": [
         "Skill 文件級允許清單對自動更新流程獨立阻擋不支援的形狀；手動 MOD PR 無此防線。"
       ]
@@ -373,10 +373,38 @@
       "withinPromisedScope": false,
       "defenseEvidenceAppliesTo": null,
       "limitDisclosure": "scripts/localization_lint/README.md；docs/known-gap-acceptance.md",
-      "trackingIssue": "SYP-718",
+      "trackingIssue": "SYP-737",
       "independentDefenses": [
         "Skill 文件級允許清單對自動更新流程獨立阻擋不支援的形狀；手動 MOD PR 無此防線。"
       ]
+    },
+    {
+      "id": "caller-ignores-coverage-assurance",
+      "family": "localization-coverage",
+      "title": "呼叫端不消費 coverageAssurance，legacy-no-document-proof 工作集不被拒收",
+      "origin": "SYP-718 / Skill #75 / 異源 AGY 裁決",
+      "direction": "wrong-pass",
+      "class": "reported",
+      "continuesAfterWarning": false,
+      "trigger": "rare-or-adversarial",
+      "defenseStatus": "missing-or-unverified",
+      "severity": "P2",
+      "status": "open",
+      "introducedIn": "SYP-700 Skill #70 (b955d06) legacy 契約",
+      "version": "0.7.1 + Unreleased SYP-700 changes",
+      "scope": "Skill 的 New／Apply／Receipt 對缺少 coverage 欄位的工作集只回報 coverageAssurance=legacy-no-document-proof（main 既有相容契約），呼叫端（mod-update.ps1、Test-ModUpdateCandidate.ps1、MOD orchestrate）目前不消費該值。",
+      "withinPromisedScope": false,
+      "defenseEvidenceAppliesTo": null,
+      "rationale": "去除 coverage 欄位並重算雜湊的工作集，其所有 coverage 檢查（含不透明呼叫序列與 get_mod 比對）都不適用，流程也不拒收；屬安全邊界外的竄改情境，非一般輸入可觸發，但缺獨立防線實證，故維持 P2／open，不得容納。",
+      "failClosedBoundary": "三個腳本如實輸出 legacy-no-document-proof；Skill 文件要求使用端視為未驗證。",
+      "independentDefenses": [
+        "Skill 腳本如實標示 legacy-no-document-proof，未偽稱 v2 保證。"
+      ],
+      "limitDisclosure": "skills/auto-update-darktide-mod/references/localization-coverage.md#known-limitations；docs/known-gap-acceptance.md",
+      "trackingIssue": "SYP-738",
+      "reviewCondition": "SYP-738 決定策略並讓呼叫端對 legacy-no-document-proof 的處置有測試證據、Skill VERSION 變動，或同一家族連續三輪複審出現新 P1／P2 時複查。",
+      "sample": "New 後移除 old.coverage、new.coverage、new.coverageInputBase64、new.zhTwSurvival 並重算雜湊的工作集，Apply／Receipt 以 legacy-no-document-proof 通過。",
+      "expected": "呼叫端拒收 legacy-no-document-proof，或僅對本流程新生成的工作集要求 document-proof-v2，並有測試證據。"
     }
   ]
 }
