@@ -520,6 +520,23 @@ foreach ($oldUnit in @($oldDocument.units)) {
         $records.Add($record)
     }
 }
+$oldCoverage = $null
+$newCoverage = $null
+if ($null -eq $existingWorkset -or $existingWorkset.new.Contains('coverage')) {
+    $oldCoverage = Get-LocalizationSourceCoverage $oldDocument $dynamicList
+    $newCoverage = Get-LocalizationSourceCoverage $newDocument $dynamicList $oldDocument
+    $changedContract = @($newCoverage.blockedReasons | Where-Object {
+        $_ -cin @('opaque_call_sequence_changed', 'get_mod_target_changed', 'get_mod_prelude_changed')
+    })
+    if ($changedContract.Count) {
+        foreach ($record in $records) {
+            if ($record.changeType -cne 'unchanged') { continue }
+            $record.changeType = 'blocked'
+            $record.action = 'BLOCKED'
+            $record.blockedReason = $changedContract -join ', '
+        }
+    }
+}
 $counts = [ordered]@{}
 foreach ($name in @('unchanged', 'localized_source', 'missing_zh_tw', 'zh_tw_only_changed', 'source_changed_translation_unchanged', 'source_and_translation_changed', 'new_key', 'deleted_key', 'blocked')) {
     $counts[$name] = @($records | Where-Object { [string]::Equals($_.changeType, $name) }).Count
@@ -539,9 +556,9 @@ $workset = [ordered]@{
 }
 if ($null -ne $sidecarEvidence) { $workset.new.zhTwSidecar = $sidecarEvidence }
 # Add evidence within the existing immutable OLD/NEW contract; retain legacy contracts.
-if ($null -eq $existingWorkset -or $existingWorkset.new.Contains('coverage')) {
-    $workset.old.coverage = Get-LocalizationSourceCoverage $oldDocument $dynamicList
-    $workset.new.coverage = Get-LocalizationSourceCoverage $newDocument $dynamicList $oldDocument
+if ($null -ne $newCoverage) {
+    $workset.old.coverage = $oldCoverage
+    $workset.new.coverage = $newCoverage
     $workset.old.repositoryRoot = $repository
     $workset.new.coverageInputBase64 = [Convert]::ToBase64String($newBytes)
     $workset.new.zhTwSurvival = @(Get-LocalizationZhTwSurvival $oldDocument.units $newDocument.units -ReviewSimplifiedChanges:$reviewSimplified -NewCoverage $workset.new.coverage)
