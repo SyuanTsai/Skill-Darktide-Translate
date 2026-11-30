@@ -189,6 +189,7 @@ function Get-LocalizationSourceCoverage {
 function Assert-LocalizationSourceCoverage {
     param([Collections.IDictionary] $Recorded, [Collections.IDictionary] $Document, [string] $Side,
         [Collections.IDictionary] $PreviousDocument, [Collections.IDictionary] $DynamicList)
+    Assert-LuaJitScanIntegrity $Document
     if ($null -eq $Recorded) { return } # Existing pre-coverage worksets remain readable.
     if ($Recorded['version'] -ne 2) { throw 'Legacy localization coverage: regenerate the workset for document proof v2.' }
     if (-not $PSBoundParameters.ContainsKey('DynamicList') -and $null -ne $Recorded['dynamicList']) {

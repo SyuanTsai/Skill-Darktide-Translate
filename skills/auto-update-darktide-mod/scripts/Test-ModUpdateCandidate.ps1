@@ -11,7 +11,8 @@ param(
     [switch] $ReviewCompletion,
     [switch] $CheckOnly,
     [scriptblock] $HeartbeatAction,
-    [switch] $PassThru
+    [switch] $PassThru,
+    [string] $LuaJitReceiptPath
 )
 
 Set-StrictMode -Version Latest
@@ -1277,6 +1278,7 @@ if ($SecurityPayloadOnly) {
         result = $securityResult; path = $securityPath
         sha256 = if ($CheckOnly) { Get-ContractSha256 -Contract $securityReport } else { Get-FileSha256 -Path $securityPath }
         errors = @($securityErrors)
+        luajitIntegrity = 'not evaluated (phase does not run LuaJIT)'
     }
     if ($PassThru) {
         $securityOutput
@@ -1491,6 +1493,7 @@ if ($ReviewCompletion) {
         result = $reviewResultName; path = $reviewValidationPath
         sha256 = if ($CheckOnly) { Get-ContractSha256 -Contract $reviewReport } else { Get-FileSha256 -Path $reviewValidationPath }
         errors = @($reviewErrors)
+        luajitIntegrity = 'not evaluated (phase does not run LuaJIT)'
     }
     if ($PassThru) { $reviewOutput; if ($reviewResultName -ne 'passed') { throw ("Review completion validation rejected the run: {0}" -f ([string]($reviewErrors -join '; '))) } }
     else { $reviewOutput | ConvertTo-Json -Depth 20 -Compress; if ($reviewResultName -ne 'passed') { exit 1 } }
@@ -1499,6 +1502,7 @@ if ($ReviewCompletion) {
 
 $checks = [ordered]@{}
 $errors = [Collections.Generic.List[string]]::new()
+$luaJitIntegrityFailures = [Collections.Generic.List[string]]::new()
 
 function Add-ValidationCheck {
     param([string] $Name, [scriptblock] $Action)
@@ -1508,6 +1512,8 @@ function Add-ValidationCheck {
         $checks[$Name] = [ordered]@{ result = 'passed'; evidence = $value }
     }
     catch {
+        $integrityReason = [string]$_.Exception.Data['luajitIntegrityReason']
+        if ($integrityReason) { $luaJitIntegrityFailures.Add($integrityReason) }
         $checks[$Name] = [ordered]@{ result = 'rejected'; evidence = $_.Exception.Message }
         $errors.Add(("{0}: {1}" -f ([string]$Name), ([string]$_.Exception.Message)))
     }
@@ -1826,6 +1832,14 @@ Add-ValidationCheck -Name 'install-normalization' -Action {
 }
 
 $verifiedTerminologyCorrection = $null
+$luaJitInstallIntegrity = Get-LuaJitInstallIntegrity -LuaJitPath $LuaJitPath -LuaJitReceiptPath $LuaJitReceiptPath
+if ($LuaJitReceiptPath) {
+    Add-ValidationCheck -Name 'luajit-install-integrity' -Action {
+        Assert-LuaJitIntegrity -Reason $luaJitInstallIntegrity.reason -Detail $luaJitInstallIntegrity.actual
+        $luaJitInstallIntegrity.evidence
+    }
+}
+
 Add-ValidationCheck -Name 'localization-workset-boundary' -Action {
     if ([int]$state.schemaVersion -lt 15) { return 'not-applicable: Schema 14 approved spans' }
     if (-not $state.localizationWorkset -or -not [string]::Equals([string]$state.localizationWorkset.status, 'applied')) { throw 'Schema 15 applied localization workset evidence is missing.' }
@@ -1948,7 +1962,7 @@ Add-ValidationCheck -Name 'localization-workset-boundary' -Action {
                 ExpectedMainFileId = [long]$nexus.mainFileId
             }
         }
-        $receiptVerification = & $receiptVerifier -LuaJitPath $LuaJitPath -WorksetPath $worksetPath -NewPath $newPath -MergedPath $mergedPath -RunRoot ([string]$state.runRoot) -RepositoryRoot ([string]$state.repositoryRoot) -ExpectedBaseOid ([string]$chain.c0Oid) -ExpectedUpstreamOid ([string]$chain.c2Oid) -ExpectedModRelativePath ([string]$state.modRelativePath) @terminologyParameters -HeartbeatAction $HeartbeatAction -PassThru
+        $receiptVerification = & $receiptVerifier -LuaJitPath $LuaJitPath -LuaJitReceiptPath $LuaJitReceiptPath -WorksetPath $worksetPath -NewPath $newPath -MergedPath $mergedPath -RunRoot ([string]$state.runRoot) -RepositoryRoot ([string]$state.repositoryRoot) -ExpectedBaseOid ([string]$chain.c0Oid) -ExpectedUpstreamOid ([string]$chain.c2Oid) -ExpectedModRelativePath ([string]$state.modRelativePath) @terminologyParameters -HeartbeatAction $HeartbeatAction -PassThru
         if (-not [string]::Equals($receiptVerification.result, 'passed')) { throw 'Independent localization apply receipt verification failed.' }
         if ($terminologyParameters.Count -gt 0 -and
             -not [string]::Equals([string]$receiptVerification.terminologyCorrection.requestSha256, [string]$state.localizationWorkset.terminologyRequest.sha256)) {
@@ -1984,9 +1998,11 @@ Add-ValidationCheck -Name 'localization-byte-boundary' -Action {
         if (-not [string]::Equals((Get-Sha256Bytes -Bytes $indexed), $record.indexedSha256, [StringComparison]::OrdinalIgnoreCase)) { throw 'Indexed localization artifact sha256 mismatch.' }
         if (-not [string]::Equals((Get-Sha256Bytes -Bytes $merged), $record.mergedSha256, [StringComparison]::OrdinalIgnoreCase)) { throw 'Merged localization artifact sha256 mismatch.' }
         try {
-            $null = Get-LuaLocalizationDocument -Bytes $merged -DisplayPath ([string]$record.relativePath) -SourceId ([string]$record.relativePath) -HeartbeatAction $HeartbeatAction -LuaJitPath $LuaJitPath
+            $document = Get-LuaLocalizationDocument -Bytes $merged -DisplayPath ([string]$record.relativePath) -SourceId ([string]$record.relativePath) -HeartbeatAction $HeartbeatAction -LuaJitPath $LuaJitPath -LuaJitReceiptPath $LuaJitReceiptPath
+            if ($LuaJitReceiptPath) { Assert-LuaJitScanIntegrity $document }
         }
         catch {
+            if ($_.Exception.Data.Contains('luajitIntegrityReason')) { throw }
             throw ("Merged Schema 14 localization structure is invalid: {0}" -f ([string]$_.Exception.Message))
         }
         $relativeToMod = ([string]$record.relativePath).Substring(([string]$state.modRelativePath).Length).TrimStart('/')
@@ -2012,6 +2028,12 @@ Add-ValidationCheck -Name 'localization-byte-boundary' -Action {
 
 $validationPath = Join-Path $state.artifactsRoot 'validation-report.json'
 $resultName = if ($errors.Count -eq 0) { 'passed' } else { 'rejected' }
+$luaJitEvidence = if ($luaJitIntegrityFailures.Count) {
+    [ordered]@{
+        luajitIntegrity = 'blocked (receipt verification failed)'
+        luajitIntegrityReason = $luaJitIntegrityFailures[0]
+    }
+} else { $luaJitInstallIntegrity.evidence }
 $sourceReceiptEvidence = if ($state.Contains('sourceReceipt')) { $state.sourceReceipt } else { $null }
 $localizationWorksetEvidence = if ($state.Contains('localizationWorkset')) { $state.localizationWorkset } else { $null }
 $report = [ordered]@{
@@ -2099,6 +2121,7 @@ $output = [ordered]@{
     validationReportSha256 = $validationSha
     errors = @($errors)
 }
+foreach ($field in $luaJitEvidence.Keys) { $output[$field] = $luaJitEvidence[$field] }
 
 if ($PassThru) {
     $output

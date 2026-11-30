@@ -841,11 +841,12 @@ function ConvertTo-NewlineStyle {
 }
 
 function Test-SafeLuaExpression {
-    param([string] $Expression, [scriptblock] $HeartbeatAction, [scriptblock] $SyntaxCompilerForTest, [string] $LuaJitPath)
+    param([string] $Expression, [scriptblock] $HeartbeatAction, [scriptblock] $SyntaxCompilerForTest, [string] $LuaJitPath, [string] $LuaJitReceiptPath)
     if ([string]::IsNullOrWhiteSpace($Expression)) { throw 'Approved zh-tw expression cannot be empty.' }
     $trimmed = $Expression.Trim()
     $wrapper = "return { unit = { en = $trimmed } }"
-    $document = Get-LuaLocalizationDocument -Bytes ([Text.UTF8Encoding]::new($false, $true).GetBytes($wrapper)) -DisplayPath '<approved-expression>' -SourceId 'expression-check' -HeartbeatAction $HeartbeatAction -SyntaxCompilerForTest $SyntaxCompilerForTest -LuaJitPath $LuaJitPath
+    $document = Get-LuaLocalizationDocument -Bytes ([Text.UTF8Encoding]::new($false, $true).GetBytes($wrapper)) -DisplayPath '<approved-expression>' -SourceId 'expression-check' -HeartbeatAction $HeartbeatAction -SyntaxCompilerForTest $SyntaxCompilerForTest -LuaJitPath $LuaJitPath -LuaJitReceiptPath $LuaJitReceiptPath
+    if ($LuaJitReceiptPath) { Assert-LuaJitScanIntegrity $document }
     if (@($document.units).Count -ne 1 -or -not [string]::Equals($document.units[0].sourceExpression.raw, $trimmed)) {
         throw 'Approved zh-tw expression escapes a single Lua field value.'
     }
@@ -977,7 +978,7 @@ function Get-LocalizationWorksetLegacyInput {
 
 function Get-LocalizationWorksetApplyPlan {
     param([Collections.IDictionary] $Workset, [Collections.IDictionary] $Before, [byte[]] $OriginalBytes,
-        [Collections.IDictionary] $TermEdit, [scriptblock] $HeartbeatAction, [scriptblock] $SyntaxCompilerForTest, [string] $LuaJitPath)
+        [Collections.IDictionary] $TermEdit, [scriptblock] $HeartbeatAction, [scriptblock] $SyntaxCompilerForTest, [string] $LuaJitPath, [string] $LuaJitReceiptPath)
 
     $beforeById = [Collections.Generic.Dictionary[string, object]]::new([StringComparer]::Ordinal)
     foreach ($unit in @($before.units)) {
@@ -1030,7 +1031,7 @@ function Get-LocalizationWorksetApplyPlan {
             if ([string]::Equals([string]$unit.reviewStatus, 'preserved') -and $null -eq $unit.suggestedZhTwExpression) { continue }
             if (-not [string]::Equals([string]$unit.reviewStatus, 'approved')) { throw ('AI_REQUIRED localization unit is not approved: {0}' -f ([string]$unit.unitId)) }
             $normalizedExpression = ConvertTo-NewlineStyle -Text ([string]$unit.suggestedZhTwExpression) -NewlineStyle ([string]$workset.new.newline)
-            $target = Test-SafeLuaExpression -Expression $normalizedExpression -HeartbeatAction $HeartbeatAction -SyntaxCompilerForTest $SyntaxCompilerForTest -LuaJitPath $LuaJitPath
+            $target = Test-SafeLuaExpression -Expression $normalizedExpression -HeartbeatAction $HeartbeatAction -SyntaxCompilerForTest $SyntaxCompilerForTest -LuaJitPath $LuaJitPath -LuaJitReceiptPath $LuaJitReceiptPath
             if (-not (Test-LuaNonStringTokenSequence -Source ([string]$currentUnit.sourceExpression.raw) -Translation $target.raw)) {
                 throw ('AI_REQUIRED localization expression token structure differs from NEW English: {0}' -f ([string]$unit.unitId))
             }
@@ -1058,7 +1059,7 @@ function Get-LocalizationWorksetApplyPlan {
 
     if ($null -ne $termEdit) {
         $edits.Add((New-Edit -Start $termEdit.startByte -Length $termEdit.lengthByte -Replacement $termEdit.replacement -UnitId $termEdit.unitId -Operation $termEdit.operation -HeartbeatAction $HeartbeatAction))
-        $expectedZhTw[$termEdit.unitId] = (Test-SafeLuaExpression -Expression ([Text.Encoding]::UTF8.GetString($termEdit.replacement)) -HeartbeatAction $HeartbeatAction -SyntaxCompilerForTest $SyntaxCompilerForTest -LuaJitPath $LuaJitPath).canonical
+        $expectedZhTw[$termEdit.unitId] = (Test-SafeLuaExpression -Expression ([Text.Encoding]::UTF8.GetString($termEdit.replacement)) -HeartbeatAction $HeartbeatAction -SyntaxCompilerForTest $SyntaxCompilerForTest -LuaJitPath $LuaJitPath -LuaJitReceiptPath $LuaJitReceiptPath).canonical
     }
 
     $updatedBytes = Invoke-ByteEdits -Bytes $originalBytes -Edits @($edits) -HeartbeatAction $HeartbeatAction

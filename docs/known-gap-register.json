@@ -88,19 +88,20 @@
       "status": "open",
       "introducedIn": "SYP-700 Skill #70 (b955d06) / MOD #439 pinned build",
       "version": "0.7.1 + Unreleased SYP-700 changes",
-      "scope": "MOD #439 pinned 建置及 Skill 的 LuaJIT 版本辨識。",
+      "scope": "MOD #439 pinned 建置、Skill 的 LuaJIT 版本辨識，以及 `-LuaJitReceiptPath` 完整性檢查的適用路徑（本機安裝 vs CI）。",
       "withinPromisedScope": null,
       "defenseEvidenceAppliesTo": null,
-      "failClosedBoundary": "-LuaJitPath 缺失、無法執行或 luajit -v 版本不符時 BLOCKED。",
+      "failClosedBoundary": "-LuaJitPath 缺失、無法執行或 luajit -v 版本不符時 BLOCKED。提供 `-LuaJitReceiptPath` 時，receipt 的 commit、version、執行檔實際 SHA-256、位置綁定與 files 表任一不符即 BLOCKED（integrity_receipt_*）。未提供時行為不變，並標示「無完整性證據」。",
       "independentDefenses": [
-        "MOD #439 pinned 建置流程核對 checkout HEAD 與版本標頭，本機安裝收據記錄實際二進位摘要。"
+        "MOD #439 pinned 建置流程核對 checkout HEAD 與版本標頭，本機安裝收據記錄實際二進位摘要。",
+        "Skill 選用的 `-LuaJitReceiptPath`（本 PR）驗證本機安裝收據與執行檔一致，只證明安裝後未被替換或損毀，不是來源證明。"
       ],
       "limitDisclosure": "skills/auto-update-darktide-mod/references/localization-coverage.md#known-limitations；skills/auto-update-darktide-mod/references/localization-coverage.md#luajit-pin-and-local-manual-installation；docs/known-gap-acceptance.md",
       "trackingIssue": "SYP-718",
-      "reviewCondition": "SYP-718 補齊建置產物摘要驗證證據並裁決、Skill VERSION 變動，或同一家族連續三輪複審出現新 P1／P2 時複查。",
+      "reviewCondition": "日後出現獨立來源的二進位雜湊或簽章（例如發布的簽章產物或可重現建置的獨立見證）、CI 的 LuaJIT 改由有獨立證據的來源提供、Skill VERSION 變動，或同一家族連續三輪複審出現新 P1／P2 時複查。",
       "sample": "assets/luajit-pin.json 的 commit 為 3bfb8fa4ab970b36d42d108ead04e92341c49998，expectedVersion 為 LuaJIT 2.1.1795687819。",
-      "currentState": "assets/luajit-pin.json 的 expectedSha256: null，建置產物的預期摘要比對為 NOT VERIFIED。",
-      "expected": "建置產物須有可驗證摘要，不符即阻擋。版本或來源 commit 不符時也須阻擋。"
+      "currentState": "assets/luajit-pin.json 的 expectedSha256: null（二進位雜湊不可攜）。本機安裝路徑可用 receipt 取得完整性證據；**CI 路徑沒有完整性證據**：MOD #439 的 setup-luajit action 只建置、比對版本前綴並以 actions/cache 快取，不產出 receipt；即使補寫 receipt，它與快取二進位同源，只是自證，不提供獨立保證，故協調者決定不改該 action。",
+      "expected": "建置產物須有獨立來源可驗證的摘要或簽章，不符即阻擋；在此之前 CI 路徑維持「無完整性證據」並如實標示，本機路徑以 receipt 驗證安裝後完整性。版本或來源 commit 不符時也須阻擋。"
     },
     {
       "id": "skill-local-luajit-installer",
