@@ -25,6 +25,8 @@ Describe 'Manual LuaJIT installer' {
         $buildArtifact = Join-Path $sourceFiles $exeName
         [IO.File]::WriteAllText($buildArtifact, 'fake LuaJIT executable')
         [IO.File]::WriteAllText((Join-Path $jitDirectory 'vmdef.lua'), 'fake jit module')
+        [void][IO.Directory]::CreateDirectory((Join-Path $jitDirectory 'nested'))
+        [IO.File]::WriteAllText((Join-Path $jitDirectory 'nested/helper.lua'), 'fake nested jit module')
         if ($IsWindows) { [IO.File]::WriteAllText((Join-Path $sourceFiles 'lua51.dll'), 'fake DLL') }
 
         $pinRelative = 'skills/auto-update-darktide-mod/assets/luajit-pin.json'
@@ -47,7 +49,26 @@ Describe 'Manual LuaJIT installer' {
             if (Test-Path -LiteralPath $source -PathType Leaf) { Copy-Item -LiteralPath $source -Destination $target }
         }
 
-        $priorReceipt = '{"schemaVersion":1,"pester":{"version":"6.2.0","installedAtUtc":"2026-11-28T10:59:36.8212406+00:00"},"powerShell":{"version":"7.7.0"},"other":[1,2]}'
+        $priorReceipt = '{"schemaVersion":1,"pester":{"version":"6.2.0","installedAtUtc":"2026-11-28T10:59:36.8212406+05:45"},"powerShell":{"version":"7.7.0"},"other":[1,2]}'
+        $testPwsh = Get-TestPowerShellExecutablePath
+        $childInstaller = Join-Path $fixtureRoot 'Invoke-LuaJitFixture.ps1'
+        @'
+param($Installer, $ToolRoot, $Checkout, $ExecutableName, $Version, $NativePath, $Mode)
+Set-StrictMode -Version Latest
+$ErrorActionPreference = 'Stop'
+if (Get-Variable -Name LASTEXITCODE -ErrorAction SilentlyContinue) { throw 'LASTEXITCODE already exists in the discovery fixture.' }
+$arguments = @{
+    ToolRoot = $ToolRoot
+    SourceDirectory = $Checkout
+    BuildCommandForTest = { param($SourcePath) Join-Path $SourcePath "src/$ExecutableName" }
+    VersionProbeForTest = { param($Path) $Version }
+}
+if ($Mode -eq 'Discovery') {
+    $arguments.NativeCommandsForTest = @{ VsWhere = @((Get-Process -Id $PID).Path, '-NoProfile', '-File', $NativePath) }
+}
+& $Installer @arguments
+'@ | Set-Content -LiteralPath $childInstaller -Encoding utf8
+
         function New-PreviousLuaJitInstall {
             [void][IO.Directory]::CreateDirectory($installDirectory)
             [IO.File]::WriteAllText($installedExecutable, 'previous LuaJIT executable')
@@ -84,13 +105,80 @@ Describe 'Manual LuaJIT installer' {
         Test-Path -LiteralPath (Join-Path $installDirectory 'jit/vmdef.lua') -PathType Leaf | Should -BeTrue
         if ($IsWindows) { Test-Path -LiteralPath (Join-Path $installDirectory 'lua51.dll') -PathType Leaf | Should -BeTrue }
         $receipt = Get-Content -LiteralPath $receiptPath -Raw | ConvertFrom-Json -AsHashtable -DateKind String
-        ($receipt['luajit'].Keys -join ',') | Should -BeExactly 'commit,version,sha256,installedAtUtc'
+        ($receipt['luajit'].Keys -join ',') | Should -BeExactly 'commit,version,sha256,installedAtUtc,files'
         $receipt['luajit']['commit'] | Should -BeExactly $sourceCommit
         $receipt['luajit']['version'] | Should -BeExactly $versionBanner
         $receipt['luajit']['sha256'] | Should -BeExactly (Get-FileHash -LiteralPath $installedExecutable).Hash.ToLowerInvariant()
         [DateTimeOffset]::Parse($receipt['luajit']['installedAtUtc']).Offset | Should -Be ([TimeSpan]::Zero)
+        $companions = @('jit/vmdef.lua', 'jit/nested/helper.lua')
+        if ($IsWindows) { $companions += 'lua51.dll' }
+        $receipt['luajit']['files'].Count | Should -Be $companions.Count
+        foreach ($relativePath in $companions) {
+            $receipt['luajit']['files'][$relativePath] | Should -BeExactly (Get-FileHash -LiteralPath (Join-Path $installDirectory $relativePath)).Hash.ToLowerInvariant()
+        }
         $receipt.Remove('luajit')
         ($receipt | ConvertTo-Json -Compress) | Should -BeExactly $priorReceipt
+    }
+
+    # Scenario: A one-element receipt array contains a valid-looking object.
+    # Purpose: Reject the array without rewriting it or calling the builder.
+    It 'InterT12_RejectsArrayReceiptAndPreservesBytes' {
+        [void][IO.Directory]::CreateDirectory($toolRoot)
+        [IO.File]::WriteAllText($receiptPath, "[`n$priorReceipt`n]")
+        $hash = (Get-FileHash -LiteralPath $receiptPath).Hash
+        $installArguments['BuildCommandForTest'] = { throw 'Build must not run on an invalid receipt.' }
+
+        { & $installer @installArguments } | Should -Throw '*Install receipt must be a JSON object*'
+
+        (Get-FileHash -LiteralPath $receiptPath).Hash | Should -BeExactly $hash
+        Test-Path -LiteralPath $installDirectory | Should -BeFalse
+    }
+
+    # Scenario: Another process holds the adjacent receipt lock.
+    # Purpose: Fail within a bounded wait with a receipt-lock error.
+    It 'InterT15_BoundsTheReceiptLockWaitAcrossProcesses' {
+        [void][IO.Directory]::CreateDirectory($toolRoot)
+        $lockPath = Join-Path $toolRoot '.luajit-install.lock'
+        $lock = [IO.File]::Open($lockPath, 'OpenOrCreate', 'ReadWrite', 'None')
+        try {
+            $message = & $testPwsh -NoProfile -File $childInstaller $installer $toolRoot $checkout $exeName $versionBanner unused Lock 2>&1
+            $childExitCode = $LASTEXITCODE
+        }
+        finally { $lock.Dispose() }
+
+        $childExitCode | Should -Not -Be 0
+        ($message -join "`n") | Should -Match 'Unable to acquire the LuaJIT install receipt lock within [1-9][0-9]* milliseconds'
+        Test-Path -LiteralPath $receiptPath | Should -BeFalse
+    }
+
+    # Scenario: A prior run stopped after moving the current install to its backup.
+    # Purpose: Restore the old executable before attempting a build and remove interrupted transaction files.
+    It 'InterT17_RecoversInterruptedReplacementBeforeRetryingTheBuild' {
+        & $installer @installArguments | Out-Null
+        [IO.File]::WriteAllText($installedExecutable, 'previous LuaJIT executable')
+        $oldReceipt = Get-Content -LiteralPath $receiptPath -Raw
+        $backup = "$installDirectory.backup-$([guid]::NewGuid().ToString('N'))"
+        $staging = "$installDirectory.staging-$([guid]::NewGuid().ToString('N'))"
+        $temporary = Join-Path $toolRoot ('install-receipt.' + [guid]::NewGuid().ToString('N') + '.tmp')
+        [IO.Directory]::Move($installDirectory, $backup)
+        [void][IO.Directory]::CreateDirectory($staging)
+        [IO.File]::WriteAllText($temporary, 'interrupted receipt')
+        $installArguments['BuildCommandForTest'] = {
+            if ([IO.File]::ReadAllText($installedExecutable) -cne 'previous LuaJIT executable') { throw 'Previous executable was not restored before building.' }
+            throw 'simulated build failure after recovery'
+        }.GetNewClosure()
+
+        { & $installer @installArguments } | Should -Throw '*simulated build failure after recovery*'
+
+        [IO.File]::ReadAllText($installedExecutable) | Should -BeExactly 'previous LuaJIT executable'
+        [IO.File]::ReadAllText($receiptPath) | Should -BeExactly $oldReceipt
+        Test-Path -LiteralPath $staging | Should -BeFalse
+        Test-Path -LiteralPath $temporary | Should -BeFalse
+        $installArguments['BuildCommandForTest'] = $buildCommand
+        & $installer @installArguments | Out-Null
+        [IO.File]::ReadAllText($installedExecutable) | Should -BeExactly 'fake LuaJIT executable'
+        @(Get-ChildItem -LiteralPath $installParent -Force).Name | Should -BeExactly $sourceCommit
+        @(Get-ChildItem -LiteralPath $toolRoot -Filter 'install-receipt.*.tmp' -Force).Count | Should -Be 0
     }
 
     # Scenario: A second invocation finds the same executable, version and receipt digest.
@@ -105,6 +193,27 @@ Describe 'Manual LuaJIT installer' {
         $output | Should -Contain $installedExecutable
         ($output -join "`n") | Should -Match 'already installed and matches its receipt'
         Get-Content -LiteralPath $receiptPath -Raw | Should -BeExactly $previous
+    }
+
+    # Scenario: A successful receipt publication left the obsolete backup and staging residue.
+    # Purpose: Clean up before the idempotent exit without replacing the verified install.
+    It 'InterT22_CleansInterruptedResidueOnTheIdempotentPath' {
+        & $installer @installArguments | Out-Null
+        $previous = [IO.File]::ReadAllText($receiptPath)
+        $backup = "$installDirectory.backup-$([guid]::NewGuid().ToString('N'))"
+        $staging = "$installDirectory.staging-$([guid]::NewGuid().ToString('N'))"
+        $temporary = Join-Path $toolRoot ('install-receipt.' + [guid]::NewGuid().ToString('N') + '.tmp')
+        [void][IO.Directory]::CreateDirectory($backup)
+        [void][IO.Directory]::CreateDirectory($staging)
+        [IO.File]::WriteAllText($temporary, 'orphaned receipt')
+        $installArguments['BuildCommandForTest'] = { throw 'Build must not run after successful publication.' }
+
+        & $installer @installArguments | Should -BeExactly $installedExecutable
+
+        [IO.File]::ReadAllText($receiptPath) | Should -BeExactly $previous
+        Test-Path -LiteralPath $backup | Should -BeFalse
+        Test-Path -LiteralPath $staging | Should -BeFalse
+        Test-Path -LiteralPath $temporary | Should -BeFalse
     }
 
     # Scenario: Installed bytes or the full reported version diverge from the receipt.
@@ -127,20 +236,193 @@ Describe 'Manual LuaJIT installer' {
         $receipt['luajit']['sha256'] | Should -BeExactly (Get-FileHash -LiteralPath $installedExecutable).Hash.ToLowerInvariant()
     }
 
+    # Scenario: The executable has been published more recently than the receipt with identical bytes.
+    # Purpose: Treat an interrupted publication as uninstalled even if file hashes match.
+    It 'InterT26_RebuildsWhenExecutableIsNewerThanReceipt' {
+        & $installer @installArguments | Out-Null
+        [IO.File]::SetLastWriteTimeUtc($installedExecutable, [IO.File]::GetLastWriteTimeUtc($receiptPath).AddMinutes(1))
+
+        $output = @(& $installer @installArguments 6>&1)
+
+        ($output -join "`n") | Should -Match 'LuaJIT installation completed'
+        ([IO.File]::GetLastWriteTimeUtc($installedExecutable) -le [IO.File]::GetLastWriteTimeUtc($receiptPath)) | Should -BeTrue
+    }
+
+    # Scenario: The installed companions are missing or their bytes changed.
+    # Purpose: Repair the required runtime files and verify other nested JIT modules by hash.
+    It 'InterT27_Repairs<Change>CompanionFiles' -ForEach @(@{ Change = 'Missing' }, @{ Change = 'Modified' }) {
+        & $installer @installArguments | Out-Null
+        $vmdef = Join-Path $installDirectory 'jit/vmdef.lua'
+        $helper = Join-Path $installDirectory 'jit/nested/helper.lua'
+        $dll = Join-Path $installDirectory 'lua51.dll'
+        if ($Change -eq 'Missing') {
+            [IO.File]::Delete($vmdef)
+            if ($IsWindows) { [IO.File]::Delete($dll) }
+        }
+        else { [IO.File]::WriteAllText($helper, 'changed jit module') }
+
+        & $installer @installArguments | Out-Null
+
+        [IO.File]::ReadAllText($vmdef) | Should -BeExactly 'fake jit module'
+        [IO.File]::ReadAllText($helper) | Should -BeExactly 'fake nested jit module'
+        if ($IsWindows) { [IO.File]::ReadAllText($dll) | Should -BeExactly 'fake DLL' }
+    }
+
+    # Scenario: An installation receipt predates the companion hash map.
+    # Purpose: Rebuild the install once to record the hashes while retaining existing receipt data.
+    It 'InterT28_UpgradesReceiptWithoutCompanionHashes' {
+        & $installer @installArguments | Out-Null
+        $receipt = [IO.File]::ReadAllText($receiptPath) | ConvertFrom-Json -AsHashtable -DateKind String
+        $receipt['luajit'].Remove('files')
+        [IO.File]::WriteAllText($receiptPath, ($receipt | ConvertTo-Json -Depth 100))
+
+        & $installer @installArguments | Out-Null
+
+        $updated = [IO.File]::ReadAllText($receiptPath) | ConvertFrom-Json -AsHashtable -DateKind String
+        $updated['luajit'].Contains('files') | Should -BeTrue
+    }
+
     # Scenario: The build or staged artifact produces a different version banner.
     # Purpose: Reject either artifact before changing the install or receipt.
-    It 'InterT30_RejectsVersionMismatchAt<Phase>' -ForEach @(@{ Phase = 'Build' }, @{ Phase = 'Staging' }) {
+    It 'InterT30_RejectsVersionMismatchAt<Phase>' -ForEach @(
+        @{ Phase = 'Build'; PhaseError = 'Built LuaJIT version mismatch' },
+        @{ Phase = 'Staging'; PhaseError = 'Staged LuaJIT version mismatch' }
+    ) {
+        $fixtureArtifact = $buildArtifact
+        $fixtureBanner = $versionBanner
         $installArguments['VersionProbeForTest'] = {
             param($Executable)
-            if ($Phase -eq 'Build' -or $Executable -ne $buildArtifact) { 'LuaJIT unexpected version' }
-            else { $versionBanner }
+            if ($Phase -eq 'Build' -or $Executable -ne $fixtureArtifact) { 'LuaJIT unexpected version' }
+            else { $fixtureBanner }
         }.GetNewClosure()
 
-        { & $installer @installArguments } | Should -Throw '*LuaJIT version mismatch*'
+        { & $installer @installArguments } | Should -Throw "*$PhaseError*"
 
         Test-Path -LiteralPath $installDirectory | Should -BeFalse
         Test-Path -LiteralPath $receiptPath | Should -BeFalse
         @(Get-ChildItem -LiteralPath $installParent -ErrorAction SilentlyContinue).Count | Should -Be 0
+    }
+
+    # Scenario: The banner starts with the pinned version but appends another digit.
+    # Purpose: Require a version token boundary on both the built and staged probes.
+    It 'InterT32_RejectsLongerVersionTokenAt<Phase>' -ForEach @(
+        @{ Phase = 'Build'; PhaseError = 'Built LuaJIT version mismatch' },
+        @{ Phase = 'Staging'; PhaseError = 'Staged LuaJIT version mismatch' }
+    ) {
+        $fixtureArtifact = $buildArtifact
+        $fixtureBanner = $versionBanner
+        $longerVersion = "${versionPrefix}0"
+        $installArguments['VersionProbeForTest'] = {
+            param($Executable)
+            if ($Phase -eq 'Build' -or $Executable -ne $fixtureArtifact) { $longerVersion }
+            else { $fixtureBanner }
+        }.GetNewClosure()
+
+        { & $installer @installArguments } | Should -Throw "*$PhaseError*$longerVersion*"
+
+        Test-Path -LiteralPath $receiptPath | Should -BeFalse
+    }
+
+    # Scenario: The installed executable and receipt both report a longer version token.
+    # Purpose: Disallow the idempotent path even when the stored and probed banners agree.
+    It 'InterT33_RejectsLongerVersionTokenOnIdempotentPath' {
+        & $installer @installArguments | Out-Null
+        $previous = Get-Content -LiteralPath $receiptPath -Raw
+        $longerVersion = "${versionPrefix}0"
+        $fixtureBanner = $versionBanner
+        $fixtureInstall = $installedExecutable
+        [IO.File]::WriteAllText($receiptPath, $previous.Replace($versionBanner, $longerVersion))
+        $installArguments['VersionProbeForTest'] = {
+            param($Executable)
+            if ($Executable -eq $fixtureInstall) { $longerVersion }
+            else { $fixtureBanner }
+        }.GetNewClosure()
+
+        & $installer @installArguments | Out-Null
+
+        $updated = [IO.File]::ReadAllText($receiptPath) | ConvertFrom-Json -AsHashtable -DateKind String
+        $updated['luajit']['version'] | Should -BeExactly $versionBanner
+    }
+
+    # Scenario: A fake native executable reports its received version switches on stderr.
+    # Purpose: Exercise the real subprocess probe with startup hooks disabled on both invocations.
+    It 'InterT34_UsesProtectedNativeProbeForBuiltAndStagedExecutables' {
+        $fakeProbe = Join-Path $toolRoot 'fake probe.ps1'
+        $probeLog = Join-Path $toolRoot 'probe.log'
+        [void][IO.Directory]::CreateDirectory($toolRoot)
+        @'
+param($Banner, $Log)
+if (($args -join ' ') -cne '-E -v') { throw "Unexpected native probe arguments: $args" }
+[IO.File]::AppendAllText($Log, "probe`n")
+[Console]::Error.WriteLine($Banner)
+'@ | Set-Content -LiteralPath $fakeProbe -Encoding utf8
+        $installArguments.Remove('VersionProbeForTest')
+        $installArguments.NativeCommandsForTest = @{ VersionProbe = @($testPwsh, '-NoProfile', '-File', $fakeProbe, $versionBanner, $probeLog) }
+
+        & $installer @installArguments | Should -BeExactly $installedExecutable
+
+        [IO.File]::ReadAllLines($probeLog).Count | Should -Be 2
+    }
+
+    # Scenario: A fake native probe outlives the version check deadline.
+    # Purpose: Terminate the process and release the installer lock before a retry.
+    It 'InterT35_KillsHungNativeProbeAfterFiveSeconds' {
+        $fakeProbe = Join-Path $toolRoot 'hung probe.ps1'
+        $probePidFile = Join-Path $toolRoot 'probe.pid'
+        [void][IO.Directory]::CreateDirectory($toolRoot)
+        @'
+param($PidFile)
+[IO.File]::WriteAllText($PidFile, [string]$PID)
+Start-Sleep -Seconds 30
+'@ | Set-Content -LiteralPath $fakeProbe -Encoding utf8
+        $installArguments.Remove('VersionProbeForTest')
+        $installArguments.NativeCommandsForTest = @{ VersionProbe = @($testPwsh, '-NoProfile', '-File', $fakeProbe, $probePidFile) }
+
+        $clock = [Diagnostics.Stopwatch]::StartNew()
+        { & $installer @installArguments } | Should -Throw '*LuaJIT version probe timed out*'
+        $clock.Elapsed.TotalSeconds | Should -BeLessThan 20
+        $probePid = [int][IO.File]::ReadAllText($probePidFile)
+        $probe = Get-Process -Id $probePid -ErrorAction SilentlyContinue
+        if ($null -ne $probe) { $probe.WaitForExit(2000) | Should -BeTrue }
+        $installArguments.Remove('NativeCommandsForTest')
+        $installArguments.VersionProbeForTest = $versionProbe
+        & $installer @installArguments | Should -BeExactly $installedExecutable
+    }
+
+    # Scenario: Fresh PowerShell runs a fake native vswhere with a UTF-8 non-ASCII path and two output lines.
+    # Purpose: Select the first path only after the process exits successfully and preserve its Unicode spelling.
+    It 'InterT37_UsesUtf8VsWhereOutputAndNativeExitStatus<Outcome>' -ForEach @(
+        @{ Outcome = 'Success'; NativeExitCode = 0 }, @{ Outcome = 'Failure'; NativeExitCode = 7 }
+    ) {
+        [void][IO.Directory]::CreateDirectory($toolRoot)
+        $installation = Join-Path $toolRoot ('Visual Studio ' + [char]0x6E2C + [char]0x8A66)
+        $vcvarsPath = Join-Path $installation 'VC/Auxiliary/Build/vcvars64.bat'
+        [void][IO.Directory]::CreateDirectory((Split-Path -Parent $vcvarsPath))
+        [IO.File]::WriteAllText($vcvarsPath, 'fixture only; never executed')
+        $fakeVsWhere = Join-Path $toolRoot 'fake vswhere.ps1'
+        @'
+if ('-utf8' -cnotin $args -or ($args -join ' ') -cnotmatch '-property installationPath') {
+    throw "Unexpected vswhere arguments: $args"
+}
+$encoding = [Text.UTF8Encoding]::new($false)
+$installation = Join-Path $PSScriptRoot ('Visual Studio ' + [char]0x6E2C + [char]0x8A66)
+$output = $encoding.GetBytes("$installation`r`nunused second path`r`n")
+[Console]::OpenStandardOutput().Write($output, 0, $output.Length)
+exit REPLACE_EXIT_CODE
+'@.Replace('REPLACE_EXIT_CODE', [string]$NativeExitCode) | Set-Content -LiteralPath $fakeVsWhere -Encoding utf8
+
+        $message = & $testPwsh -NoProfile -File $childInstaller $installer $toolRoot $checkout $exeName $versionBanner $fakeVsWhere Discovery 2>&1
+        $childExitCode = $LASTEXITCODE
+
+        if ($NativeExitCode -eq 0) {
+            $childExitCode | Should -Be 0 -Because ($message -join "`n")
+            $message | Should -Contain $installedExecutable
+        }
+        else {
+            $childExitCode | Should -Not -Be 0
+            ($message -join "`n") | Should -Match 'MSVC x64 tools were not found by vswhere.exe'
+            Test-Path -LiteralPath $receiptPath | Should -BeFalse
+        }
     }
 
     # Scenario: The supplied checkout points at a different commit.
@@ -158,6 +440,66 @@ Describe 'Manual LuaJIT installer' {
         { & $installer @installArguments } | Should -Throw '*Source commit verification failed*'
 
         Test-Path -LiteralPath $installDirectory | Should -BeFalse
+        Test-Path -LiteralPath $receiptPath | Should -BeFalse
+    }
+
+    # Scenario: A different receipt component is updated while the fake build runs.
+    # Purpose: Merge LuaJIT into the latest receipt and preserve unrelated changes and date strings.
+    It 'InterT45_PreservesReceiptUpdatesMadeDuringTheBuild' {
+        [void][IO.Directory]::CreateDirectory($toolRoot)
+        [IO.File]::WriteAllText($receiptPath, $priorReceipt)
+        $updatedReceipt = $priorReceipt.Replace('"version":"7.7.0"', '"version":"7.8.0","installedAtUtc":"2026-11-29T12:34:56-03:30"')
+        $fixtureReceipt = $receiptPath
+        $fixtureArtifact = $buildArtifact
+        $installArguments['BuildCommandForTest'] = {
+            [IO.File]::WriteAllText($fixtureReceipt, $updatedReceipt)
+            $fixtureArtifact
+        }.GetNewClosure()
+
+        & $installer @installArguments | Out-Null
+
+        $receipt = [IO.File]::ReadAllText($receiptPath) | ConvertFrom-Json -AsHashtable -DateKind String
+        $receipt['luajit']['commit'] | Should -BeExactly $sourceCommit
+        $receipt.Remove('luajit')
+        ($receipt | ConvertTo-Json -Compress) | Should -BeExactly $updatedReceipt
+    }
+
+    # Scenario: The build or staged probe redirects the install parent or destination.
+    # Purpose: Revalidate paths before staging and before publishing without touching the link target.
+    It 'InterT47_Rejects<Redirect>LinkIntroducedAt<Phase>' -ForEach @(
+        @{ Redirect = 'Parent'; Phase = 'Build' },
+        @{ Redirect = 'Destination'; Phase = 'Build' },
+        @{ Redirect = 'Destination'; Phase = 'Staging' }
+    ) {
+        $redirectedPath = if ($Redirect -eq 'Parent') { $installParent } else { $installDirectory }
+        $outside = "$toolRoot-outside"
+        [void][IO.Directory]::CreateDirectory($outside)
+        if ($Redirect -eq 'Destination') { [void][IO.Directory]::CreateDirectory($installParent) }
+        $linkType = if ($IsWindows) { 'Junction' } else { 'SymbolicLink' }
+        $createLink = {
+            try { New-Item -ItemType $linkType -Path $redirectedPath -Target $outside -ErrorAction Stop | Out-Null }
+            catch { throw "Could not create the $linkType required for this test: $_" }
+        }.GetNewClosure()
+        $fixtureArtifact = $buildArtifact
+        $fixtureBanner = $versionBanner
+        if ($Phase -eq 'Build') {
+            $installArguments['BuildCommandForTest'] = {
+                & $createLink
+                $fixtureArtifact
+            }.GetNewClosure()
+        }
+        else {
+            $installArguments['VersionProbeForTest'] = {
+                param($Executable)
+                if ($Executable -ne $fixtureArtifact) { & $createLink }
+                $fixtureBanner
+            }.GetNewClosure()
+        }
+
+        { & $installer @installArguments } | Should -Throw '*reparse points or symbolic links*'
+
+        (Get-Item -LiteralPath $redirectedPath -Force).LinkType | Should -BeExactly $linkType
+        @(Get-ChildItem -LiteralPath $outside -Force).Count | Should -Be 0
         Test-Path -LiteralPath $receiptPath | Should -BeFalse
     }
 
@@ -201,6 +543,28 @@ Describe 'Manual LuaJIT installer' {
         @(Get-ChildItem -LiteralPath $toolRoot -Filter 'install-receipt.*.tmp').Count | Should -Be 0
     }
 
+    # Scenario: The published directory is replaced with a junction or symlink before the receipt can be committed.
+    # Purpose: Refuse the receipt write and keep the previous receipt and backup recoverable.
+    It 'InterT65_RejectsDestinationRedirectBeforeCommittingReceipt' {
+        New-PreviousLuaJitInstall
+        $outside = "$toolRoot-outside"
+        [void][IO.Directory]::CreateDirectory($outside)
+        Mock Rename-Item { [IO.Directory]::Move($LiteralPath, (Join-Path (Split-Path -Parent $LiteralPath) $NewName)) }
+        Mock Rename-Item {
+            $publishedPath = Join-Path (Split-Path -Parent $LiteralPath) $NewName
+            [IO.Directory]::Move($LiteralPath, "$publishedPath-displaced")
+            try { New-TestReparsePoint -Path $publishedPath -Target $outside | Out-Null }
+            catch { throw "Could not create the destination link required for this test: $_" }
+        } -ParameterFilter { $LiteralPath -like '*.staging-*' }
+
+        { & $installer @installArguments } | Should -Throw '*reparse points or symbolic links*'
+
+        [IO.File]::ReadAllText($receiptPath) | Should -BeExactly $priorReceipt
+        $backup = Get-ChildItem -LiteralPath $installParent -Filter "$sourceCommit.backup-*" -Directory
+        [IO.File]::ReadAllText((Join-Path $backup.FullName $exeName)) | Should -BeExactly 'previous LuaJIT executable'
+        @(Get-ChildItem -LiteralPath $outside -Force).Count | Should -Be 0
+    }
+
     # Scenario: Git cannot be resolved on PATH when a build is needed.
     # Purpose: Fail offline with clear prerequisite remediation.
     It 'InterT70_ReportsHowToInstallMissingGit' {
@@ -241,9 +605,14 @@ Describe 'Manual LuaJIT installer' {
     # Scenario: Repository scripts and workflows are inspected without running them.
     # Purpose: Keep the installer out of consumer and test automation.
     It 'UnitT90_InstallerIsAbsentFromOtherScriptsAndWorkflows' {
-        $candidates = & git -C $repoRoot ls-files --cached --others --exclude-standard -- `
-            '*.ps1' '*.psm1' '*.psd1' '*.py' '*.sh' '*.cmd' '*.bat' '.github/workflows/*.yml' '.github/workflows/*.yaml'
-        if ($LASTEXITCODE -ne 0) { throw 'Could not enumerate repository scripts for the manual-only contract.' }
+        # The gate validates an immutable candidate snapshot without a .git directory, so enumerate by file system.
+        $patterns = @('*.ps1', '*.psm1', '*.psd1', '*.py', '*.sh', '*.cmd', '*.bat', '*.yml', '*.yaml')
+        $candidates = @(Get-ChildItem -LiteralPath $repoRoot -Recurse -File -Force -ErrorAction Stop |
+                Where-Object { $name = $_.Name; @($patterns | Where-Object { $name -like $_ }).Count -gt 0 } |
+                Where-Object { $_.FullName -notmatch '[\\/](\.git|node_modules)[\\/]' } |
+                ForEach-Object { [IO.Path]::GetRelativePath($repoRoot, $_.FullName).Replace('\', '/') } |
+                Where-Object { $_ -notlike '.github/*' -or $_ -like '.github/workflows/*' })
+        if ($candidates.Count -eq 0) { throw 'Could not enumerate repository scripts for the manual-only contract.' }
         $otherScripts = @($candidates | Where-Object { $_ -notin @($installerRelative, 'tests/LuaJitInstaller.Tests.ps1') })
         $references = @(foreach ($path in $otherScripts) {
             Select-String -LiteralPath (Join-Path $repoRoot $path) -Pattern '(?<!test_env[/\\])Install-LuaJit' |
@@ -252,21 +621,22 @@ Describe 'Manual LuaJIT installer' {
         $references.Count | Should -Be 0 -Because ($references -join "`n")
     }
 
-    # Scenario: A successful install reads the fixture pin, and the packaged pin is compared with Git HEAD.
+    # Scenario: A successful install reads the fixture pin, and the packaged pin is compared with its bytes before the run.
     # Purpose: Protect both pin files from writes and keep the portable SHA-256 unset.
     It 'InterT95_PreservesPinBytesAndLeavesPortableHashUnset' {
         $before = (Get-FileHash -LiteralPath $fixturePin).Hash
+        $packagedBefore = (Get-FileHash -LiteralPath $originalPin).Hash
         $packagedPin = Get-Content -LiteralPath $originalPin -Raw | ConvertFrom-Json -AsHashtable
         $packagedPin['luajit'].Contains('expectedSha256') | Should -BeTrue
-        $packagedPin['luajit']['expectedSha256'] | Should -BeNullOrEmpty
+        ($null -eq $packagedPin['luajit']['expectedSha256']) | Should -BeTrue
 
         & $installer @installArguments | Out-Null
 
         (Get-FileHash -LiteralPath $fixturePin).Hash | Should -BeExactly $before
-        $actualOid = & git -C $repoRoot hash-object --no-filters -- $originalPin
-        if ($LASTEXITCODE -ne 0) { throw 'Could not hash the packaged LuaJIT pin.' }
-        $headOid = & git -C $repoRoot rev-parse "HEAD:$pinRelative"
-        if ($LASTEXITCODE -ne 0) { throw 'Could not read the packaged LuaJIT pin from Git HEAD.' }
-        $actualOid | Should -BeExactly $headOid
+        # The packaged pin must be unchanged by an install run and keep its documented shape (no portable hash).
+        (Get-FileHash -LiteralPath $originalPin).Hash | Should -BeExactly $packagedBefore
+        $packagedAfter = Get-Content -LiteralPath $originalPin -Raw | ConvertFrom-Json -AsHashtable
+        $packagedAfter['luajit']['commit'] | Should -BeExactly $packagedPin['luajit']['commit']
+        ($null -eq $packagedAfter['luajit']['expectedSha256']) | Should -BeTrue
     }
 }
