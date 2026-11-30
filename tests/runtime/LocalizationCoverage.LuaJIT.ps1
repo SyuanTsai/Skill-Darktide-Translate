@@ -70,6 +70,8 @@ if ($SelfTest) {
             'return {k={en=f("K",),["zh-tw"]="TW"}}'
             'return {k={en=f("K";"x"),["zh-tw"]="TW"}}'
             'return {k={en="K",["zh-tw"]="TW",metadata=f(}}'
+            'return {k={en=f(}}'
+            'return {k={en=(}}'
         )
         $base = 'return {k={en="K",["zh-tw"]="TW"}}'
         foreach ($tail in @('--[[ unfinished','--[==[ unfinished ]=]','[[ unfinished','[==[ unfinished ]]',
@@ -169,6 +171,14 @@ if ($SelfTest) {
                 Reason='opaque_call_sequence_changed'
             }
             @{
+                Name='concatenation operand passed to a metamethod'
+                Old='local t={"A","B"}; local mt={}; return {a={en=setmetatable(t, rawset(mt,"__concat",rawget(table,"remove"))) .. "1", ["zh-tw"]="T"}, k={en="E",["zh-tw"]=table.concat(t)}}'
+                New='local t={"A","B"}; local mt={}; return {a={en=setmetatable(t, rawset(mt,"__concat",rawget(table,"remove"))) .. "2", ["zh-tw"]="T"}, k={en="E",["zh-tw"]=table.concat(t)}}'
+                OldExpected='{a={en="A",["zh-tw"]="T"},k={en="E",["zh-tw"]="B"}}'
+                NewExpected='{a={en="B",["zh-tw"]="T"},k={en="E",["zh-tw"]="A"}}'
+                Reason='opaque_call_sequence_changed'
+            }
+            @{
                 Name='inserted mutating key before literal format'
                 Old='return {k={en="E",["zh-tw"]=string.format("%s!","T")}}'
                 New='return {mutation={en=type(rawset(string,"format",tostring))},k={en="E",["zh-tw"]=string.format("%s!","T")}}'
@@ -206,6 +216,19 @@ if ($SelfTest) {
             Write-Output "verified $($case.Name) with LuaJIT: coverage BLOCKED in both directions"
             $count++
         }
+        $getModOld = 'local marker=[[A{NL}B]]; local mod=get_mod("Example"); if not mod then return end; return {k={en=helper(marker),["zh-tw"]="TW"}}'.Replace('{NL}', "`n")
+        $getModNew = $getModOld.Replace("`n", "`r`n").Replace('get_mod("Example");', 'get_mod([[Example]])')
+        [IO.File]::WriteAllText($oldSource, $getModOld)
+        [IO.File]::WriteAllText($newSource, $getModNew)
+        $oldDocument = Get-LuaLocalizationDocument -Path $oldSource -SourceId runtime -LuaJitPath $LuaJitPath
+        $newDocument = Get-LuaLocalizationDocument -Path $newSource -SourceId runtime -LuaJitPath $LuaJitPath
+        foreach ($source in @($oldSource, $newSource)) {
+            & $PSCommandPath -MergedPath $source -ExpectedLua '{k={en="A\nB",["zh-tw"]="TW"}}' -LuaJitPath $LuaJitPath
+        }
+        $proof = Get-LocalizationSourceCoverage $newDocument $null $oldDocument
+        if (-not $proof.keyPathsProven) { throw "Equivalent get_mod prelude blocked: $($proof.blockedReasons -join ', ')" }
+        Write-Output 'verified equivalent get_mod strings and optional separator with LuaJIT'
+        $count++
         # Check the NBSP key with the real VM; it is valid Lua but not zh-tw.
         $nbsp = 'return {k={en="K",["zh-\z' + [char]0xA0 + 'tw"]="TW"}}'
         $source = Join-Path $root 'nbsp.lua'
@@ -443,6 +466,7 @@ local function load_main(path)
     for key, value in pairs(string) do isolated_string[key] = value end
     local env
     env = {pairs=pairs, ipairs=ipairs, type=type, tostring=tostring, string=isolated_string, rawset=rawset,
+        setmetatable=setmetatable, rawget=rawget,
         table={concat=table.concat, remove=table.remove},
         Localize=function(key) return "localized:"..key end,
         get_mod=function(name)

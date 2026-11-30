@@ -515,8 +515,36 @@ function Get-CanonicalTokenText {
     $builder.ToString()
 }
 
+function Get-CanonicalLuaPreludeText {
+    param([object[]] $Tokens, [int] $End, $Layout)
+    $builder = [Text.StringBuilder]::new()
+    for ($index = 0; $index -le $End; $index++) {
+        Invoke-LuaScannerProgressHeartbeat
+        $token = $Tokens[$index]
+        if ($token.text -ceq ';' -and $Layout.depths.ContainsKey($index) -and $Layout.depths[$index] -eq 0 -and
+            ($index + 1) -lt $Tokens.Count -and $Tokens[$index + 1].type -ceq 'identifier' -and
+            $Tokens[$index + 1].text -cnotin @('and', 'or')) {
+            # The next token starts a statement. Preserve table separators and
+            # semicolons that could disambiguate a parenthesized call.
+            continue
+        }
+        if ($token.type -ceq 'string') {
+            $literal = [string]$token.text
+            $value = if ($literal[0] -ne '[' -and -not $literal.Contains('\')) {
+                [Convert]::ToHexString([Text.Encoding]::UTF8.GetBytes($literal.Substring(1, $literal.Length - 2)))
+            }
+            else { ConvertFrom-LuaKeyString $literal -AsByteIdentity }
+            $null = $builder.Append('s').Append($value.Length).Append(':').Append($value)
+        }
+        else {
+            $null = $builder.Append('t').Append($token.text.Length).Append(':').Append($token.text)
+        }
+    }
+    $builder.ToString()
+}
+
 function Get-MatchingTokenIndex {
-    param([object[]] $Tokens, [int] $StartIndex, [string] $Open, [string] $Close)
+    param([object[]] $Tokens, [int] $StartIndex, [string] $Open, [string] $Close, [switch] $AllowUnmatched)
     $depth = 0
     for ($index = $StartIndex; $index -lt $Tokens.Count; $index++) {
         Invoke-LuaScannerProgressHeartbeat
@@ -526,6 +554,7 @@ function Get-MatchingTokenIndex {
             if ($depth -eq 0) { return $index }
         }
     }
+    if ($AllowUnmatched) { return -1 }
     throw "Unmatched Lua token $Open at token index $StartIndex."
 }
 
@@ -631,7 +660,7 @@ function Get-FullyLocaleResolvedExpressionPart {
     }
 
     while ($StartIndex -lt $EndIndex -and [string]::Equals($Tokens[$StartIndex].text, '(')) {
-        $matchingIndex = Get-MatchingTokenIndex -Tokens $Tokens -StartIndex $StartIndex -Open '(' -Close ')'
+        $matchingIndex = Get-MatchingTokenIndex -Tokens $Tokens -StartIndex $StartIndex -Open '(' -Close ')' -AllowUnmatched
         if ($matchingIndex -ne $EndIndex) { break }
         $StartIndex++
         $EndIndex--
@@ -836,16 +865,16 @@ function Test-LuaLanguageExpression {
         $token = $Tokens[$position]
         if ($token.type -ceq 'string') { $position++ }
         elseif ([string]::Equals($token.text, '(')) {
-            $close = Get-MatchingTokenIndex $Tokens $position '(' ')'
-            if ($close -gt $End -or -not (Test-LuaLanguageExpression $Tokens ($position + 1) ($close - 1) $GeneratedBinding ($Depth + 1))) { return $false }
+            $close = Get-MatchingTokenIndex $Tokens $position '(' ')' -AllowUnmatched
+            if ($close -lt 0 -or $close -gt $End -or -not (Test-LuaLanguageExpression $Tokens ($position + 1) ($close - 1) $GeneratedBinding ($Depth + 1))) { return $false }
             $position = $close + 1
         }
         elseif ($token.type -ceq 'identifier' -and -not @('nil', 'true', 'false', 'function').Contains($token.text)) {
             $call = $position + 1
             while (($call + 1) -le $End -and [string]::Equals($Tokens[$call].text, '.') -and $Tokens[$call + 1].type -ceq 'identifier') { $call += 2 }
             if ($call -gt $End -or -not [string]::Equals($Tokens[$call].text, '(')) { return $false }
-            $close = Get-MatchingTokenIndex $Tokens $call '(' ')'
-            if ($close -gt $End) { return $false }
+            $close = Get-MatchingTokenIndex $Tokens $call '(' ')' -AllowUnmatched
+            if ($close -lt 0 -or $close -gt $End) { return $false }
             $name = Get-CanonicalTokenText $Tokens $position ($call - 1)
             if ([string]::Equals($name, 'Localize')) {
                 if (($close - $position) -ne 3 -or $Tokens[$position + 2].type -cne 'string' -or
@@ -937,7 +966,9 @@ function Test-LuaPureCall {
 
 function Add-LuaCalls {
     param([object[]] $Tokens, [int] $Start, [int] $End, [string] $Destination,
-        [Collections.Generic.SortedDictionary[int, object]] $Calls, $GeneratedBinding)
+        [Collections.Generic.SortedDictionary[int, object]] $Calls, $GeneratedBinding, [switch] $WholeExpression)
+    $hasCall = $false
+    $hasOpaqueCall = $false
     for ($i = $Start; $i -lt $End; $i++) {
         Invoke-LuaScannerProgressHeartbeat
         if ($Tokens[$i].type -cne 'identifier' -or ($i -gt $Start -and $Tokens[$i - 1].text -cin @('.', ':'))) { continue }
@@ -946,14 +977,28 @@ function Add-LuaCalls {
         if ($open -ge $End -or $Tokens[$open].text -cne '(') { continue }
         $close = Get-MatchingTokenIndex $Tokens $open '(' ')'
         if ($close -le $End) {
-            $Calls[$i] = [ordered]@{
-                destinations = @($Destination)
-                text = Get-CanonicalTokenText $Tokens $i $close -IncludeTokenBoundaries
-                isOpaque = -not (Test-LuaPureCall $Tokens $i $open $close $GeneratedBinding)
+            $isOpaque = -not (Test-LuaPureCall $Tokens $i $open $close $GeneratedBinding)
+            if ($WholeExpression) {
+                $hasCall = $true
+                $hasOpaqueCall = $hasOpaqueCall -or $isOpaque
+            }
+            else {
+                $Calls[$i] = [ordered]@{
+                    destinations = @($Destination)
+                    text = Get-CanonicalTokenText $Tokens $i $close -IncludeTokenBoundaries
+                    isOpaque = $isOpaque
+                }
             }
         }
-        # Keep scanning the arguments so nested calls also occur in source order.
+        # Nested calls still determine opacity and are part of the recorded text.
         $i = $open
+    }
+    if ($hasCall) {
+        $Calls[$Start] = [ordered]@{
+            destinations = @($Destination)
+            text = Get-CanonicalTokenText $Tokens $Start $End -IncludeTokenBoundaries
+            isOpaque = $hasOpaqueCall
+        }
     }
 }
 
@@ -1226,7 +1271,7 @@ function Read-LuaTable {
             $null = Read-LuaTable -Text $Text -Tokens $Tokens -OpenIndex $valueStart -ContainerPath $tablePath -AssignedKey $key -SourceId $SourceId -Units $Units -BomLength $BomLength -RootKey $childRootKey -SourceGaps $SourceGaps -KeyPaths $KeyPaths -ReviewedPath $ReviewedPath -GeneratedBinding $GeneratedBinding -NumericConcatenations $NumericConcatenations -Calls $Calls
         }
         elseif ($null -ne $Calls) {
-            Add-LuaCalls $Tokens $valueStart $valueEnd (Join-LuaContainerPath $tablePath $key) $Calls $GeneratedBinding
+            Add-LuaCalls $Tokens $valueStart $valueEnd (Join-LuaContainerPath $tablePath $key) $Calls $GeneratedBinding -WholeExpression:($key -cin @('en', 'zh-tw'))
         }
         $position = if ($null -ne $separatorIndex) { [int]$separatorIndex + 1 } else { $valueEnd + 1 }
     }
@@ -1370,7 +1415,7 @@ function Add-LuaGeneratedTable {
         $Context.keyPaths.Add($destination + $path.Substring($templatePath.Length))
     }
     if ($null -ne $Context.calls) {
-        # A physical call can be shared by multiple outputs of a proven template.
+        # A physical call record can be shared by multiple outputs of a proven template.
         # Preserve its source position and bind it to every projected destination.
         foreach ($entry in $Context.tableCalls[$TableIndex].GetEnumerator()) {
             if (-not $Context.calls.ContainsKey($entry.Key)) {
@@ -2603,7 +2648,7 @@ function Get-LuaReturnTableShape {
     param([object[]] $Tokens)
     $layout = Get-LuaStatementLayout $Tokens
     $returns = @($layout.outerReturns | Where-Object { $layout.depths[$_] -eq 0 })
-    $result = [ordered]@{ open = -1; close = -1; prefix = ''; getModTarget = $null; getModPreludeEnd = -1; reason = 'document_return_shape_unproven' }
+    $result = [ordered]@{ open = -1; close = -1; preludeEnd = -1; layout = $layout; getModTarget = $null; getModPreludeEnd = -1; reason = 'document_return_shape_unproven' }
     if ($returns.Count -ne 1) { return $result }
     $return = $returns[0]
     if (($return + 1) -ge $Tokens.Count -or -not [string]::Equals($Tokens[$return + 1].text, '{')) { return $result }
@@ -2613,7 +2658,7 @@ function Get-LuaReturnTableShape {
     }
     $result.open = $return + 1
     $result.close = $close
-    $result.prefix = if ($return -gt 0) { Get-CanonicalTokenText $Tokens 0 ($return - 1) } else { '' }
+    $result.preludeEnd = $return - 1
     $result.reason = 'document_prelude_unproven'
     $position = 0
     $hasMod = $false
@@ -2758,7 +2803,7 @@ function Get-LuaAccumulatorStatementReasons {
             if ($safe -and (Test-LuaTableStatementBoundary $tokens $end)) {
                 if ($isGetMod) {
                     $Context.getModTargets.Add((ConvertFrom-LuaKeyString $tokens[$value + 2].text -AsByteIdentity))
-                    $Context.getModPreludes.Add((Get-CanonicalTokenText $tokens 0 $end -IncludeTokenBoundaries))
+                    $Context.getModPreludes.Add((Get-CanonicalLuaPreludeText $tokens $end $Context.layout))
                 }
                 $i = $end
                 continue
@@ -2857,15 +2902,18 @@ function Get-LuaLocalizationDocument {
         $preludeCanonical = ''
         if ($context.namedAccumulator) {
             foreach ($reason in @(Get-LuaAccumulatorStatementReasons $context)) { $documentReasons.Add($reason) }
-            $preludeCanonical = Get-CanonicalTokenText $tokens 0 ($context.layout.outerReturns[-1] - 1)
+            $preludeEnd = $context.layout.outerReturns[-1] - 1
+            $preludeCanonical = if ($context.getModTargets.Count) { Get-CanonicalLuaPreludeText $tokens $preludeEnd $context.layout }
+                else { Get-CanonicalTokenText $tokens 0 $preludeEnd }
         }
         if (-not $context.namedAccumulator) {
             $shape = Get-LuaReturnTableShape $tokens
-            $preludeCanonical = $shape.prefix
             if ($null -ne $shape.getModTarget) {
                 $context.getModTargets.Add($shape.getModTarget)
-                $context.getModPreludes.Add((Get-CanonicalTokenText $tokens 0 $shape.getModPreludeEnd -IncludeTokenBoundaries))
+                $context.getModPreludes.Add((Get-CanonicalLuaPreludeText $tokens $shape.getModPreludeEnd $shape.layout))
+                $preludeCanonical = Get-CanonicalLuaPreludeText $tokens $shape.preludeEnd $shape.layout
             }
+            else { $preludeCanonical = Get-CanonicalTokenText $tokens 0 $shape.preludeEnd }
             if ($shape.reason -and -not (Test-IoDofileOnlyLoaderTokens $tokens)) { $documentReasons.Add($shape.reason) }
             if ($shape.open -ge 0) {
                 $null = Read-LuaTable -Text $text -Tokens $tokens -OpenIndex $shape.open -ContainerPath '$' -AssignedKey $null -SourceId $SourceId -Units $units -BomLength $bomLength -SourceGaps $context.sourceGaps -KeyPaths $context.keyPaths -ReviewedPath $reviewedPath -NumericConcatenations $context.numericConcatenations -Calls $context.calls

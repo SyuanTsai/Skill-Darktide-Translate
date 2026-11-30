@@ -1636,9 +1636,15 @@ Describe 'Localization source coverage and OLD zh-tw survival' {
             Reason='get_mod_prelude_changed'
         }
         @{
-            Case='same decoded get_mod target with different prelude tokens'
-            Old='local mod=get_mod("Example"); if not mod then return end; return {a={en="A",["zh-tw"]="甲"}}'
-            New='local mod=get_mod([[Example]]); if not mod then return end; return {a={en="A",["zh-tw"]="甲"}}'
+            Case='changed decoded string before get_mod'
+            Old='local marker=[[Alpha]]; local mod=get_mod("Example"); if not mod then return end; return {a={en="A",["zh-tw"]="甲"}}'
+            New='local marker=[[Beta]]; local mod=get_mod("Example"); if not mod then return end; return {a={en="A",["zh-tw"]="甲"}}'
+            Reason='get_mod_prelude_changed'
+        }
+        @{
+            Case='literal accumulator fields reordered before get_mod'
+            Old='local out={a={en="A",["zh-tw"]="甲"},b={en="B",["zh-tw"]="乙"}}; local mod=get_mod("Example"); return out'
+            New='local out={b={en="B",["zh-tw"]="乙"},a={en="A",["zh-tw"]="甲"}}; local mod=get_mod("Example"); return out'
             Reason='get_mod_prelude_changed'
         }
         @{
@@ -1675,6 +1681,18 @@ Describe 'Localization source coverage and OLD zh-tw survival' {
             Case='changed nested argument'
             Old='return {a={en=f(g("A")),["zh-tw"]="甲"}}'
             New='return {a={en=f(g("B")),["zh-tw"]="甲"}}'
+            Reason='opaque_call_sequence_changed'
+        }
+        @{
+            Case='concatenation operand passed to a metamethod'
+            Old='local t={"A","B"}; local mt={}; return {a={en=setmetatable(t, rawset(mt,"__concat",rawget(table,"remove"))) .. "1", ["zh-tw"]="T"}, k={en="E",["zh-tw"]=table.concat(t)}}'
+            New='local t={"A","B"}; local mt={}; return {a={en=setmetatable(t, rawset(mt,"__concat",rawget(table,"remove"))) .. "2", ["zh-tw"]="T"}, k={en="E",["zh-tw"]=table.concat(t)}}'
+            Reason='opaque_call_sequence_changed'
+        }
+        @{
+            Case='changed operand of an exempt call alongside an opaque call'
+            Old='return {a={en=Localize("loc_a") .. "!",["zh-tw"]="T"},k={en=f(),["zh-tw"]="TW"}}'
+            New='return {a={en=Localize("loc_a") .. "?",["zh-tw"]="T"},k={en=f(),["zh-tw"]="TW"}}'
             Reason='opaque_call_sequence_changed'
         }
         @{
@@ -1733,6 +1751,21 @@ Describe 'Localization source coverage and OLD zh-tw survival' {
             New='local mod = get_mod ( "Example" ); if not mod then --[[ guard ]] return end; return {a={en="A",["zh-tw"]="甲"}}'
         }
         @{
+            Case='get_mod prelude uses equivalent string delimiters and omits a semicolon before the guard'
+            Old='local mod=get_mod("Example"); if not mod then return end; return {a={en=f(),["zh-tw"]="甲"}}'
+            New='local mod=get_mod([[Example]]) if not mod then return end; return {a={en=f(),["zh-tw"]="甲"}}'
+        }
+        @{
+            Case='get_mod prelude uses CRLF inside a long string with an opaque call later'
+            Old='local marker=[[A{NL}B]]; local mod=get_mod("Example"); return {a={en=f(marker),["zh-tw"]="甲"}}'.Replace('{NL}', "`n")
+            New='local marker=[[A{NL}B]]; local mod=get_mod("Example"); return {a={en=f(marker),["zh-tw"]="甲"}}'.Replace('{NL}', "`r`n")
+        }
+        @{
+            Case='accumulator get_mod prelude uses CRLF inside a long string and omits a semicolon'
+            Old='local marker=[[A{NL}B]]; local out={a={en=f(marker),["zh-tw"]="甲"}}; local mod=get_mod("Example"); return out'.Replace('{NL}', "`n")
+            New='local marker=[[A{NL}B]] local out={a={en=f(marker),["zh-tw"]="甲"}}; local mod=get_mod("Example"); return out'.Replace('{NL}', "`r`n")
+        }
+        @{
             Case='constant after the get_mod guard can change'
             Old='local mod=get_mod("Example"); if not mod then return end; local unused="A"; return {a={en="A",["zh-tw"]="甲"}}'
             New='local mod=get_mod("Example"); if not mod then return end; local unused="B"; return {a={en="A",["zh-tw"]="甲"}}'
@@ -1745,10 +1778,12 @@ Describe 'Localization source coverage and OLD zh-tw survival' {
         @($w.units | Select-Object -ExpandProperty action -Unique) | Should -BeExactly 'NONE'
     }
 
-    # Scenario: A reviewed source changes a literal outside an opaque call, keeping every bound call intact.
-    # Purpose: Preserve the existing zh-tw expression byte-for-byte through New, Apply and Receipt.
-    It 'InterT99_PreservesReviewedOpaqueTranslationWhenBoundCallsMatch' {
-        $old = 'return {opaque={en=helper("source") .. " A",["zh-tw"]=helper("上游譯文")}}'
+    # Scenario: A reviewed source changes a call-free field alongside an unchanged opaque expression.
+    # Purpose: Allow both preserving and replacing a call-free translation through New, Apply and Receipt.
+    It 'InterT99_WritesReviewedTranslationInCallFreeField: <Disposition>' -ForEach @(
+        @{ Disposition='preserved' }, @{ Disposition='approved' }
+    ) {
+        $old = 'return {opaque={en=helper("source"),["zh-tw"]=helper("上游譯文")},plain={en=" A",["zh-tw"]="保留"}}'
         $new = $old.Replace('" A"', '" B"')
         $f = New-CoverageFixture $old $new
         (& (Join-Path $scripts 'New-LocalizationWorkset.ps1') @f -PassThru).coverageAssurance | Should -BeExactly 'document-proof-v2'
@@ -1756,16 +1791,22 @@ Describe 'Localization source coverage and OLD zh-tw survival' {
         $raw = Join-Path (Split-Path -Parent $f.OutputPath) 'new.lua'
         Copy-Item -LiteralPath $path -Destination $raw
         $w = Get-Content $f.OutputPath -Raw | ConvertFrom-Json -AsHashtable
-        $w.units[0].action | Should -BeExactly 'AI_REQUIRED'
-        $w.units[0].reviewStatus = 'preserved'
-        $w.units[0].suggestedZhTwExpression = 'helper("不能在保留處置中改寫")'
-        Save-CoverageWorkset $w $f.OutputPath
-        { & (Join-Path $scripts 'Apply-LocalizationWorkset.ps1') -WorksetPath $f.OutputPath -PassThru } | Should -Throw '*not approved*'
-        $w.units[0].suggestedZhTwExpression = $null
+        $plain = $w.units | Where-Object key -CEQ 'plain'
+        $plain.action | Should -BeExactly 'AI_REQUIRED'
+        $plain.reviewStatus = $Disposition
+        $plain.suggestedZhTwExpression = '"新譯文"'
+        $expected = $new.Replace('"保留"', '"新譯文"')
+        if ($Disposition -ceq 'preserved') {
+            Save-CoverageWorkset $w $f.OutputPath
+            { & (Join-Path $scripts 'Apply-LocalizationWorkset.ps1') -WorksetPath $f.OutputPath -PassThru } | Should -Throw '*not approved*'
+            $plain.suggestedZhTwExpression = $null
+            $expected = $new
+        }
         Save-CoverageWorkset $w $f.OutputPath
         (& (Join-Path $scripts 'Apply-LocalizationWorkset.ps1') -WorksetPath $f.OutputPath -PassThru).coverageAssurance |
             Should -BeExactly 'document-proof-v2'
-        [IO.File]::ReadAllText($path) | Should -BeExactly $new
+        [IO.File]::ReadAllText($path) | Should -BeExactly $expected
+        (& (Join-Path $scripts 'New-LocalizationWorkset.ps1') @f -PassThru).idempotent | Should -BeTrue
         (& (Join-Path $scripts 'Test-LocalizationWorksetReceipt.ps1') -WorksetPath $f.OutputPath -NewPath $raw -MergedPath $path `
             -RepositoryRoot $f.RepositoryRoot -ExpectedBaseOid $f.BaseOid -ExpectedModRelativePath 'mods/Example' -PassThru).coverageAssurance |
             Should -BeExactly 'document-proof-v2'
@@ -1774,6 +1815,12 @@ Describe 'Localization source coverage and OLD zh-tw survival' {
     # Scenario: Output bytes change after a passing workset has been applied.
     # Purpose: The rehashed output is independently compared against raw NEW at all three boundaries.
     It 'InterT99_BlocksRehashedOutputWithChangedCallOrModContract: <Case>' -ForEach @(
+        @{
+            Case='concatenation operand passed to a metamethod'
+            Lua='local t={"A","B"}; local mt={}; return {a={en=setmetatable(t, rawset(mt,"__concat",rawget(table,"remove"))) .. "1", ["zh-tw"]="T"}, k={en="E",["zh-tw"]=table.concat(t)}}'
+            Forged='local t={"A","B"}; local mt={}; return {a={en=setmetatable(t, rawset(mt,"__concat",rawget(table,"remove"))) .. "2", ["zh-tw"]="T"}, k={en="E",["zh-tw"]=table.concat(t)}}'
+            Reason='opaque_call_sequence_changed'
+        }
         @{
             Case='identical calls rebound to different language fields'
             Lua='local t={"one","two"}; return {k={en=table.remove(t),["zh-tw"]=table.remove(t)}}'
@@ -1842,6 +1889,14 @@ Describe 'Localization source coverage and OLD zh-tw survival' {
         (& (Join-Path $scripts 'Test-LocalizationWorksetReceipt.ps1') -WorksetPath $f.OutputPath -NewPath $raw -MergedPath $path `
             -RepositoryRoot $f.RepositoryRoot -ExpectedBaseOid $f.BaseOid -ExpectedModRelativePath 'mods/Example' -PassThru).coverageAssurance |
             Should -BeExactly 'legacy-no-document-proof'
+    }
+
+    # Scenario: A reader checks the guarantees for exempt calls and host callbacks.
+    # Purpose: Keep host-supplied rebindings explicitly outside the static proof.
+    It 'UnitT99_DocumentsHostCallbackBindingAssumptions' {
+        $reference = Get-Content -LiteralPath (Join-Path $scripts '../references/localization-coverage.md') -Raw
+        $reference | Should -BeLike "*the host's get_mod/require callbacks and any code outside the document are not proven*"
+        $reference | Should -BeLike '*exempt-call purity assumes unmodified standard bindings*'
     }
 
     # Scenario: Older worksets have no coverage contract, or have the superseded v1 evidence.
@@ -2022,6 +2077,8 @@ return locr
                 @{ Case='trailing call comma'; Lua='return {k={en=f("K",),["zh-tw"]="TW"}}'; Reason='syntax_invalid' }
                 @{ Case='semicolon arguments'; Lua='return {k={en=f("K";"x"),["zh-tw"]="TW"}}'; Reason='syntax_invalid' }
                 @{ Case='unmatched non-language call'; Lua='return {k={en="K",["zh-tw"]="TW",metadata=f(}}'; Reason='syntax_invalid' }
+                @{ Case='unmatched language call'; Lua='return {k={en=f(}}'; Reason='syntax_invalid' }
+                @{ Case='unmatched language grouping'; Lua='return {k={en=(}}'; Reason='syntax_invalid' }
                 @{ Case='get_mod scalar'; Prefix='local get_mod=false;'; Reason='document_prerequisite_shadowed: get_mod' }
                 @{ Case='get_mod multi-local'; Prefix='local unused,get_mod=nil,false;'; Reason='document_prerequisite_shadowed: get_mod' }
                 @{ Case='get_mod function parameter'; Prefix='local function f(get_mod) return get_mod end;'; Reason='document_prerequisite_shadowed: get_mod' }
