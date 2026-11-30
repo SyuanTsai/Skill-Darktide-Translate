@@ -21,7 +21,8 @@ param(
     [scriptblock] $HeartbeatAction,
     [scriptblock] $SyntaxCompilerForTest,
     [string] $LuaJitPath,
-    [switch] $PassThru
+    [switch] $PassThru,
+    [string] $LuaJitReceiptPath
 )
 
 Set-StrictMode -Version Latest
@@ -69,6 +70,7 @@ function Read-FileBytesWithHeartbeat {
 
 function Write-Result {
     param($Value, [Collections.IDictionary] $Workset)
+    foreach ($field in $luaJitInstallIntegrity.evidence.Keys) { $Value[$field] = $luaJitInstallIntegrity.evidence[$field] }
     if ($null -ne $Workset) {
         foreach ($side in @('new', 'old')) {
             $coverage = $Workset[$side]['coverage']
@@ -252,6 +254,11 @@ function New-UnitRecord {
     }
 }
 
+$luaJitInstallIntegrity = Get-LuaJitInstallIntegrity -LuaJitPath $LuaJitPath -LuaJitReceiptPath $LuaJitReceiptPath
+if ($luaJitInstallIntegrity.reason) {
+    Write-Result -Value ([ordered]@{ result = 'blocked'; status = 'blocked'; reason = $luaJitInstallIntegrity.reason; detail = $luaJitInstallIntegrity.actual })
+    return
+}
 $repository = [IO.Path]::GetFullPath($RepositoryRoot)
 $stagingRoot = [IO.Path]::GetFullPath($StagingModPath)
 $outputFull = [IO.Path]::GetFullPath($OutputPath)
@@ -347,9 +354,9 @@ if ($existingWorkset -and @('applying', 'applied').Contains([string]$existingWor
         $proofNewBytes = [Convert]::FromBase64String($existingWorkset.new.coverageInputBase64)
         if (-not [string]::Equals((Get-Sha256Bytes $proofOldBytes), $existingWorkset.old.sha256) -or
             -not [string]::Equals((Get-Sha256Bytes $proofNewBytes), $existingWorkset.new.sha256)) { throw 'Localization coverage source snapshot hash mismatch.' }
-        $proofOld = Get-LuaLocalizationDocument -Bytes $proofOldBytes -SourceId $sourceIdentity -SyntaxCompilerForTest $SyntaxCompilerForTest -LuaJitPath $LuaJitPath -MoodNames $moodNames
-        $proofNew = Get-LuaLocalizationDocument -Bytes $proofNewBytes -SourceId $sourceIdentity -SyntaxCompilerForTest $SyntaxCompilerForTest -LuaJitPath $LuaJitPath -MoodNames $moodNames
-        $proofOutput = Get-LuaLocalizationDocument -Bytes $existingNewBytes -SourceId $sourceIdentity -SyntaxCompilerForTest $SyntaxCompilerForTest -LuaJitPath $LuaJitPath -MoodNames $moodNames
+        $proofOld = Get-LuaLocalizationDocument -Bytes $proofOldBytes -SourceId $sourceIdentity -SyntaxCompilerForTest $SyntaxCompilerForTest -LuaJitPath $LuaJitPath -LuaJitReceiptPath $LuaJitReceiptPath -MoodNames $moodNames
+        $proofNew = Get-LuaLocalizationDocument -Bytes $proofNewBytes -SourceId $sourceIdentity -SyntaxCompilerForTest $SyntaxCompilerForTest -LuaJitPath $LuaJitPath -LuaJitReceiptPath $LuaJitReceiptPath -MoodNames $moodNames
+        $proofOutput = Get-LuaLocalizationDocument -Bytes $existingNewBytes -SourceId $sourceIdentity -SyntaxCompilerForTest $SyntaxCompilerForTest -LuaJitPath $LuaJitPath -LuaJitReceiptPath $LuaJitReceiptPath -MoodNames $moodNames
         Assert-LocalizationSourceCoverage $existingWorkset.old.coverage $proofOld 'OLD' -DynamicList $dynamicList
         Assert-LocalizationSourceCoverage $existingWorkset.new.coverage $proofNew 'NEW' $proofOld -DynamicList $dynamicList
         $proofCoverage = Get-LocalizationSourceCoverage $proofOutput $dynamicList $proofNew
@@ -375,8 +382,8 @@ if ($existingWorkset -and @('applying', 'applied').Contains([string]$existingWor
                 throw 'Repeated New reviewed terminology request or raw NEW evidence changed.'
             }
             $locator = $request.terminologyCorrection
-            $proofOld = Get-LuaLocalizationDocument -Bytes $proofOldBytes -SourceId $sourceIdentity -ReviewedLocator $locator -SyntaxCompilerForTest $SyntaxCompilerForTest -LuaJitPath $LuaJitPath -MoodNames $moodNames
-            $proofNew = Get-LuaLocalizationDocument -Bytes $proofNewBytes -SourceId $sourceIdentity -ReviewedLocator $locator -SyntaxCompilerForTest $SyntaxCompilerForTest -LuaJitPath $LuaJitPath -MoodNames $moodNames
+            $proofOld = Get-LuaLocalizationDocument -Bytes $proofOldBytes -SourceId $sourceIdentity -ReviewedLocator $locator -SyntaxCompilerForTest $SyntaxCompilerForTest -LuaJitPath $LuaJitPath -LuaJitReceiptPath $LuaJitReceiptPath -MoodNames $moodNames
+            $proofNew = Get-LuaLocalizationDocument -Bytes $proofNewBytes -SourceId $sourceIdentity -ReviewedLocator $locator -SyntaxCompilerForTest $SyntaxCompilerForTest -LuaJitPath $LuaJitPath -LuaJitReceiptPath $LuaJitReceiptPath -MoodNames $moodNames
             $termEdit = Get-ReviewedTerminologyEdit -Request $request -Workset $existingWorkset -OldDocument $proofOld -NewDocument $proofNew -NewBytes $proofNewBytes
         }
         # Pending application can still contain raw NEW. Validate survival only
@@ -392,14 +399,15 @@ if ($existingWorkset -and @('applying', 'applied').Contains([string]$existingWor
         $proofNewBytes = Get-LocalizationWorksetLegacyInput -Workset $existingWorkset -CurrentBytes $existingNewBytes -CurrentSha256 $existingNewSha `
             -RunRoot (Split-Path -Parent $outputParent) -ReadBytes { param($path) Read-FileBytesWithHeartbeat -Path $path } -HeartbeatAction $HeartbeatAction
         $proofNew = Get-LuaLocalizationDocument -Bytes $proofNewBytes -SourceId $sourceIdentity -HeartbeatAction $HeartbeatAction `
-            -SyntaxCompilerForTest $SyntaxCompilerForTest -LuaJitPath $LuaJitPath
+            -SyntaxCompilerForTest $SyntaxCompilerForTest -LuaJitPath $LuaJitPath -LuaJitReceiptPath $LuaJitReceiptPath
+        if ($LuaJitReceiptPath) { Assert-LuaJitScanIntegrity $proofNew }
     }
     if ($existingWorkset.new.Contains('zhTwSidecar')) {
         $proofNew.units = @($proofNew.units | Where-Object { -not $_['conditionalZhTwSidecar'] })
     }
     $outputCheck = if ([string]::Equals($existingNewSha, [string]$existingWorkset.apply.outputSha256)) { @{ OutputBytes = $existingNewBytes } } else { @{} }
     $plan = Get-LocalizationWorksetApplyPlan -Workset $existingWorkset -Before $proofNew -OriginalBytes $proofNewBytes -TermEdit $termEdit `
-        -HeartbeatAction $HeartbeatAction -SyntaxCompilerForTest $SyntaxCompilerForTest -LuaJitPath $LuaJitPath
+        -HeartbeatAction $HeartbeatAction -SyntaxCompilerForTest $SyntaxCompilerForTest -LuaJitPath $LuaJitPath -LuaJitReceiptPath $LuaJitReceiptPath
     Assert-LocalizationWorksetApplyPlan -Plan $plan -Receipt $existingWorkset.apply @outputCheck -HeartbeatAction $HeartbeatAction
     Write-Result -Workset $existingWorkset -Value ([ordered]@{ result = 'passed'; coverageAssurance = if ($existingWorkset.new.Contains('coverage')) { 'document-proof-v2' } else { 'legacy-no-document-proof' }; status = [string]$existingWorkset.status; idempotent = $true; path = $outputFull; sha256 = Get-FileSha256 -Path $outputFull; unitCount = @($existingWorkset.units).Count })
     return
@@ -427,8 +435,12 @@ Assert-NoReparsePath -Path $newPath -Root $stagingRoot
 $oldPath = [string]$oldPaths[0]
 $oldBytes = Get-LocalizationGitBlobBytes -WorkingDirectory $repository -Object ('{0}:{1}' -f ([string]$resolvedBaseOid), ([string]$oldPath)) -HeartbeatAction $HeartbeatAction
 $newBytes = Read-FileBytesWithHeartbeat -Path $newPath
-$oldDocument = Get-LuaLocalizationDocument -Bytes $oldBytes -DisplayPath $oldPath -SourceId $sourceIdentity -HeartbeatAction $HeartbeatAction -SyntaxCompilerForTest $SyntaxCompilerForTest -LuaJitPath $LuaJitPath -MoodNames $moodNames
-$newDocument = Get-LuaLocalizationDocument -Bytes $newBytes -DisplayPath $newPath -SourceId $sourceIdentity -HeartbeatAction $HeartbeatAction -SyntaxCompilerForTest $SyntaxCompilerForTest -LuaJitPath $LuaJitPath -MoodNames $moodNames
+$oldDocument = Get-LuaLocalizationDocument -Bytes $oldBytes -DisplayPath $oldPath -SourceId $sourceIdentity -HeartbeatAction $HeartbeatAction -SyntaxCompilerForTest $SyntaxCompilerForTest -LuaJitPath $LuaJitPath -LuaJitReceiptPath $LuaJitReceiptPath -MoodNames $moodNames
+$newDocument = Get-LuaLocalizationDocument -Bytes $newBytes -DisplayPath $newPath -SourceId $sourceIdentity -HeartbeatAction $HeartbeatAction -SyntaxCompilerForTest $SyntaxCompilerForTest -LuaJitPath $LuaJitPath -LuaJitReceiptPath $LuaJitReceiptPath -MoodNames $moodNames
+if ($LuaJitReceiptPath) {
+    Assert-LuaJitScanIntegrity $oldDocument
+    Assert-LuaJitScanIntegrity $newDocument
+}
 
 if (@($oldDocument.units).Count -eq 0 -and @($newDocument.units).Count -eq 0 -and
     [bool]$oldDocument.isIoDofileOnlyLoader -and [bool]$newDocument.isIoDofileOnlyLoader) {
@@ -464,7 +476,7 @@ if ($newDocument.Contains('zhTwSidecarPath')) {
         Assert-NoReparsePath -Path $sidecarPath -Root $stagingRoot -AllowMissing
         if (Test-Path -LiteralPath $sidecarPath -PathType Leaf) {
             $sidecarBytes = Read-FileBytesWithHeartbeat -Path $sidecarPath
-            $sidecar = Get-LuaLocalizationDocument -Bytes $sidecarBytes -DisplayPath $sidecarPath -SourceId $sourceIdentity -ZhTwSidecar -HeartbeatAction $HeartbeatAction -SyntaxCompilerForTest $SyntaxCompilerForTest -LuaJitPath $LuaJitPath
+            $sidecar = Get-LuaLocalizationDocument -Bytes $sidecarBytes -DisplayPath $sidecarPath -SourceId $sourceIdentity -ZhTwSidecar -HeartbeatAction $HeartbeatAction -SyntaxCompilerForTest $SyntaxCompilerForTest -LuaJitPath $LuaJitPath -LuaJitReceiptPath $LuaJitReceiptPath
             $sidecarEvidence = [ordered]@{
                 loaderPath = $loaderPath; path = $sidecarPath; sha256 = $sidecar.sha256
                 size = $sidecar.size; blockedReason = $sidecar.blockedReason

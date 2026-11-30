@@ -11,7 +11,8 @@ param(
     [switch] $ReviewCompletion,
     [switch] $CheckOnly,
     [scriptblock] $HeartbeatAction,
-    [switch] $PassThru
+    [switch] $PassThru,
+    [string] $LuaJitReceiptPath
 )
 
 Set-StrictMode -Version Latest
@@ -1826,6 +1827,14 @@ Add-ValidationCheck -Name 'install-normalization' -Action {
 }
 
 $verifiedTerminologyCorrection = $null
+$luaJitInstallIntegrity = Get-LuaJitInstallIntegrity -LuaJitPath $LuaJitPath -LuaJitReceiptPath $LuaJitReceiptPath
+if ($LuaJitReceiptPath) {
+    Add-ValidationCheck -Name 'luajit-install-integrity' -Action {
+        if ($luaJitInstallIntegrity.reason) { throw "$($luaJitInstallIntegrity.reason). $($luaJitInstallIntegrity.actual)" }
+        $luaJitInstallIntegrity.evidence
+    }
+}
+
 Add-ValidationCheck -Name 'localization-workset-boundary' -Action {
     if ([int]$state.schemaVersion -lt 15) { return 'not-applicable: Schema 14 approved spans' }
     if (-not $state.localizationWorkset -or -not [string]::Equals([string]$state.localizationWorkset.status, 'applied')) { throw 'Schema 15 applied localization workset evidence is missing.' }
@@ -1948,7 +1957,7 @@ Add-ValidationCheck -Name 'localization-workset-boundary' -Action {
                 ExpectedMainFileId = [long]$nexus.mainFileId
             }
         }
-        $receiptVerification = & $receiptVerifier -LuaJitPath $LuaJitPath -WorksetPath $worksetPath -NewPath $newPath -MergedPath $mergedPath -RunRoot ([string]$state.runRoot) -RepositoryRoot ([string]$state.repositoryRoot) -ExpectedBaseOid ([string]$chain.c0Oid) -ExpectedUpstreamOid ([string]$chain.c2Oid) -ExpectedModRelativePath ([string]$state.modRelativePath) @terminologyParameters -HeartbeatAction $HeartbeatAction -PassThru
+        $receiptVerification = & $receiptVerifier -LuaJitPath $LuaJitPath -LuaJitReceiptPath $LuaJitReceiptPath -WorksetPath $worksetPath -NewPath $newPath -MergedPath $mergedPath -RunRoot ([string]$state.runRoot) -RepositoryRoot ([string]$state.repositoryRoot) -ExpectedBaseOid ([string]$chain.c0Oid) -ExpectedUpstreamOid ([string]$chain.c2Oid) -ExpectedModRelativePath ([string]$state.modRelativePath) @terminologyParameters -HeartbeatAction $HeartbeatAction -PassThru
         if (-not [string]::Equals($receiptVerification.result, 'passed')) { throw 'Independent localization apply receipt verification failed.' }
         if ($terminologyParameters.Count -gt 0 -and
             -not [string]::Equals([string]$receiptVerification.terminologyCorrection.requestSha256, [string]$state.localizationWorkset.terminologyRequest.sha256)) {
@@ -1984,7 +1993,8 @@ Add-ValidationCheck -Name 'localization-byte-boundary' -Action {
         if (-not [string]::Equals((Get-Sha256Bytes -Bytes $indexed), $record.indexedSha256, [StringComparison]::OrdinalIgnoreCase)) { throw 'Indexed localization artifact sha256 mismatch.' }
         if (-not [string]::Equals((Get-Sha256Bytes -Bytes $merged), $record.mergedSha256, [StringComparison]::OrdinalIgnoreCase)) { throw 'Merged localization artifact sha256 mismatch.' }
         try {
-            $null = Get-LuaLocalizationDocument -Bytes $merged -DisplayPath ([string]$record.relativePath) -SourceId ([string]$record.relativePath) -HeartbeatAction $HeartbeatAction -LuaJitPath $LuaJitPath
+            $document = Get-LuaLocalizationDocument -Bytes $merged -DisplayPath ([string]$record.relativePath) -SourceId ([string]$record.relativePath) -HeartbeatAction $HeartbeatAction -LuaJitPath $LuaJitPath -LuaJitReceiptPath $LuaJitReceiptPath
+            if ($LuaJitReceiptPath) { Assert-LuaJitScanIntegrity $document }
         }
         catch {
             throw ("Merged Schema 14 localization structure is invalid: {0}" -f ([string]$_.Exception.Message))
@@ -2099,6 +2109,7 @@ $output = [ordered]@{
     validationReportSha256 = $validationSha
     errors = @($errors)
 }
+foreach ($field in $luaJitInstallIntegrity.evidence.Keys) { $output[$field] = $luaJitInstallIntegrity.evidence[$field] }
 
 if ($PassThru) {
     $output

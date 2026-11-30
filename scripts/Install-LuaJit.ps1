@@ -246,6 +246,7 @@ function Repair-LuaJitInterruptedInstall($Entry) {
 function Write-LuaJitInstallResult([string] $Status, [string] $Version) {
     Write-Host ('{0}: {1}' -f $Status, $Version)
     Write-Host 'Pass the absolute executable path explicitly as -LuaJitPath.'
+    Write-Host "For post-install integrity, pass the receipt with -LuaJitReceiptPath: $receiptPath"
     Write-Host 'The receipt SHA-256 is machine/build-specific evidence. The portable pin is the source commit and expected version.'
     $installedExecutable
 }

@@ -4663,7 +4663,13 @@ function Update-ActiveSharedCoordinationHeartbeat { param([switch] $Force) }
         [IO.File]::WriteAllText($decisionsPath, '{"approvedSpans":[]}', [Text.UTF8Encoding]::new($false))
         { & $validatorPath -StatePath $statePath -PassThru } | Should -Throw '*decisions artifact SHA-256 changed*'
         [IO.File]::WriteAllBytes($decisionsPath, $decisionsBytes)
-        (& $validatorPath -StatePath $statePath -PassThru).result | Should -Be 'passed'
+        $missingCompilerReceipt = Join-Path $TestDrive 'missing-luajit-install-receipt.json'
+        { & $validatorPath -StatePath $statePath -LuaJitReceiptPath $missingCompilerReceipt -PassThru } |
+            Should -Throw '*integrity_receipt_unreadable*'
+        (Get-Content -LiteralPath $statePath -Raw | ConvertFrom-Json).candidateGate.status | Should -Be 'rejected'
+        $gate = & $validatorPath -StatePath $statePath -PassThru
+        $gate.result | Should -Be 'passed'
+        $gate.luajitIntegrity | Should -BeExactly 'none (no receipt supplied)'
 
         $installManifest = Get-Content -LiteralPath $state.installManifest.path -Raw | ConvertFrom-Json -AsHashtable
         $localizationManifestEntry = @($installManifest.files | Where-Object { $_.path -eq 'scripts/mods/ExampleMod/ExampleMod_localization.lua' })

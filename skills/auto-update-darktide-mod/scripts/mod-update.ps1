@@ -47,7 +47,8 @@ param(
     [string] $PullRequestBase = 'main',
     [ValidateSet('source-verified', 'localized', 'awaiting-user-merge')]
     [string] $Until = 'awaiting-user-merge',
-    [switch] $PassThru
+    [switch] $PassThru,
+    [string] $LuaJitReceiptPath
 )
 
 Set-StrictMode -Version Latest
@@ -2760,7 +2761,8 @@ function Assert-Schema15BaseLocalizationEligibility {
     foreach ($path in $localizationPaths) {
         $blobOid = (Invoke-Git -WorkingDirectory $Repository -Arguments @('rev-parse', ('{0}:{1}' -f ([string]$BaseOid), ([string]$path)))).output.Trim()
         $bytes = Get-GitBlobBytes -WorkingDirectory $Repository -Object $blobOid
-        $document = Get-LuaLocalizationDocument -Bytes $bytes -SourceId $path -HeartbeatAction { Update-ActiveReservationHeartbeat } -LuaJitPath $LuaJitPath
+        $document = Get-LuaLocalizationDocument -Bytes $bytes -SourceId $path -HeartbeatAction { Update-ActiveReservationHeartbeat } -LuaJitPath $LuaJitPath -LuaJitReceiptPath $LuaJitReceiptPath
+        if ($LuaJitReceiptPath) { Assert-LuaJitScanIntegrity $document }
         if (@($document.units).Count -eq 0 -and [bool]$document.isIoDofileOnlyLoader) {
             throw "AUTOMATION_EXCLUDED: localization_entry_is_loader ($path)"
         }
@@ -4019,6 +4021,7 @@ function Invoke-LocalizationWorkset {
     $generator = Join-Path $PSScriptRoot 'New-LocalizationWorkset.ps1'
     $generationParameters = @{
         LuaJitPath = $LuaJitPath
+        LuaJitReceiptPath = $LuaJitReceiptPath
         RepositoryRoot = [string]$State.repositoryRoot
         BaseOid = [string]$State.baseOid
         ModRelativePath = [string]$State.modRelativePath
@@ -4103,7 +4106,7 @@ function Invoke-LocalizationWorkset {
         $terminologyParameters.NewPath = $rawPath
     }
     $applier = Join-Path $PSScriptRoot 'Apply-LocalizationWorkset.ps1'
-    $applied = & $applier -LuaJitPath $LuaJitPath -WorksetPath $worksetPath @terminologyParameters -HeartbeatAction { Update-ActiveReservationHeartbeat } -PassThru
+    $applied = & $applier -LuaJitPath $LuaJitPath -LuaJitReceiptPath $LuaJitReceiptPath -WorksetPath $worksetPath @terminologyParameters -HeartbeatAction { Update-ActiveReservationHeartbeat } -PassThru
     if (-not [string]::Equals($applied.result, 'passed')) { throw 'Localization workset apply did not pass.' }
     $null = Assert-NoReparsePath -Path $worksetPath -Root ([string]$State.repositoryRoot) -Label 'Applied localization workset'
     $workset = Get-Content -LiteralPath $worksetPath -Raw | ConvertFrom-Json -AsHashtable
@@ -4251,7 +4254,8 @@ function Invoke-Localization {
         if (-not [string]::Equals($indexedSha, [string]$file.indexedSha256, [StringComparison]::OrdinalIgnoreCase)) { throw 'Localization indexedSha256 does not match the Git-normalized source.' }
         $mergedBytes = Invoke-ApprovedSpans -IndexedBytes $indexedBytes -ApprovedSpans @($file.approvedSpans)
         try {
-            $null = Get-LuaLocalizationDocument -Bytes $mergedBytes -DisplayPath $relative -SourceId $relative -HeartbeatAction { Update-ActiveReservationHeartbeat } -LuaJitPath $LuaJitPath
+            $document = Get-LuaLocalizationDocument -Bytes $mergedBytes -DisplayPath $relative -SourceId $relative -HeartbeatAction { Update-ActiveReservationHeartbeat } -LuaJitPath $LuaJitPath -LuaJitReceiptPath $LuaJitReceiptPath
+            if ($LuaJitReceiptPath) { Assert-LuaJitScanIntegrity $document }
         }
         catch {
             throw ('Merged Schema 14 localization structure is invalid: {0}' -f ([string]($_.Exception.Message)))
@@ -4944,7 +4948,7 @@ function Invoke-BuildCommits {
 
         $State.waitingReason = $null
         $validator = Join-Path $PSScriptRoot 'Test-ModUpdateCandidate.ps1'
-        $securityValidation = & $validator -LuaJitPath $LuaJitPath -StatePath $State.statePath -SecurityPayloadOnly -HeartbeatAction { Update-ActiveReservationHeartbeat } -PassThru
+        $securityValidation = & $validator -LuaJitPath $LuaJitPath -LuaJitReceiptPath $LuaJitReceiptPath -StatePath $State.statePath -SecurityPayloadOnly -HeartbeatAction { Update-ActiveReservationHeartbeat } -PassThru
         if ($securityValidation.result -ne 'passed') { throw 'Independent pre-commit payload security validation rejected the run.' }
         $State.securityPrecommitValidation = [ordered]@{
             path = $securityValidation.path; sha256 = $securityValidation.sha256; result = $securityValidation.result
@@ -5266,7 +5270,7 @@ function Invoke-Validate {
     if ($completed -and $State.candidateGate.status -eq 'passed') { return $completed }
     $stage = Start-Stage -Name 'validate'
     if ([string]$State.candidateGate.status -cne 'passed') {
-        $result = & $validator -LuaJitPath $LuaJitPath -StatePath $State.statePath -HeartbeatAction { Update-ActiveReservationHeartbeat } -PassThru
+        $result = & $validator -LuaJitPath $LuaJitPath -LuaJitReceiptPath $LuaJitReceiptPath -StatePath $State.statePath -HeartbeatAction { Update-ActiveReservationHeartbeat } -PassThru
         $State = Read-State -Path $State.statePath
         if ($result.result -ne 'passed') { throw 'Independent Final Candidate Gate rejected the candidate.' }
         if (Repair-SuccessfulCandidateGateState -State $State) {
@@ -5531,7 +5535,7 @@ function Invoke-ReviewSnapshot {
     $completed = Get-CompletedStageResult -State $State -Name 'review-snapshot'
     if ($completed) {
         $validator = Join-Path $PSScriptRoot 'Test-ModUpdateCandidate.ps1'
-        $completion = & $validator -LuaJitPath $LuaJitPath -StatePath $State.statePath -ReviewCompletion -CheckOnly -HeartbeatAction { Update-ActiveReservationHeartbeat } -PassThru
+        $completion = & $validator -LuaJitPath $LuaJitPath -LuaJitReceiptPath $LuaJitReceiptPath -StatePath $State.statePath -ReviewCompletion -CheckOnly -HeartbeatAction { Update-ActiveReservationHeartbeat } -PassThru
         if ($completion.result -ne 'passed') { throw 'Independent Review completion revalidation rejected the current F.' }
         $null = Assert-PublishedPrAtF -State $State
         if ($State.status -ne 'awaiting-user-merge') {
@@ -5642,7 +5646,7 @@ function Invoke-ReviewSnapshot {
     $State.reviewedOid = $State.evidenceChain.fOid
     Save-State -State $State
     $validator = Join-Path $PSScriptRoot 'Test-ModUpdateCandidate.ps1'
-    $completion = & $validator -LuaJitPath $LuaJitPath -StatePath $State.statePath -ReviewCompletion -HeartbeatAction { Update-ActiveReservationHeartbeat } -PassThru
+    $completion = & $validator -LuaJitPath $LuaJitPath -LuaJitReceiptPath $LuaJitReceiptPath -StatePath $State.statePath -ReviewCompletion -HeartbeatAction { Update-ActiveReservationHeartbeat } -PassThru
     if ($completion.result -ne 'passed') { throw 'Independent Review completion validation rejected the current F.' }
     $State.status = 'awaiting-user-merge'
     Complete-Stage -State $State -Context $stage -ArtifactSha256 $completion.sha256 -Data ([ordered]@{ externalReview = $State.externalReview; reviewSnapshot = $State.reviewSnapshot; localReview = $State.localReview; completionValidation = $completion })
@@ -5665,7 +5669,13 @@ function Invoke-StageCommand {
     param([string] $StageName, [Collections.IDictionary] $State)
     $script:activeReservationState = $State
     $script:lastInvokedStageName = $StageName
-    switch ($StageName) {
+    $integrity = if ($StageName -cin @('localization', 'validate')) {
+        Get-LuaJitInstallIntegrity -LuaJitPath $LuaJitPath -LuaJitReceiptPath $LuaJitReceiptPath
+    }
+    if ($null -ne $integrity -and $integrity.reason) {
+        throw "Localization source coverage BLOCKED: $($integrity.reason). $($integrity.actual)"
+    }
+    $result = switch ($StageName) {
         'verify-source' { Invoke-VerifySource -State $State }
         'extract' { Invoke-Extract -State $State }
         'install' { Invoke-Install -State $State }
@@ -5677,6 +5687,10 @@ function Invoke-StageCommand {
         'finalize-merge' { Invoke-ModUpdateMergeFinalization -State $State }
         default { throw "Unsupported stage: $StageName" }
     }
+    if ($null -ne $integrity) {
+        foreach ($field in $integrity.evidence.Keys) { $result[$field] = $integrity.evidence[$field] }
+    }
+    $result
 }
 
 $writerLease = $null

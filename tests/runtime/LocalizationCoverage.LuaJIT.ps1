@@ -10,16 +10,21 @@ param(
     [string] $MoodSourcePath,
     [string] $RealModRoot,
     [string] $RealDynamicListMapPath,
-    [switch] $SelfTest
+    [switch] $SelfTest,
+    [string] $LuaJitReceiptPath
 )
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 $scripts = Join-Path $PSScriptRoot '../../skills/auto-update-darktide-mod/scripts'
 Import-Module (Join-Path $scripts 'LuaLocalizationScanner.psm1') -Force
 $module = Get-Module LuaLocalizationScanner
-$check = & $module { param($path) Test-LuaJitTool -LuaJitPath $path } $LuaJitPath
+$check = & $module { param($path, $receiptPath) Test-LuaJitTool -LuaJitPath $path -LuaJitReceiptPath $receiptPath } $LuaJitPath $LuaJitReceiptPath
 if ($check.status -cne 'pass') { throw "$($check.id): $($check.actual) $($check.remediation)" }
 if ($SelfTest) {
+    Write-Host "luajitIntegrity = '$($check.luajitIntegrity)'"
+    if ($LuaJitReceiptPath) {
+        Write-Host "Receipt SHA-256 prefix $($check.luajitReceiptSha256Prefix). Companions $($check.luajitCompanions). $($check.luajitIntegrityScope)"
+    }
     $scripts = Join-Path $PSScriptRoot '../../skills/auto-update-darktide-mod/scripts'
     Import-Module (Join-Path $scripts 'LuaLocalizationScanner.psm1') -Force
     Import-Module (Join-Path $scripts 'LocalizationCoverage.psm1') -Force
@@ -48,7 +53,7 @@ if ($SelfTest) {
         foreach ($item in $Document.sourceInventory['numericConcatenations']) {
             $fields += '[' + (ConvertTo-RuntimeLuaString $item.key) + ']=' + (ConvertTo-RuntimeLuaString $item.value)
         }
-        & $PSCommandPath -MergedPath $Source -ExpectedLua ('{' + ($fields -join ',') + '}') -LuaJitPath $LuaJitPath -MoodSourcePath $MoodSource
+        & $PSCommandPath -MergedPath $Source -ExpectedLua ('{' + ($fields -join ',') + '}') -LuaJitPath $LuaJitPath -LuaJitReceiptPath $LuaJitReceiptPath -MoodSourcePath $MoodSource
     }
     $previousInit = $env:LUA_INIT
     $root = Join-Path ([IO.Path]::GetTempPath()) ('syp700-runtime-' + [guid]::NewGuid().ToString('N'))
@@ -57,7 +62,7 @@ if ($SelfTest) {
     try {
         $env:LUA_INIT = 'error("LUA_INIT must not execute during compilation")'
         foreach ($lua in @('error("source must never execute")', 'while true do end', 'os.execute("source must never execute")')) {
-            $status = & $module { param($b, $path) Invoke-LuaSyntaxCompiler $b -LuaJitPath $path } ([Text.Encoding]::UTF8.GetBytes($lua)) $LuaJitPath
+            $status = & $module { param($b, $path, $receiptPath) Invoke-LuaSyntaxCompiler $b -LuaJitPath $path -LuaJitReceiptPath $receiptPath } ([Text.Encoding]::UTF8.GetBytes($lua)) $LuaJitPath $LuaJitReceiptPath
             if ($status -cne 'valid') { throw "Compile-only driver rejected valid inert source: $status" }
             $count++
         }
@@ -80,7 +85,7 @@ if ($SelfTest) {
             $invalid += $base + ' ' + $tail
         }
         foreach ($lua in $invalid) {
-            $doc = Get-LuaLocalizationDocument -Bytes ([Text.Encoding]::UTF8.GetBytes($lua)) -SourceId runtime -SyntaxCompilerForTest $null -LuaJitPath $LuaJitPath
+            $doc = Get-LuaLocalizationDocument -Bytes ([Text.Encoding]::UTF8.GetBytes($lua)) -SourceId runtime -SyntaxCompilerForTest $null -LuaJitPath $LuaJitPath -LuaJitReceiptPath $LuaJitReceiptPath
             $proof = Get-LocalizationSourceCoverage $doc
             if ($proof.keyPathsProven -or 'syntax_invalid' -cnotin $proof.blockedReasons) { throw "Invalid Lua obtained coverage: $lua" }
             $count++
@@ -90,9 +95,9 @@ if ($SelfTest) {
                 "for $name=1,2 do end;", "for unused,$name in pairs({}) do end;")) {
                 $lua = $prefix + 'local mod=get_mod("Example");' + $base
                 $bytes = [Text.Encoding]::UTF8.GetBytes($lua)
-                $status = & $module { param($b, $path) Invoke-LuaSyntaxCompiler $b -LuaJitPath $path } $bytes $LuaJitPath
+                $status = & $module { param($b, $path, $receiptPath) Invoke-LuaSyntaxCompiler $b -LuaJitPath $path -LuaJitReceiptPath $receiptPath } $bytes $LuaJitPath $LuaJitReceiptPath
                 if ($status -cne 'valid') { throw "Shadowing fixture must compile: $lua" }
-                $proof = Get-LocalizationSourceCoverage (Get-LuaLocalizationDocument -Bytes $bytes -SourceId runtime -SyntaxCompilerForTest $null -LuaJitPath $LuaJitPath)
+                $proof = Get-LocalizationSourceCoverage (Get-LuaLocalizationDocument -Bytes $bytes -SourceId runtime -SyntaxCompilerForTest $null -LuaJitPath $LuaJitPath -LuaJitReceiptPath $LuaJitReceiptPath)
                 if ($proof.keyPathsProven -or "document_prerequisite_shadowed: $name" -cnotin $proof.blockedReasons) { throw "Shadowed prerequisite obtained coverage: $lua" }
                 $count++
             }
@@ -109,12 +114,12 @@ if ($SelfTest) {
             $valid += @{ Lua='return {k={en="K",[ ' + $key + ' ]=[==[TW]==]}} --[==[ note ]] ]=] ]==]'; Expected='{k={en="K",["zh-tw"]="TW"}}' }
         }
         foreach ($case in $valid) {
-            $proof = Get-LocalizationSourceCoverage (Get-LuaLocalizationDocument -Bytes ([Text.Encoding]::UTF8.GetBytes($case.Lua)) -SourceId runtime -SyntaxCompilerForTest $null -LuaJitPath $LuaJitPath)
+            $proof = Get-LocalizationSourceCoverage (Get-LuaLocalizationDocument -Bytes ([Text.Encoding]::UTF8.GetBytes($case.Lua)) -SourceId runtime -SyntaxCompilerForTest $null -LuaJitPath $LuaJitPath -LuaJitReceiptPath $LuaJitReceiptPath)
             if (-not $proof.keyPathsProven) { throw "Valid source blocked: $($proof.blockedReasons -join ';')" }
             if ($case.Expected) {
                 $source = Join-Path $root 'valid.lua'
                 [IO.File]::WriteAllText($source, $case.Lua)
-                & $PSCommandPath -MergedPath $source -ExpectedLua $case.Expected -LuaJitPath $LuaJitPath
+                & $PSCommandPath -MergedPath $source -ExpectedLua $case.Expected -LuaJitPath $LuaJitPath -LuaJitReceiptPath $LuaJitReceiptPath
             }
             $count++
         }
@@ -122,11 +127,11 @@ if ($SelfTest) {
         $oldSource = Join-Path $root 'opaque-old.lua'
         $newSource = Join-Path $root 'opaque-new.lua'
         [IO.File]::WriteAllText($oldSource, $sharedStateOld)
-        $oldDocument = Get-LuaLocalizationDocument -Path $oldSource -SourceId runtime -LuaJitPath $LuaJitPath
+        $oldDocument = Get-LuaLocalizationDocument -Path $oldSource -SourceId runtime -LuaJitPath $LuaJitPath -LuaJitReceiptPath $LuaJitReceiptPath
         $oldCoverage = Get-LocalizationSourceCoverage $oldDocument
         if (-not $oldCoverage.keyPathsProven) { throw "Shared-state OLD failed coverage: $($oldCoverage.blockedReasons -join ', ')" }
         $sameValues = '{k={en="TW",["zh-tw"]="TW"}}'
-        & $PSCommandPath -MergedPath $oldSource -ExpectedLua $sameValues -LuaJitPath $LuaJitPath
+        & $PSCommandPath -MergedPath $oldSource -ExpectedLua $sameValues -LuaJitPath $LuaJitPath -LuaJitReceiptPath $LuaJitReceiptPath
         foreach ($case in @(
             @{ Name='identical source'; Lua=$sharedStateOld; Expected=$sameValues; Blocked=$false }
             @{
@@ -141,8 +146,8 @@ if ($SelfTest) {
             }
         )) {
             [IO.File]::WriteAllText($newSource, $case.Lua)
-            & $PSCommandPath -MergedPath $newSource -ExpectedLua $case.Expected -LuaJitPath $LuaJitPath
-            $newDocument = Get-LuaLocalizationDocument -Path $newSource -SourceId runtime -LuaJitPath $LuaJitPath
+            & $PSCommandPath -MergedPath $newSource -ExpectedLua $case.Expected -LuaJitPath $LuaJitPath -LuaJitReceiptPath $LuaJitReceiptPath
+            $newDocument = Get-LuaLocalizationDocument -Path $newSource -SourceId runtime -LuaJitPath $LuaJitPath -LuaJitReceiptPath $LuaJitReceiptPath
             $proof = Get-LocalizationSourceCoverage $newDocument $null $oldDocument
             if ($case.Blocked) {
                 if ($proof.keyPathsProven -or $proof.blockedReasons.Count -ne 1 -or
@@ -202,10 +207,10 @@ if ($SelfTest) {
         )) {
             [IO.File]::WriteAllText($oldSource, $case.Old)
             [IO.File]::WriteAllText($newSource, $case.New)
-            & $PSCommandPath -MergedPath $oldSource -ExpectedLua $case.OldExpected -LuaJitPath $LuaJitPath
-            & $PSCommandPath -MergedPath $newSource -ExpectedLua $case.NewExpected -LuaJitPath $LuaJitPath
-            $oldDocument = Get-LuaLocalizationDocument -Path $oldSource -SourceId runtime -LuaJitPath $LuaJitPath
-            $newDocument = Get-LuaLocalizationDocument -Path $newSource -SourceId runtime -LuaJitPath $LuaJitPath
+            & $PSCommandPath -MergedPath $oldSource -ExpectedLua $case.OldExpected -LuaJitPath $LuaJitPath -LuaJitReceiptPath $LuaJitReceiptPath
+            & $PSCommandPath -MergedPath $newSource -ExpectedLua $case.NewExpected -LuaJitPath $LuaJitPath -LuaJitReceiptPath $LuaJitReceiptPath
+            $oldDocument = Get-LuaLocalizationDocument -Path $oldSource -SourceId runtime -LuaJitPath $LuaJitPath -LuaJitReceiptPath $LuaJitReceiptPath
+            $newDocument = Get-LuaLocalizationDocument -Path $newSource -SourceId runtime -LuaJitPath $LuaJitPath -LuaJitReceiptPath $LuaJitReceiptPath
             if (-not (Get-LocalizationSourceCoverage $oldDocument).keyPathsProven) { throw "Fixture OLD blocked: $($case.Name)" }
             foreach ($proof in @((Get-LocalizationSourceCoverage $newDocument $null $oldDocument),
                     (Get-LocalizationSourceCoverage $oldDocument $null $newDocument))) {
@@ -220,10 +225,10 @@ if ($SelfTest) {
         $getModNew = $getModOld.Replace("`n", "`r`n").Replace('get_mod("Example");', 'get_mod([[Example]])')
         [IO.File]::WriteAllText($oldSource, $getModOld)
         [IO.File]::WriteAllText($newSource, $getModNew)
-        $oldDocument = Get-LuaLocalizationDocument -Path $oldSource -SourceId runtime -LuaJitPath $LuaJitPath
-        $newDocument = Get-LuaLocalizationDocument -Path $newSource -SourceId runtime -LuaJitPath $LuaJitPath
+        $oldDocument = Get-LuaLocalizationDocument -Path $oldSource -SourceId runtime -LuaJitPath $LuaJitPath -LuaJitReceiptPath $LuaJitReceiptPath
+        $newDocument = Get-LuaLocalizationDocument -Path $newSource -SourceId runtime -LuaJitPath $LuaJitPath -LuaJitReceiptPath $LuaJitReceiptPath
         foreach ($source in @($oldSource, $newSource)) {
-            & $PSCommandPath -MergedPath $source -ExpectedLua '{k={en="A\nB",["zh-tw"]="TW"}}' -LuaJitPath $LuaJitPath
+            & $PSCommandPath -MergedPath $source -ExpectedLua '{k={en="A\nB",["zh-tw"]="TW"}}' -LuaJitPath $LuaJitPath -LuaJitReceiptPath $LuaJitReceiptPath
         }
         $proof = Get-LocalizationSourceCoverage $newDocument $null $oldDocument
         if (-not $proof.keyPathsProven) { throw "Equivalent get_mod prelude blocked: $($proof.blockedReasons -join ', ')" }
@@ -233,7 +238,7 @@ if ($SelfTest) {
         $nbsp = 'return {k={en="K",["zh-\z' + [char]0xA0 + 'tw"]="TW"}}'
         $source = Join-Path $root 'nbsp.lua'
         [IO.File]::WriteAllText($source, $nbsp)
-        & $PSCommandPath -MergedPath $source -ExpectedLua '{k={en="K"}}' -LuaJitPath $LuaJitPath
+        & $PSCommandPath -MergedPath $source -ExpectedLua '{k={en="K"}}' -LuaJitPath $LuaJitPath -LuaJitReceiptPath $LuaJitReceiptPath
         $count++
 
         # Retain the seven-OLD/eight-output runtime acceptance with real production
@@ -265,7 +270,7 @@ if ($SelfTest) {
             @{ Name='Darktide mood enum'; Path=$moodPath; List=$enumList; Units=3 }
         )) {
             $names = @(if ($case.List) { $case.List.rows | ForEach-Object name })
-            $doc = Get-LuaLocalizationDocument -Path $case.Path -SourceId runtime -MoodNames $names -LuaJitPath $LuaJitPath
+            $doc = Get-LuaLocalizationDocument -Path $case.Path -SourceId runtime -MoodNames $names -LuaJitPath $LuaJitPath -LuaJitReceiptPath $LuaJitReceiptPath
             $proof = Get-LocalizationSourceCoverage $doc $case.List
             if (-not $proof.keyPathsProven -or $proof.unitCount -ne $case.Units) {
                 throw "$($case.Name) was not fully scanned: $($proof.blockedReasons -join '; ')"
@@ -278,15 +283,15 @@ if ($SelfTest) {
             Assert-ScannerRuntimeInventory $doc $case.Path $moodSource
             $count++
         }
-        $unspaced = Get-LuaLocalizationDocument -Bytes ([Text.Encoding]::UTF8.GetBytes('return {metadata=1.."x"}')) -SourceId runtime -LuaJitPath $LuaJitPath
+        $unspaced = Get-LuaLocalizationDocument -Bytes ([Text.Encoding]::UTF8.GetBytes('return {metadata=1.."x"}')) -SourceId runtime -LuaJitPath $LuaJitPath -LuaJitReceiptPath $LuaJitReceiptPath
         $proof = Get-LocalizationSourceCoverage $unspaced
         if ($proof.keyPathsProven -or 'syntax_invalid' -cnotin $proof.blockedReasons) { throw 'LuaJIT accepted an unspaced numeric concatenation.' }
         $count++
 
         $positionalPath = Join-Path $root 'unkeyed-numeric.lua'
         [IO.File]::WriteAllText($positionalPath, 'return {1 .. "x", k={en="E",["zh-tw"]="正"}}')
-        & $PSCommandPath -MergedPath $positionalPath -ExpectedLua '{[1]="1x", k={en="E",["zh-tw"]="正"}}' -LuaJitPath $LuaJitPath
-        $doc = Get-LuaLocalizationDocument -Path $positionalPath -SourceId runtime -LuaJitPath $LuaJitPath
+        & $PSCommandPath -MergedPath $positionalPath -ExpectedLua '{[1]="1x", k={en="E",["zh-tw"]="正"}}' -LuaJitPath $LuaJitPath -LuaJitReceiptPath $LuaJitReceiptPath
+        $doc = Get-LuaLocalizationDocument -Path $positionalPath -SourceId runtime -LuaJitPath $LuaJitPath -LuaJitReceiptPath $LuaJitReceiptPath
         $proof = Get-LocalizationSourceCoverage $doc
         if ($proof.keyPathsProven -or $doc.documentBlockedReasons.Count -or
             $proof.unprovenFields.reason -cnotcontains 'unproven_source_field') {
@@ -298,7 +303,7 @@ if ($SelfTest) {
         $moodLua = [IO.File]::ReadAllText($moodPath) -replace '\r\n', "`n"
         foreach ($newline in @("`n", "`r", "`r`n", "`n`r")) {
             [IO.File]::WriteAllText($longMoodPath, $moodLua.Replace('"被擊倒"', "[[舊${newline}名]]"))
-            $doc = Get-LuaLocalizationDocument -Path $longMoodPath -SourceId runtime -MoodNames @($fixtureList.rows.name) -LuaJitPath $LuaJitPath
+            $doc = Get-LuaLocalizationDocument -Path $longMoodPath -SourceId runtime -MoodNames @($fixtureList.rows.name) -LuaJitPath $LuaJitPath -LuaJitReceiptPath $LuaJitReceiptPath
             if (-not (Get-LocalizationSourceCoverage $doc $fixtureList).keyPathsProven) { throw 'Mood long string did not pass static coverage.' }
             $unit = $doc.units | Where-Object key -CEQ 'hide_mood_vfx_knocked_down'
             if (-not [string]::Equals($unit.zhTwExpression.constantValue, "停用 舊`n名")) { throw 'Scanner did not decode exactly one mood newline.' }
@@ -313,7 +318,7 @@ if ($SelfTest) {
                 $source = Join-Path $RealModRoot "mods/$name/scripts/mods/$name/$($name)_localization.lua"
                 $list = if ($name -ceq 'vfx_swapper') { $realList }
                 $names = @(if ($null -ne $list -and $list.Contains('rows')) { $list.rows | ForEach-Object name })
-                $doc = Get-LuaLocalizationDocument -Path $source -SourceId $name -MoodNames $names -LuaJitPath $LuaJitPath
+                $doc = Get-LuaLocalizationDocument -Path $source -SourceId $name -MoodNames $names -LuaJitPath $LuaJitPath -LuaJitReceiptPath $LuaJitReceiptPath
                 $proof = Get-LocalizationSourceCoverage $doc $list
                 if ($proof.keyPathsProven) {
                     "$name real source scanner-to-LuaJIT comparison"
@@ -328,7 +333,7 @@ if ($SelfTest) {
             }
             # Exercise the complete real VFX file with the same reduced list as
             # the fixture. This is a runtime projection, without game-list provenance.
-            $doc = Get-LuaLocalizationDocument -Path $source -SourceId $name -MoodNames @($fixtureList.rows.name) -LuaJitPath $LuaJitPath
+            $doc = Get-LuaLocalizationDocument -Path $source -SourceId $name -MoodNames @($fixtureList.rows.name) -LuaJitPath $LuaJitPath -LuaJitReceiptPath $LuaJitReceiptPath
             $proof = Get-LocalizationSourceCoverage $doc $fixtureList
             if (-not $proof.keyPathsProven) { throw "Real VFX source with the reduced list blocked: $($proof.blockedReasons -join '; ')" }
             'vfx_swapper real source with reduced fixture mood list'
@@ -351,7 +356,7 @@ if ($SelfTest) {
             ModRelativePath='mods/Example'; StagingModPath=$stage; SourceId='runtime'
             OutputPath=(Join-Path $run 'review-artifacts/localization-workset.json')
         }
-        $created = & (Join-Path $scripts 'New-LocalizationWorkset.ps1') @f -SyntaxCompilerForTest $null -LuaJitPath $LuaJitPath -PassThru
+        $created = & (Join-Path $scripts 'New-LocalizationWorkset.ps1') @f -SyntaxCompilerForTest $null -LuaJitPath $LuaJitPath -LuaJitReceiptPath $LuaJitReceiptPath -PassThru
         if ($created.status -cne 'ready') { throw "Real compiler blocked supported fixture: $($created.reason)" }
         $w = Get-Content $f.OutputPath -Raw | ConvertFrom-Json -AsHashtable
         foreach ($u in $w.units | Where-Object action -CEQ 'AI_REQUIRED') {
@@ -362,31 +367,37 @@ if ($SelfTest) {
         $path = Join-Path $stage 'Example_localization.lua'
         $raw = Join-Path $root 'raw-new.lua'
         Copy-Item $path $raw
-        $null = & (Join-Path $scripts 'Apply-LocalizationWorkset.ps1') -WorksetPath $f.OutputPath -SyntaxCompilerForTest $null -LuaJitPath $LuaJitPath -PassThru
-        $retry = & (Join-Path $scripts 'Apply-LocalizationWorkset.ps1') -WorksetPath $f.OutputPath -SyntaxCompilerForTest $null -LuaJitPath $LuaJitPath -PassThru
+        $applied = & (Join-Path $scripts 'Apply-LocalizationWorkset.ps1') -WorksetPath $f.OutputPath -SyntaxCompilerForTest $null -LuaJitPath $LuaJitPath -LuaJitReceiptPath $LuaJitReceiptPath -PassThru
+        $retry = & (Join-Path $scripts 'Apply-LocalizationWorkset.ps1') -WorksetPath $f.OutputPath -SyntaxCompilerForTest $null -LuaJitPath $LuaJitPath -LuaJitReceiptPath $LuaJitReceiptPath -PassThru
         if (-not $retry.idempotent) { throw 'Real compiler retry was not idempotent.' }
-        $null = & (Join-Path $scripts 'New-LocalizationWorkset.ps1') @f -SyntaxCompilerForTest $null -LuaJitPath $LuaJitPath -PassThru
+        $recreated = & (Join-Path $scripts 'New-LocalizationWorkset.ps1') @f -SyntaxCompilerForTest $null -LuaJitPath $LuaJitPath -LuaJitReceiptPath $LuaJitReceiptPath -PassThru
         $receipt = & (Join-Path $scripts 'Test-LocalizationWorksetReceipt.ps1') -WorksetPath $f.OutputPath -NewPath $raw -MergedPath $path `
-            -RepositoryRoot $repo -ExpectedBaseOid $f.BaseOid -ExpectedModRelativePath 'mods/Example' -SyntaxCompilerForTest $null -LuaJitPath $LuaJitPath -PassThru
+            -RepositoryRoot $repo -ExpectedBaseOid $f.BaseOid -ExpectedModRelativePath 'mods/Example' -SyntaxCompilerForTest $null -LuaJitPath $LuaJitPath -LuaJitReceiptPath $LuaJitReceiptPath -PassThru
         if ($receipt.result -cne 'passed') { throw 'Real compiler receipt failed.' }
-        & $PSCommandPath -OldPath $oldPath -MergedPath $path -LuaJitPath $LuaJitPath
+        foreach ($result in @($created, $applied, $retry, $recreated, $receipt)) {
+            if ($result.luajitIntegrity -cne $check.luajitIntegrity -or
+                ($LuaJitReceiptPath -and $result.luajitReceiptSha256Prefix -cne $check.luajitReceiptSha256Prefix)) {
+                throw 'Real compiler integrity evidence differs across workset operations.'
+            }
+        }
+        & $PSCommandPath -OldPath $oldPath -MergedPath $path -LuaJitPath $LuaJitPath -LuaJitReceiptPath $LuaJitReceiptPath
         $expected = '{title={en="Loadout Monitor",["zh-tw"]="配裝監控"},def_executioner={en="ES",["zh-tw"]="處"},highlight_shout={en="VoC",["zh-tw"]="吼"},new_option={en="New option",["zh-tw"]="新選項"}'
         foreach ($i in 1..4) { $expected += ',player_Feats_order_' + $i + '={en="Slot: ' + $i + '",["zh-tw"]="欄位：' + $i + '"}' }
         $expected += '}'
-        & $PSCommandPath -MergedPath $path -ExpectedLua $expected -LuaJitPath $LuaJitPath
+        & $PSCommandPath -MergedPath $path -ExpectedLua $expected -LuaJitPath $LuaJitPath -LuaJitReceiptPath $LuaJitReceiptPath
         $count++
 
         $guardPath = Join-Path $root 'different-guard.lua'
         $guard = [IO.File]::ReadAllText($oldPath).Replace('~= "table"', ('~= "ta' + [char]0x00AD + 'ble"'))
         [IO.File]::WriteAllText($guardPath, $guard)
-        $guardDoc = Get-LuaLocalizationDocument -Path $guardPath -SourceId runtime -LuaJitPath $LuaJitPath
+        $guardDoc = Get-LuaLocalizationDocument -Path $guardPath -SourceId runtime -LuaJitPath $LuaJitPath -LuaJitReceiptPath $LuaJitReceiptPath
         $guardProof = Get-LocalizationSourceCoverage $guardDoc
         if ($guardProof.keyPathsProven -or -not @($guardProof.blockedUnits | Where-Object reason -CEQ 'unsupported_generated_localization_key').Count) {
             throw 'Scanner proved a different Lua helper guard.'
         }
         $guardExpected = '{title={en="Loadout Monitor",["zh-tw"]="配裝監控"}'
         foreach ($i in 1..4) { $guardExpected += ',player_Feats_order_' + $i + '={en="Slot: ' + $i + '",["zh-tw"]="欄位：' + $i + '"}' }
-        & $PSCommandPath -MergedPath $guardPath -ExpectedLua ($guardExpected + '}') -LuaJitPath $LuaJitPath
+        & $PSCommandPath -MergedPath $guardPath -ExpectedLua ($guardExpected + '}') -LuaJitPath $LuaJitPath -LuaJitReceiptPath $LuaJitReceiptPath
         $count++
 
         $moodExpected = '{title={en="VFX Swapper",["zh-tw"]="特效切換"},' +
@@ -420,9 +431,9 @@ if ($SelfTest) {
             Remove-Item -LiteralPath $fixture.OutputPath
             $moodSource = if ($case.Mood) { $fixtureList.sourcePath } else { '' }
             if ($case.Mood) { $fixture.DynamicListMapPath = Join-Path $fixtures 'mood-map.json' }
-            & $PSCommandPath -MergedPath $fixtureOld -ExpectedLua $case.OldExpected -MoodSourcePath $moodSource -LuaJitPath $LuaJitPath
-            & $PSCommandPath -MergedPath $raw -ExpectedLua $case.NewExpected -MoodSourcePath $moodSource -LuaJitPath $LuaJitPath
-            $created = & (Join-Path $scripts 'New-LocalizationWorkset.ps1') @fixture -LuaJitPath $LuaJitPath -PassThru
+            & $PSCommandPath -MergedPath $fixtureOld -ExpectedLua $case.OldExpected -MoodSourcePath $moodSource -LuaJitPath $LuaJitPath -LuaJitReceiptPath $LuaJitReceiptPath
+            & $PSCommandPath -MergedPath $raw -ExpectedLua $case.NewExpected -MoodSourcePath $moodSource -LuaJitPath $LuaJitPath -LuaJitReceiptPath $LuaJitReceiptPath
+            $created = & (Join-Path $scripts 'New-LocalizationWorkset.ps1') @fixture -LuaJitPath $LuaJitPath -LuaJitReceiptPath $LuaJitReceiptPath -PassThru
             if ($created.status -cne 'ready') { throw "Scanner blocked an ordinal restoration fixture: $($case.Key)" }
             $w = Get-Content -LiteralPath $fixture.OutputPath -Raw | ConvertFrom-Json -AsHashtable
             $unit = $w.units | Where-Object { [string]::Equals($_.key, $case.Key) }
@@ -430,11 +441,11 @@ if ($SelfTest) {
                 (-not $case.Mood -and $null -ne $unit.new.zhTwExpression)) {
                 throw "Scanner overlooked a Lua string difference: $($case.Key)"
             }
-            $applied = & (Join-Path $scripts 'Apply-LocalizationWorkset.ps1') -WorksetPath $fixture.OutputPath -LuaJitPath $LuaJitPath -PassThru
+            $applied = & (Join-Path $scripts 'Apply-LocalizationWorkset.ps1') -WorksetPath $fixture.OutputPath -LuaJitPath $LuaJitPath -LuaJitReceiptPath $LuaJitReceiptPath -PassThru
             $receipt = & (Join-Path $scripts 'Test-LocalizationWorksetReceipt.ps1') -WorksetPath $fixture.OutputPath -NewPath $raw -MergedPath $path `
-                -RepositoryRoot $repo -ExpectedBaseOid $fixture.BaseOid -ExpectedModRelativePath 'mods/Example' -LuaJitPath $LuaJitPath -PassThru
+                -RepositoryRoot $repo -ExpectedBaseOid $fixture.BaseOid -ExpectedModRelativePath 'mods/Example' -LuaJitPath $LuaJitPath -LuaJitReceiptPath $LuaJitReceiptPath -PassThru
             if ($applied.editCount -ne 1 -or $receipt.result -cne 'passed') { throw "Ordinal restoration did not verify: $($case.Key)" }
-            & $PSCommandPath -MergedPath $path -ExpectedLua $case.OldExpected -MoodSourcePath $moodSource -LuaJitPath $LuaJitPath
+            & $PSCommandPath -MergedPath $path -ExpectedLua $case.OldExpected -MoodSourcePath $moodSource -LuaJitPath $LuaJitPath -LuaJitReceiptPath $LuaJitReceiptPath
             $count++
         }
         "passed LuaJIT standalone syntax/binding/runtime cases: $count"
@@ -522,7 +533,7 @@ print("verified "..count.." OLD zh-tw keys")
 '@
     }
     $program | Set-Content -LiteralPath $harness -Encoding utf8
-    & $LuaJitPath -E $harness $(if ($OldPath) { $OldPath } else { '-' }) $MergedPath $(if ($MoodSourcePath) { $MoodSourcePath } else { '-' })
+    & ([IO.Path]::GetFullPath($LuaJitPath)) -E $harness $(if ($OldPath) { $OldPath } else { '-' }) $MergedPath $(if ($MoodSourcePath) { $MoodSourcePath } else { '-' })
     if ($LASTEXITCODE -ne 0) { throw "LuaJIT survival check failed (exit $LASTEXITCODE)." }
 }
 finally { Remove-Item -LiteralPath $harness -Force -ErrorAction SilentlyContinue }
