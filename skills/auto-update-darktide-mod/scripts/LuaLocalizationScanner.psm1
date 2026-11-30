@@ -49,50 +49,216 @@ function Get-LuaJitVersion {
     }
 }
 
-function Test-LuaJitTool {
-    param([string] $LuaJitPath, [int] $TimeoutMilliseconds = 5000)
+function Test-LuaJitVersionToken {
+    param([string] $Version, [string] $Expected)
+    -not [string]::IsNullOrEmpty($Version) -and $Version.StartsWith($Expected, [StringComparison]::Ordinal) -and
+        ($Version.Length -eq $Expected.Length -or [char]::IsWhiteSpace($Version[$Expected.Length]))
+}
+
+function Assert-UniqueReceiptJsonMembers {
+    param([Text.Json.JsonElement] $Element)
+    if ($Element.ValueKind -eq [Text.Json.JsonValueKind]::Object) {
+        $names = [Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
+        foreach ($property in $Element.EnumerateObject()) {
+            if (-not $names.Add($property.Name)) { throw 'Install receipt contains a duplicate JSON member.' }
+            Assert-UniqueReceiptJsonMembers $property.Value
+        }
+    }
+    elseif ($Element.ValueKind -eq [Text.Json.JsonValueKind]::Array) {
+        foreach ($item in $Element.EnumerateArray()) { Assert-UniqueReceiptJsonMembers $item }
+    }
+}
+
+function Get-ReceiptString {
+    param([Text.Json.JsonElement] $Object, [string] $Name)
+    $value = [Text.Json.JsonElement]::new()
+    if ($Object.TryGetProperty($Name, [ref]$value) -and $value.ValueKind -eq [Text.Json.JsonValueKind]::String) {
+        $value.GetString()
+    }
+}
+
+function Assert-LuaJitReceiptFiles {
+    param([Text.Json.JsonElement] $Files, [string] $Directory, [string] $Executable, [StringComparison] $Comparison)
+    if ($Files.ValueKind -ne [Text.Json.JsonValueKind]::Object) { throw 'LuaJIT receipt files must be a JSON object.' }
+    $comparer = if ($Comparison -eq [StringComparison]::OrdinalIgnoreCase) { [StringComparer]::OrdinalIgnoreCase } else { [StringComparer]::Ordinal }
+    $remaining = [Collections.Generic.Dictionary[string, string]]::new($comparer)
+    foreach ($entry in $Files.EnumerateObject()) {
+        if ($entry.Name -cmatch '[\\:\x00-\x1f]|(?:\A|/)\.{1,2}(?:/|\z)|\A/|//|/\z|\A\z' -or
+            $entry.Value.ValueKind -ne [Text.Json.JsonValueKind]::String -or
+            $entry.Value.GetString() -cnotmatch '\A[0-9a-f]{64}\z' -or
+            -not $remaining.TryAdd($entry.Name, $entry.Value.GetString())) {
+            throw 'LuaJIT receipt files contains an invalid path, hash or duplicate filesystem path.'
+        }
+    }
+
+    $pending = [Collections.Generic.Stack[string]]::new()
+    $pending.Push($Directory)
+    while ($pending.Count -gt 0) {
+        foreach ($item in Get-ChildItem -LiteralPath $pending.Pop() -Force -ErrorAction Stop) {
+            if (($item.Attributes -band [IO.FileAttributes]::ReparsePoint) -ne 0 -or $item.LinkType) {
+                throw 'LuaJIT companion paths cannot contain reparse points or links.'
+            }
+            if ($item.FullName.Equals($Executable, $Comparison)) { continue }
+            if ($item.PSIsContainer) { $pending.Push($item.FullName); continue }
+            $relative = [IO.Path]::GetRelativePath($Directory, $item.FullName).Replace([IO.Path]::DirectorySeparatorChar, '/')
+            $expectedSha = ''
+            if (-not $remaining.Remove($relative, [ref]$expectedSha)) { throw "Unlisted LuaJIT companion file: $relative" }
+            $actualSha = (Get-FileHash -LiteralPath $item.FullName -Algorithm SHA256).Hash
+            if (-not [string]::Equals($actualSha, $expectedSha, [StringComparison]::OrdinalIgnoreCase)) {
+                throw "SHA-256 mismatch for LuaJIT companion file: $relative"
+            }
+        }
+    }
+    if ($remaining.Count -gt 0) { throw 'One or more LuaJIT companion files listed in the receipt are missing.' }
+}
+
+function Get-LuaJitInstallIntegrity {
+    param([string] $LuaJitPath, [string] $LuaJitReceiptPath)
+    $result = [ordered]@{
+        reason = ''
+        actual = ''
+        executable = ''
+        evidence = [ordered]@{ luajitIntegrity = 'none (no receipt supplied)' }
+    }
+    if ([string]::IsNullOrEmpty($LuaJitReceiptPath)) { return $result }
     $pin = Get-LuaJitPin
+    $result.evidence.luajitIntegrity = 'blocked (receipt verification failed)'
+    $receipt = $null
+    try {
+        $result.reason = 'integrity_receipt_unreadable'
+        if (-not [IO.Path]::IsPathFullyQualified($LuaJitReceiptPath)) { throw 'LuaJitReceiptPath must be an absolute file path.' }
+        $receiptPath = [IO.Path]::GetFullPath($LuaJitReceiptPath)
+        if ((Test-PortableReparseItem -Path $receiptPath -Label 'LuaJIT install receipt') -or
+            -not (Test-Path -LiteralPath $receiptPath -PathType Leaf)) {
+            throw 'LuaJIT install receipt must be an existing file without symlinks or reparse points.'
+        }
+        [byte[]]$receiptBytes = Read-LuaScannerFileBytes -Path $receiptPath -MaximumBytes 64KB
+        $result.reason = 'integrity_receipt_invalid_json'
+        $json = [Text.UTF8Encoding]::new($false, $true).GetString($receiptBytes)
+        if ($json.StartsWith([char]0xfeff)) { $json = $json.Substring(1) }
+        $receipt = [Text.Json.JsonDocument]::Parse($json)
+        Assert-UniqueReceiptJsonMembers $receipt.RootElement
+        $luaJit = [Text.Json.JsonElement]::new()
+        if ($receipt.RootElement.ValueKind -ne [Text.Json.JsonValueKind]::Object -or
+            -not $receipt.RootElement.TryGetProperty('luajit', [ref]$luaJit) -or
+            $luaJit.ValueKind -ne [Text.Json.JsonValueKind]::Object) {
+            throw 'Install receipt must be a JSON object containing a luajit object.'
+        }
+        $result.reason = 'integrity_receipt_commit_mismatch'
+        if (-not [string]::Equals((Get-ReceiptString $luaJit 'commit'), $pin.commit, [StringComparison]::Ordinal)) {
+            throw 'LuaJIT receipt commit differs from the source pin.'
+        }
+        $result.reason = 'integrity_receipt_version_mismatch'
+        if (-not (Test-LuaJitVersionToken (Get-ReceiptString $luaJit 'version') $Pin.expectedVersion)) {
+            throw 'LuaJIT receipt version differs from the pinned version token.'
+        }
+        $result.reason = 'integrity_receipt_executable_missing'
+        if ([string]::IsNullOrWhiteSpace($LuaJitPath)) { throw 'LuaJitReceiptPath requires an explicit -LuaJitPath executable.' }
+        $result.reason = 'integrity_receipt_location_mismatch'
+        if (-not [IO.Path]::IsPathFullyQualified($LuaJitPath)) { throw 'LuaJitPath must be an absolute executable path.' }
+        $executable = [IO.Path]::GetFullPath($LuaJitPath)
+        if ($IsWindows -and $executable.StartsWith('\\?\', [StringComparison]::Ordinal)) {
+            $drivePath = $executable.Substring(4)
+            if ($drivePath -cnotmatch '\A[A-Za-z]:\\' -or
+                -not [string]::Equals($drivePath, [IO.Path]::GetFullPath($drivePath), [StringComparison]::Ordinal)) {
+                throw 'Extended LuaJIT executable paths must name a normalized drive path.'
+            }
+            $executable = $drivePath
+        }
+        if (Test-PortableReparseItem -Path $executable -Label 'LuaJIT compiler') { throw 'LuaJIT executable path contains a symlink or reparse point.' }
+        if (-not (Test-Path -LiteralPath $executable -PathType Leaf)) {
+            $result.reason = 'integrity_receipt_executable_missing'
+            throw 'LuaJIT executable is missing.'
+        }
+        $directory = Join-Path ([IO.Path]::GetDirectoryName($receiptPath)) "luajit/$($Pin.commit)"
+        $name = if ($IsWindows) { 'luajit.exe' } else { 'luajit' }
+        $comparison = Get-PortablePathComparison -Paths @($executable)
+        if (-not $executable.Equals((Join-Path $directory $name), $comparison)) {
+            throw 'LuaJIT executable is outside the pinned install location beside the receipt.'
+        }
+        $result.reason = 'integrity_receipt_sha256_mismatch'
+        $sha = Get-ReceiptString $luaJit 'sha256'
+        if ($sha -cnotmatch '\A[0-9a-f]{64}\z') { throw 'LuaJIT receipt SHA-256 must be 64 lowercase hexadecimal digits.' }
+        $actualSha = (Get-FileHash -LiteralPath $executable -Algorithm SHA256).Hash
+        if (-not [string]::Equals($actualSha, $sha, [StringComparison]::OrdinalIgnoreCase)) {
+            throw 'LuaJIT executable SHA-256 differs from its install receipt.'
+        }
+        $files = [Text.Json.JsonElement]::new()
+        $companions = 'unchecked (receipt has no files table)'
+        if ($luaJit.TryGetProperty('files', [ref]$files)) {
+            $result.reason = 'integrity_receipt_files_mismatch'
+            Assert-LuaJitReceiptFiles $files $directory $executable $comparison
+            $companions = 'verified (receipt files match install directory)'
+        }
+        $result.reason = ''
+        $result.executable = $executable
+        $result.evidence.luajitIntegrity = 'verified (receipt sha256 matches executable)'
+        $result.evidence.luajitReceiptSha256Prefix = $sha.Substring(0, 12)
+        $result.evidence.luajitCompanions = $companions
+        $result.evidence.luajitIntegrityScope = 'Checks for replacement or damage after install. The receipt carries no MOD #439 build provenance.'
+    }
+    catch {
+        $result.actual = $_.Exception.Message
+    }
+    finally { if ($null -ne $receipt) { $receipt.Dispose() } }
+    $result
+}
+
+function Test-LuaJitTool {
+    param([string] $LuaJitPath, [int] $TimeoutMilliseconds = 5000, [string] $LuaJitReceiptPath)
+    $pin = Get-LuaJitPin
+    $integrity = Get-LuaJitInstallIntegrity -LuaJitPath $LuaJitPath -LuaJitReceiptPath $LuaJitReceiptPath
     $reason = 'syntax_unverified_luajit_unavailable'
     $actual = 'No explicit -LuaJitPath executable.'
-    if (-not [string]::IsNullOrWhiteSpace($LuaJitPath)) {
+    $executable = ''
+    if ($integrity.reason) {
+        $reason = $integrity.reason
+        $actual = $integrity.actual
+    }
+    elseif (-not [string]::IsNullOrWhiteSpace($LuaJitPath)) {
         try {
             # A bare command name is never resolved through PATH.
             if (-not [IO.Path]::IsPathFullyQualified($LuaJitPath)) { throw 'LuaJitPath must be an absolute executable path.' }
-            if (Test-PortableReparseItem -Path $LuaJitPath -Label 'LuaJIT compiler') {
+            $probePath = if ($LuaJitReceiptPath) { $integrity.executable } else { $LuaJitPath }
+            if (Test-PortableReparseItem -Path $probePath -Label 'LuaJIT compiler') {
                 $reason = 'syntax_unverified_luajit_unsafe_path'
                 $actual = 'Executable path contains a symlink or reparse point.'
             }
-            elseif (Test-Path -LiteralPath $LuaJitPath -PathType Leaf) {
+            elseif (Test-Path -LiteralPath $probePath -PathType Leaf) {
                 $reason = 'syntax_unverified_compiler_failed'
-                $actual = Get-LuaJitVersion -LuaJitPath $LuaJitPath -TimeoutMilliseconds $TimeoutMilliseconds
-                if ($actual -cmatch ('^' + [regex]::Escape($pin.expectedVersion) + '(?:\s|$)')) { $reason = '' }
+                $executable = [IO.Path]::GetFullPath($probePath)
+                $actual = Get-LuaJitVersion -LuaJitPath $probePath -TimeoutMilliseconds $TimeoutMilliseconds
+                if (Test-LuaJitVersionToken $actual $pin.expectedVersion) { $reason = '' }
                 else { $reason = 'syntax_unverified_luajit_version_mismatch' }
             }
         }
         catch { $actual = $_.Exception.Message }
     }
     # Match the standard test-environment check shape; keep the named scanner reason in id.
-    [pscustomobject][ordered]@{
+    $result = [ordered]@{
         id = if ($reason) { $reason } else { 'luajit' }
         status = if ($reason) { 'blocked' } else { 'pass' }
         expected = "$($pin.expectedVersion); commit $($pin.commit)"
         actual = $actual
         remediation = if ($reason) { Get-LuaJitRemediation } else { '' }
+        executablePath = $executable
     }
+    foreach ($field in $integrity.evidence.Keys) { $result[$field] = $integrity.evidence[$field] }
+    [pscustomobject]$result
 }
 
 function Invoke-LuaSyntaxCompiler {
-    param([byte[]] $Bytes, [ValidateRange(1, 60000)][int] $TimeoutMilliseconds = 5000, [string] $LuaJitPath)
+    param([byte[]] $Bytes, [ValidateRange(1, 60000)][int] $TimeoutMilliseconds = 5000, [string] $LuaJitPath, [string] $LuaJitReceiptPath)
     # Only the fixed driver runs. Source travels as bytes on stdin and load's
     # text-only mode compiles it without ever invoking the returned function.
     $process = $null
     try {
-        $check = Test-LuaJitTool -LuaJitPath $LuaJitPath -TimeoutMilliseconds $TimeoutMilliseconds
+        $check = Test-LuaJitTool -LuaJitPath $LuaJitPath -LuaJitReceiptPath $LuaJitReceiptPath -TimeoutMilliseconds $TimeoutMilliseconds
         if (-not [string]::Equals($check.status, 'pass')) {
             Write-Warning "$($check.id): $($check.actual) $($check.remediation)"
             return $check.id
         }
-        $executable = [IO.Path]::GetFullPath($LuaJitPath)
+        $executable = $check.executablePath
         $start = [Diagnostics.ProcessStartInfo]::new()
         $start.FileName = $executable
         $start.WorkingDirectory = [IO.Path]::GetDirectoryName($executable)
@@ -132,15 +298,48 @@ function Invoke-LuaSyntaxCompiler {
 }
 
 function Get-LuaSyntaxStatus {
-    param([byte[]] $Bytes, [scriptblock] $SyntaxCompilerForTest, [string] $LuaJitPath)
+    param([byte[]] $Bytes, [scriptblock] $SyntaxCompilerForTest, [string] $LuaJitPath, [string] $LuaJitReceiptPath)
     # This injection is an explicit in-process test API, never serialized or
     # recovered from worksets, receipts, source text or environment variables.
     try {
-        $status = if ($null -ne $SyntaxCompilerForTest) { & $SyntaxCompilerForTest $Bytes } else { Invoke-LuaSyntaxCompiler $Bytes -LuaJitPath $LuaJitPath }
+        if ($null -ne $SyntaxCompilerForTest -and $LuaJitReceiptPath) {
+            $integrity = Get-LuaJitInstallIntegrity -LuaJitPath $LuaJitPath -LuaJitReceiptPath $LuaJitReceiptPath
+            if ($integrity.reason) { return $integrity.reason }
+        }
+        $status = if ($null -ne $SyntaxCompilerForTest) { & $SyntaxCompilerForTest $Bytes }
+            else { Invoke-LuaSyntaxCompiler $Bytes -LuaJitPath $LuaJitPath -LuaJitReceiptPath $LuaJitReceiptPath }
         if ($status -is [string] -and @('valid', 'syntax_invalid', 'syntax_unverified_luajit_unavailable',
-            'syntax_unverified_luajit_version_mismatch', 'syntax_unverified_luajit_unsafe_path', 'syntax_unverified_timeout', 'syntax_unverified_compiler_failed').Contains($status)) { return $status }
+            'syntax_unverified_luajit_version_mismatch', 'syntax_unverified_luajit_unsafe_path', 'syntax_unverified_timeout', 'syntax_unverified_compiler_failed',
+            'integrity_receipt_unreadable', 'integrity_receipt_invalid_json', 'integrity_receipt_commit_mismatch', 'integrity_receipt_version_mismatch',
+            'integrity_receipt_executable_missing', 'integrity_receipt_location_mismatch', 'integrity_receipt_sha256_mismatch',
+            'integrity_receipt_files_mismatch').Contains($status)) { return $status }
     } catch { }
     'syntax_unverified_compiler_failed'
+}
+
+function Get-LuaJitScanIntegrityReason {
+    param([Collections.IDictionary[]] $Documents)
+    foreach ($document in $Documents) {
+        foreach ($reason in @($document['documentBlockedReasons']) + @($document['blockedReason'])) {
+            if ($reason -and $reason.StartsWith('integrity_receipt_', [StringComparison]::Ordinal)) { return $reason }
+        }
+    }
+}
+
+function Assert-LuaJitIntegrity {
+    param([string] $Reason, [string] $Detail)
+    if ($Reason) {
+        $message = "Localization source coverage BLOCKED: $Reason"
+        if ($Detail) { $message += ". $Detail" }
+        $failure = [InvalidOperationException]::new($message)
+        $failure.Data['luajitIntegrityReason'] = $Reason
+        throw $failure
+    }
+}
+
+function Assert-LuaJitScanIntegrity {
+    param([Collections.IDictionary] $Document)
+    Assert-LuaJitIntegrity (Get-LuaJitScanIntegrityReason $Document)
 }
 
 function Invoke-LuaScannerHeartbeat {
@@ -171,12 +370,18 @@ function Find-LuaDelimiterIndex {
 }
 
 function Read-LuaScannerFileBytes {
-    param([Parameter(Mandatory)][string] $Path)
+    param([Parameter(Mandatory)][string] $Path, [long] $MaximumBytes = [long]::MaxValue)
     $source = [IO.File]::Open($Path, [IO.FileMode]::Open, [IO.FileAccess]::Read, [IO.FileShare]::Read)
     $memory = [IO.MemoryStream]::new()
     try {
-        $buffer = [byte[]]::new(1MB)
-        while (($readCount = $source.Read($buffer, 0, $buffer.Length)) -gt 0) {
+        $buffer = [byte[]]::new([int][Math]::Min([long]1MB, $MaximumBytes))
+        while ($true) {
+            $remaining = $MaximumBytes - $memory.Length
+            # Read at most one byte beyond the limit so a full receipt can still reach EOF.
+            $requested = [int][Math]::Min([long]($buffer.Length - 1), $remaining) + 1
+            $readCount = $source.Read($buffer, 0, $requested)
+            if ($readCount -eq 0) { break }
+            if ($readCount -gt $remaining) { throw "LuaJIT install receipt exceeds $MaximumBytes bytes." }
             $memory.Write($buffer, 0, $readCount)
             Invoke-LuaScannerHeartbeat
         }
@@ -2826,7 +3031,8 @@ function Get-LuaLocalizationDocument {
         [scriptblock] $SyntaxCompilerForTest,
         [string] $LuaJitPath,
         [Collections.IDictionary] $ReviewedLocator,
-        [string[]] $MoodNames = @()
+        [string[]] $MoodNames = @(),
+        [string] $LuaJitReceiptPath
     )
     $previousHeartbeatAction = $script:luaScannerHeartbeatAction
     $previousHeartbeatProgress = $script:luaScannerHeartbeatProgress
@@ -2841,7 +3047,7 @@ function Get-LuaLocalizationDocument {
             $Bytes = Read-LuaScannerFileBytes -Path $fullPath
         }
         $bytes = $Bytes
-        $syntaxStatus = Get-LuaSyntaxStatus $bytes $SyntaxCompilerForTest -LuaJitPath $LuaJitPath
+        $syntaxStatus = Get-LuaSyntaxStatus $bytes $SyntaxCompilerForTest -LuaJitPath $LuaJitPath -LuaJitReceiptPath $LuaJitReceiptPath
         $bomLength = if ($bytes.Length -ge 3 -and $bytes[0] -eq 0xEF -and $bytes[1] -eq 0xBB -and $bytes[2] -eq 0xBF) { 3 } else { 0 }
         $encoding = [Text.UTF8Encoding]::new($false, $true)
         try { $text = $encoding.GetString($bytes, $bomLength, $bytes.Length - $bomLength) }
@@ -3330,4 +3536,4 @@ function ConvertFrom-LuaQuotedLiteral {
     ConvertFrom-LuaKeyString -Literal $Expression -RequireUtf8
 }
 
-Export-ModuleMember -Function Get-LuaLocalizationDocument, Test-LuaTableFieldAssignment, Test-LuaNonStringTokenSequence, ConvertFrom-LuaQuotedLiteral, Test-LuaLocalizationUnitInRootNamespace, Get-LuaMoodListKeys
+Export-ModuleMember -Function Get-LuaLocalizationDocument, Test-LuaTableFieldAssignment, Test-LuaNonStringTokenSequence, ConvertFrom-LuaQuotedLiteral, Test-LuaLocalizationUnitInRootNamespace, Get-LuaMoodListKeys, Get-LuaJitInstallIntegrity, Assert-LuaJitIntegrity, Get-LuaJitScanIntegrityReason, Assert-LuaJitScanIntegrity

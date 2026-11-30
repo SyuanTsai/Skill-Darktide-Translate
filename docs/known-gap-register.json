@@ -94,19 +94,20 @@
       "status": "open",
       "introducedIn": "SYP-700 Skill #70 (b955d06) / MOD #439 pinned build",
       "version": "0.7.1 + Unreleased SYP-700 changes",
-      "scope": "MOD #439 pinned 建置及 Skill 的 LuaJIT 版本辨識。",
+      "scope": "MOD #439 pinned 建置、Skill 的 LuaJIT 版本辨識，以及 `-LuaJitReceiptPath` 完整性檢查的適用路徑（本機安裝 vs CI）。",
       "withinPromisedScope": null,
       "defenseEvidenceAppliesTo": null,
-      "failClosedBoundary": "-LuaJitPath 缺失、無法執行或 luajit -v 版本不符時 BLOCKED。",
+      "failClosedBoundary": "-LuaJitPath 缺失、無法執行或 luajit -v 版本不符時 BLOCKED。提供 `-LuaJitReceiptPath` 時，receipt 的 commit、version、執行檔實際 SHA-256、位置綁定與 files 表任一不符即 BLOCKED（integrity_receipt_*）。未提供時行為不變，並標示「無完整性證據」。",
       "independentDefenses": [
-        "MOD #439 pinned 建置流程核對 checkout HEAD 與版本標頭，本機安裝收據記錄實際二進位摘要。"
+        "MOD #439 pinned 建置流程核對 checkout HEAD 與版本標頭，本機安裝收據記錄實際二進位摘要。",
+        "Skill 選用的 `-LuaJitReceiptPath`（本 PR）驗證本機安裝收據與執行檔一致，只證明安裝後未被替換或損毀，不是來源證明。"
       ],
       "limitDisclosure": "skills/auto-update-darktide-mod/references/localization-coverage.md#known-limitations；skills/auto-update-darktide-mod/references/localization-coverage.md#luajit-pin-and-local-manual-installation；docs/known-gap-acceptance.md",
       "trackingIssue": "SYP-718",
-      "reviewCondition": "SYP-718 補齊建置產物摘要驗證證據並裁決、Skill VERSION 變動，或同一家族連續三輪複審出現新 P1／P2 時複查。",
+      "reviewCondition": "日後出現獨立來源的二進位雜湊或簽章（例如發布的簽章產物或可重現建置的獨立見證）、CI 的 LuaJIT 改由有獨立證據的來源提供、Skill VERSION 變動，或同一家族連續三輪複審出現新 P1／P2 時複查。",
       "sample": "assets/luajit-pin.json 的 commit 為 3bfb8fa4ab970b36d42d108ead04e92341c49998，expectedVersion 為 LuaJIT 2.1.1795687819。",
-      "currentState": "assets/luajit-pin.json 的 expectedSha256: null，建置產物的預期摘要比對為 NOT VERIFIED。",
-      "expected": "建置產物須有可驗證摘要，不符即阻擋。版本或來源 commit 不符時也須阻擋。"
+      "currentState": "assets/luajit-pin.json 的 expectedSha256: null（二進位雜湊不可攜）。本機安裝路徑可用 receipt 取得完整性證據；**CI 路徑沒有完整性證據**：MOD #439 的 setup-luajit action 只建置、比對版本前綴並以 actions/cache 快取，不產出 receipt；即使補寫 receipt，它與快取二進位同源，只是自證，不提供獨立保證，故協調者決定不改該 action。",
+      "expected": "建置產物須有獨立來源可驗證的摘要或簽章，不符即阻擋；在此之前 CI 路徑維持「無完整性證據」並如實標示，本機路徑以 receipt 驗證安裝後完整性。版本或來源 commit 不符時也須阻擋。"
     },
     {
       "id": "skill-local-luajit-installer",
@@ -179,19 +180,20 @@
       "status": "open",
       "introducedIn": "SYP-700 MOD #438 (c8f055f)",
       "version": "0.7.1 + Unreleased SYP-700 changes",
-      "scope": "MOD #438 遇到由動態代理值構成的翻譯表達式。",
+      "scope": "MOD localization_lint 遇到由動態代理值（proxy）構成的欄位、被迭代的動態來源，或手動 MOD PR（不經 Skill 自動更新流程）。",
       "withinPromisedScope": false,
       "defenseEvidenceAppliesTo": null,
-      "rationale": "真實 vfx_swapper 的動態值寫法可觸發警告後略過。尚未驗證其他獨立防線能阻擋同一失敗樣本，依 reported 與 unverified-defense 重疊時較嚴的分級列為 P1。",
-      "failClosedBoundary": "#438 的 proxy 警告與略過一律為 NOT VERIFIED。若個案要求證明該值存續，缺可比較的實載證據就 BLOCKED，交人工處理。",
+      "rationale": "MOD #444（merge 48783dd）後：每次 lint 結束印出「已驗證／NOT VERIFIED／失敗」摘要與逐項 NOT VERIFIED（含 OLD 診斷）、Actions 註解與步驟摘要，並提供選用的 --strict-dynamic（對被改動檔案內全部 NOT VERIFIED 失敗）。但預設模式在只有 NOT VERIFIED 時仍退出碼 0（警告後繼續，continuesAfterWarning 維持 true），一般 MOD 寫法（AutoBlitz 的 cf(..., Color[...])、debuff_indicator 的 pairs(Breeds)、LoadoutMonitor 的 datalookup）仍會觸發；手動 MOD PR 沒有 Skill 文件級允許清單防線，故依 reported 與 unverified-defense 重疊時較嚴的分級維持 P1。",
+      "failClosedBoundary": "NOT VERIFIED 是略過，不是通過。預設模式僅提供可觀測性；啟用 --strict-dynamic 時被改動檔案內任何 NOT VERIFIED 使檢查失敗。Skill 自動更新流程對不支援的動態形狀以文件級允許清單 BLOCKED。",
       "independentDefenses": [
-        "Skill 文件級允許清單獨立阻擋不支援的動態形狀。MOD #438 仍比對同檔可比較的既有繁中。"
+        "Skill 文件級允許清單對自動更新流程獨立阻擋不支援的動態形狀（PR #70／#73／#75）；手動 MOD PR 無此防線。",
+        "MOD #444 提供 NOT VERIFIED 摘要、Actions 註解與選用的 --strict-dynamic；預設不啟用，且 CI 必要檢查設定尚未查證。"
       ],
       "limitDisclosure": "skills/auto-update-darktide-mod/references/localization-coverage.md#known-limitations；docs/known-gap-acceptance.md",
       "trackingIssue": "SYP-718",
-      "reviewCondition": "SYP-718 補齊動態 proxy 的逐 key 驗收證據並裁決、Skill VERSION 變動，或同一家族連續三輪複審出現新 P1／P2 時複查。",
-      "sample": "以 vfx_swapper 的 \"停用 \" .. (mood_names_zh_tw[mood_type] or label) 在 #438 的 LuaJIT 比對中遇到 proxy 值的案例，來源見 localization-coverage.md。",
-      "expected": "警告或略過不得算存續通過。可取得真實字串時逐 key 比對；無法取得時記錄具體未驗證 key。"
+      "reviewCondition": "MOD CI 啟用 --strict-dynamic 並查證遠端必要檢查設定、或使用者依制度具名縮小承諾範圍至 Skill 自動更新流程並補齊 Skill 掃描器對真實樣本的 BLOCKED 實證、Skill VERSION 變動，或同一家族連續三輪複審出現新 P1／P2 時複查。",
+      "sample": "AutoBlitz_localization.lua 的 cf(\"…\", Color[…]) 動態英文、debuff_indicator 的 pairs(Breeds)／ipairs(Color.list)、LoadoutMonitor 的 mod:io_dofile(\"…_lookup\") 後 pairs(datalookup.class_index)；舊樣本 vfx_swapper 的 mood 對照已由 Skill #73（dynamic-mood-keys）覆蓋。",
+      "expected": "警告或略過不得算存續通過：摘要必須明示 NOT VERIFIED 數量與項目；啟用 --strict-dynamic 時失敗；可取得真實字串時逐 key 比對。"
     },
     {
       "id": "mod-ci-missing-zh-tw",
@@ -294,6 +296,87 @@
       "trackingIssue": "SYP-718",
       "withinPromisedScope": null,
       "defenseEvidenceAppliesTo": null
+    },
+    {
+      "id": "lint-proxy-length-and-io-dofile-generators",
+      "title": "localization_lint 對 #proxy 與 io_dofile 輔助產生器靜默零列",
+      "direction": "wrong-pass",
+      "class": "silent",
+      "trigger": "ordinary",
+      "defenseStatus": "missing-or-unverified",
+      "severity": "P1",
+      "status": "open",
+      "scope": "沙盒中 `#proxy`、以 io_dofile 回傳的 proxy 驅動的迴圈與合併產生器。",
+      "rationale": "Lua 5.1／LuaJIT 無法對一般表的長度運算掛鉤，`#proxy` 靜默為 0，依賴它的產生迴圈與 io_dofile 輔助產生器不產生任何列也不留診斷（AGY 於 PR #444 裁決指出，真實 MOD 可觸發）。手動 MOD PR 無獨立阻擋實證，故 P1，不得容納。",
+      "failClosedBoundary": "README 已揭露；Skill 自動更新流程對非常數迴圈上界與 io_dofile 混合載入器 BLOCKED。",
+      "reviewCondition": "MOD 端以語法感知或沙盒改造補齊診斷並驗收、MOD CI 啟用嚴格模式並查證必要檢查、Skill VERSION 變動，或同一家族連續三輪複審出現新 P1／P2 時複查。",
+      "sample": "for i = 1, #Unknown.rows do loc[...] = {en = ...} end，或以 mod:io_dofile(...) 結果驅動的產生器。",
+      "expected": "至少輸出 NOT VERIFIED，嚴格模式失敗。",
+      "family": "mod-runtime-survival",
+      "origin": "SYP-718 / MOD #444 異源決策（AGY）",
+      "introducedIn": "SYP-718 MOD #444 (48783dd)",
+      "version": "0.7.1 + Unreleased SYP-700 changes",
+      "withinPromisedScope": false,
+      "defenseEvidenceAppliesTo": null,
+      "limitDisclosure": "scripts/localization_lint/README.md；docs/known-gap-acceptance.md",
+      "trackingIssue": "SYP-718",
+      "independentDefenses": [
+        "Skill 文件級允許清單對自動更新流程獨立阻擋不支援的形狀；手動 MOD PR 無此防線。"
+      ]
+    },
+    {
+      "id": "lint-iterator-identity-and-native-iterator-bypass",
+      "title": "localization_lint 對迭代器身分判斷與原生迭代器繞過診斷",
+      "direction": "wrong-pass",
+      "class": "silent",
+      "trigger": "rare-or-adversarial",
+      "defenseStatus": "missing-or-unverified",
+      "severity": "P2",
+      "status": "open",
+      "scope": "沙盒 pairs/ipairs/next 診斷包裝：`iter ~= next` 判斷、抽出的原生迭代器迭代動態來源、`table.foreach`／`table.foreachi`。",
+      "rationale": "需刻意或罕見寫法才會繞過；尚無獨立防線對同一失敗樣本實際阻擋的證據，故維持 P2／open，不得容納。",
+      "failClosedBoundary": "README 已揭露；Skill 自動更新流程對非白名單迴圈形式與 table.foreach* BLOCKED（未對樣本實跑，NOT VERIFIED）。",
+      "reviewCondition": "MOD 端補齊診斷或 Skill 掃描器對樣本實跑出 BLOCKED 證據、Skill VERSION 變動，或同一家族連續三輪複審出現新 P1／P2 時複查。",
+      "sample": "local iter = pairs({}); for k, v in iter, Unknown do ... end；table.foreach(Unknown, cb)。",
+      "expected": "記錄 NOT VERIFIED 並於嚴格模式失敗。",
+      "family": "mod-runtime-survival",
+      "origin": "SYP-718 / MOD #444 異源決策（AGY）",
+      "introducedIn": "SYP-718 MOD #444 (48783dd)",
+      "version": "0.7.1 + Unreleased SYP-700 changes",
+      "withinPromisedScope": false,
+      "defenseEvidenceAppliesTo": null,
+      "limitDisclosure": "scripts/localization_lint/README.md；docs/known-gap-acceptance.md",
+      "trackingIssue": "SYP-718",
+      "independentDefenses": [
+        "Skill 文件級允許清單對自動更新流程獨立阻擋不支援的形狀；手動 MOD PR 無此防線。"
+      ]
+    },
+    {
+      "id": "lint-string-method-provenance-loss",
+      "title": "字串方法語法使 proxy 來源標記遺失",
+      "direction": "wrong-pass",
+      "class": "silent",
+      "trigger": "rare-or-adversarial",
+      "defenseStatus": "missing-or-unverified",
+      "severity": "P2",
+      "status": "open",
+      "scope": "對動態 placeholder 值呼叫 `:gsub`／`:match` 等字串方法（走原生 string 元表）。",
+      "rationale": "清除控制字元標記後，proxy provenance 遺失，動態欄位被當成靜態字串驗證；觸發需特定寫法，無獨立防線實證，維持 P2／open。",
+      "failClosedBoundary": "README 已揭露；Skill 自動更新流程對非白名單方法呼叫 BLOCKED（NOT VERIFIED）。",
+      "reviewCondition": "MOD 端沙盒補齊字串方法的 provenance 傳遞並驗收、Skill VERSION 變動，或同一家族連續三輪複審出現新 P1／P2 時複查。",
+      "sample": "Unknown.label:gsub(\"x\", \"y\") 作為 en 或 zh-tw 欄位。",
+      "expected": "維持 proxy 並標示 NOT VERIFIED。",
+      "family": "mod-runtime-survival",
+      "origin": "SYP-718 / MOD #444 異源決策（AGY）",
+      "introducedIn": "SYP-718 MOD #444 (48783dd)",
+      "version": "0.7.1 + Unreleased SYP-700 changes",
+      "withinPromisedScope": false,
+      "defenseEvidenceAppliesTo": null,
+      "limitDisclosure": "scripts/localization_lint/README.md；docs/known-gap-acceptance.md",
+      "trackingIssue": "SYP-718",
+      "independentDefenses": [
+        "Skill 文件級允許清單對自動更新流程獨立阻擋不支援的形狀；手動 MOD PR 無此防線。"
+      ]
     }
   ]
 }

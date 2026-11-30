@@ -78,7 +78,11 @@ $scopedFiles = @($runtimePowerShellFiles)
 # is additionally confined to the caller-selected map directory before reading.
 # Test-LuaJitTool checks only the explicitly supplied absolute executable after
 # ancestor-aware PathSafety validation; the pin uses the existing guarded reader.
+# Receipt verification checks absolute receipt and executable paths after reparse
+# validation, then lists one directory at a time without descending into links.
 $reviewedPathnameCallAllowances = @'
+skills/auto-update-darktide-mod/scripts/LuaLocalizationScanner.psm1|Assert-LuaJitReceiptFiles|Get-ChildItem|1
+skills/auto-update-darktide-mod/scripts/LuaLocalizationScanner.psm1|Get-LuaJitInstallIntegrity|Test-Path|2
 skills/auto-update-darktide-mod/scripts/LuaLocalizationScanner.psm1|Test-LuaJitTool|Test-Path|1
 skills/auto-update-darktide-mod/scripts/LocalizationCoverage.psm1|Get-LocalizationDynamicListEvidence|IO.File::ReadAllBytes|2
 skills/auto-update-darktide-mod/scripts/LocalizationWorksetContract.psm1|Read-LocalizationRuleFile|Get-Item|1
