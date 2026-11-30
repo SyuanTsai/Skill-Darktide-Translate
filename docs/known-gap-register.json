@@ -197,18 +197,95 @@
       "status": "open",
       "introducedIn": "SYP-700 MOD #438 (c8f055f)",
       "version": "0.7.1 + Unreleased SYP-700 changes",
-      "scope": "MOD CI 對既有繁中欄位在 NEW 消失的必要失敗案例。",
+      "scope": "MOD CI 對 localization 繁中：既有繁中欄位於 NEW 消失（#438，InterT50 端到端），以及新增檔案／新增詞條／英文異動詞條缺有效 zh-tw（MOD #443）。",
       "withinPromisedScope": true,
       "defenseEvidenceAppliesTo": null,
-      "failClosedBoundary": "尚無可信的 MOD CI 負向結果時，該項驗收為 NOT VERIFIED；須完成驗收的放行維持 BLOCKED。",
+      "failClosedBoundary": "MOD CI 缺繁中的負向結果已有（#438 InterT50、#443 驗收測試）。遠端分支必要檢查（required check）設定尚未查證；動態 proxy 欄位與位置式表格只標 NOT VERIFIED，不算通過。須完成驗收的放行在必要檢查設定查證前維持 BLOCKED。",
       "independentDefenses": [
-        "Skill 端對可證明的 OLD／NEW key 重建繁中存續證據，Apply 與 Receipt 獨立重算。"
+        "Skill 端對可證明的 OLD／NEW key 重建繁中存續證據，Apply 與 Receipt 獨立重算。",
+        "MOD #438 的 localization_lint 對既有繁中消失失敗（InterT50 以真實 git 暫存倉庫與 CLI 驗收）。MOD #443（merge cc4a153）對新增檔案／新增詞條／英文異動詞條缺有效 zh-tw 失敗，附端到端驗收（真實 git 暫存倉庫、`--diff`／`--cached`、非零結束）、CI 的 lint 與 test job 通過；異源 AGY 決策 ACCEPT_WITH_CONDITIONS（獨立性標 unverified）且 6 項必修已完成。"
       ],
       "limitDisclosure": "skills/auto-update-darktide-mod/references/localization-coverage.md#known-limitations；docs/known-gap-acceptance.md",
       "trackingIssue": "SYP-718",
-      "reviewCondition": "SYP-718 補齊 MOD CI 負向結果及必要檢查設定證據並裁決、Skill VERSION 變動，或同一家族連續三輪複審出現新 P1／P2 時複查。",
-      "sample": "沿用 InterT74 的 hidden key 樣本。OLD 為 hidden={en=\"Hidden\",[\"zh-tw\"]=\"TW\"}，NEW 保留 hidden={en=\"Hidden\"}，只移除繁中欄位。",
-      "expected": "同一存續 key 的 NEW 缺繁中欄位時，MOD #438 CI 必須失敗並指出 hidden 及缺少的 zh-tw；補入持續執行的 CI 驗收案例。"
+      "reviewCondition": "SYP-718 查證遠端分支必要檢查設定並裁決、Skill VERSION 變動、MOD localization_lint 規則或 english_ok.json 機制變更，或同一家族連續三輪複審出現新 P1／P2 時複查。",
+      "sample": "沿用 InterT74 的 hidden key 樣本。OLD 為 hidden={en=\"Hidden\",[\"zh-tw\"]=\"TW\"}，NEW 保留 hidden={en=\"Hidden\"}，只移除繁中欄位；以及 NEW 新增詞條 added={en=\"Added\"} 無 zh-tw。",
+      "expected": "兩者皆使 MOD CI 的 localization_lint 失敗並指出 key 與缺少的 zh-tw。MOD #443 已補持續執行的 CI 驗收案例；待查證遠端分支必要檢查設定後才可結案。"
+    },
+    {
+      "id": "lint-nested-positional-en-row",
+      "title": "localization_lint 巢狀位置式子表名為 en 時漏檢",
+      "direction": "wrong-pass",
+      "class": "reported",
+      "continuesAfterWarning": false,
+      "trigger": "rare-or-adversarial",
+      "defenseStatus": "missing-or-unverified",
+      "severity": "P2",
+      "status": "open",
+      "scope": "MOD #443 的缺繁中檢查對 group={en={\"Alpha\"}, other={en=\"Other\",[\"zh-tw\"]=\"其他\"}} 形狀。",
+      "rationale": "巢狀位置式子表名為 en 與具名兄弟並存時，扁平化把它當成父詞條的英文欄位，僅印 NOT CHECKED 後放行。尚無獨立防線對同一樣本實際阻擋的證據，故維持 P2／open，不得容納。",
+      "failClosedBoundary": "該形狀只標 NOT CHECKED；其他形狀的缺繁中仍使檢查失敗。",
+      "reviewCondition": "SYP-718 修正扁平化區分子表形狀並補驗收、Skill VERSION 變動，或同一家族連續三輪複審出現新 P1／P2 時複查。",
+      "sample": "return {group={en={\"Alpha\"}, other={en=\"Other\",[\"zh-tw\"]=\"其他\"}}}，期望 return[\"group\"][\"en\"] 缺 zh-tw 失敗。",
+      "expected": "缺繁中的巢狀位置式列失敗並指出 key；反向的子表名為 [\"zh-tw\"] 不再被誤判為非字串。",
+      "family": "mod-runtime-survival",
+      "origin": "SYP-718 / MOD #443 異源決策（AGY）",
+      "introducedIn": "SYP-718 MOD #443 (cc4a153)",
+      "version": "0.7.1 + Unreleased SYP-700 changes",
+      "withinPromisedScope": false,
+      "defenseEvidenceAppliesTo": null,
+      "independentDefenses": [
+        "Skill 端文件級允許清單對自動更新流程獨立阻擋不支援的形狀；手動 PR 無此防線。"
+      ],
+      "limitDisclosure": "scripts/localization_lint/README.md；docs/known-gap-acceptance.md",
+      "trackingIssue": "SYP-718"
+    },
+    {
+      "id": "lint-comment-dynamic-prefix-false-block",
+      "title": "註解含動態 key 前綴使存續規則誤擋靜態新增詞條",
+      "direction": "false-block",
+      "class": "false-block",
+      "severity": "P3",
+      "status": "open",
+      "scope": "MOD #438 既有的動態 key 清單規則對原始位元組掃描前綴，含註解。",
+      "failClosedBoundary": "誤擋為安全方向：檢查失敗並交人工處理。",
+      "reviewCondition": "SYP-718 或後續把前綴掃描改為語法感知、Skill VERSION 變動，或同一家族連續三輪複審出現新 P1／P2 時複查。",
+      "sample": "註解內寫 -- example: translations[\"group_\"..id]，NEW 另新增已翻譯的靜態 group_b。",
+      "expected": "已翻譯的靜態新增詞條通過；真正的動態 key 清單改變仍被擋。",
+      "family": "mod-runtime-survival",
+      "origin": "SYP-718 / MOD #443 異源決策（AGY）",
+      "introducedIn": "SYP-718 MOD #443 (cc4a153)",
+      "version": "0.7.1 + Unreleased SYP-700 changes",
+      "independentDefenses": [
+        "Skill 端文件級允許清單對自動更新流程獨立阻擋不支援的形狀；手動 PR 無此防線。"
+      ],
+      "limitDisclosure": "scripts/localization_lint/README.md；docs/known-gap-acceptance.md",
+      "trackingIssue": "SYP-718",
+      "withinPromisedScope": null,
+      "defenseEvidenceAppliesTo": null
+    },
+    {
+      "id": "lint-invalid-baseline-blocks-repair",
+      "title": "基準檔含無效 zh-tw 時阻擋修復 PR",
+      "direction": "false-block",
+      "class": "false-block",
+      "severity": "P3",
+      "status": "open",
+      "scope": "MOD localization_lint 載入基準版本時不容許畸形 zh-tw。",
+      "failClosedBoundary": "誤擋為安全方向：檢查失敗；需另一個變更先修復基準。",
+      "reviewCondition": "SYP-718 或後續讓基準載入容許畸形 zh-tw 並在候選修復時放行、Skill VERSION 變動，或同一家族連續三輪複審出現新 P1／P2 時複查。",
+      "sample": "main 上 a={en=\"Alpha\",[\"zh-tw\"]=false}，PR 將其修為 \"甲\"。",
+      "expected": "修復 PR 通過；基準仍畸形而候選未修復時失敗。",
+      "family": "mod-runtime-survival",
+      "origin": "SYP-718 / MOD #443 異源決策（AGY）",
+      "introducedIn": "SYP-718 MOD #443 (cc4a153)",
+      "version": "0.7.1 + Unreleased SYP-700 changes",
+      "independentDefenses": [
+        "Skill 端文件級允許清單對自動更新流程獨立阻擋不支援的形狀；手動 PR 無此防線。"
+      ],
+      "limitDisclosure": "scripts/localization_lint/README.md；docs/known-gap-acceptance.md",
+      "trackingIssue": "SYP-718",
+      "withinPromisedScope": null,
+      "defenseEvidenceAppliesTo": null
     }
   ]
 }
