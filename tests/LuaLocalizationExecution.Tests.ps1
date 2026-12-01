@@ -126,6 +126,46 @@ Describe 'Controlled LuaJIT localization execution' {
         $run.succeeded | Should -BeTrue
         $run.output.units['return/entry'].en | Should -BeExactly value
     }
+    # Scenario: A guest passes an invalid argument list or receiver to a localization binding.
+    # Purpose: Record the exact unsupported call even when the guest catches the error.
+    It 'InterT28_Rejects invalid binding calls through <Case>' -ForEach @(
+        @{ Case='Localize extra'; Call='Localize("loc_tpl", true)'; Binding='Localize' }
+        @{ Case='Localize missing'; Call='Localize()'; Binding='Localize' }
+        @{ Case='Localize number'; Call='Localize(42)'; Binding='Localize' }
+        @{ Case='upper extra nil'; Call='text.localize_to_upper("loc_x", nil)'; Binding='TextUtils.localize_to_upper' }
+        @{ Case='upper wrong type'; Call='text.localize_to_upper({})'; Binding='TextUtils.localize_to_upper' }
+        @{ Case='mod localize extra'; Call='mod:localize("fmt", "Old")'; Binding='mod:localize' }
+        @{ Case='mod localize wrong type'; Call='mod:localize(false)'; Binding='mod:localize' }
+        @{ Case='mod localize receiver'; Call='mod.localize({}, "x")'; Binding='mod:localize' }
+        @{ Case='registration extra'; Call='mod:add_global_localize_strings({}, nil)'; Binding='mod:add_global_localize_strings' }
+        @{ Case='registration wrong type'; Call='mod:add_global_localize_strings("x")'; Binding='mod:add_global_localize_strings' }
+        @{ Case='registration receiver'; Call='mod.add_global_localize_strings({}, {})'; Binding='mod:add_global_localize_strings' }
+        @{ Case='side load extra'; Call='mod:io_dofile("data/x", nil)'; Binding='mod:io_dofile' }
+        @{ Case='side load wrong type'; Call='mod:io_dofile(42)'; Binding='mod:io_dofile' }
+        @{ Case='side load receiver'; Call='mod.io_dofile({}, "data/x")'; Binding='mod:io_dofile' }
+        @{ Case='get_mod extra'; Call='get_mod("self", nil)'; Binding='get_mod' }
+        @{ Case='get_mod wrong type'; Call='get_mod(false)'; Binding='get_mod' }
+        @{ Case='require extra'; Call='require("scripts/utilities/ui/text", nil)'; Binding='require' }
+        @{ Case='require wrong type'; Call='require({})'; Binding='require' }
+    ) {
+        $prefix = 'local mod=get_mod("self"); if not mod then return end; local text=require("scripts/utilities/ui/text"); '
+        $run = Run-Lua ($prefix + "pcall(function() return $Call end); return {}")
+        $run.succeeded | Should -BeFalse
+        $run.blockers[0].code | Should -BeExactly execution_unsupported_call
+        $run.blockers[0].key | Should -BeExactly $Binding
+    }
+    # Scenario: A metatable configures weak values or explicitly defines a false __mode.
+    # Purpose: Reject any raw __mode field before garbage collection can change the symbolic result.
+    It 'InterT29_Rejects guest __mode set to <Mode>' -ForEach @(
+        @{ Mode='"v"' }
+        @{ Mode='false' }
+    ) {
+        $run = Run-Lua ('local t=setmetatable({v=Localize("loc_x")},{__mode=' + $Mode + '}); ' +
+            'for i=1,100000 do local tmp={i} end; return {entry={en=t.v or "fallback"}}')
+        $run.succeeded | Should -BeFalse
+        $run.blockers[0].code | Should -BeExactly execution_unsupported_call
+        $run.blockers[0].key | Should -BeExactly 'setmetatable:__mode'
+    }
     # Scenario: A guest tries to inspect a symbolic string within pcall.
     # Purpose: An unsupported observation must invalidate the entire proof.
     It 'UnitT01_Rejects symbolic string observations' {

@@ -2879,12 +2879,34 @@ return {entry={en=Localize("loc_entry")}}
     It 'InterT08_Accepts supported execution through <Case>' -ForEach @(
         @{ Case='native pcall'; Prefix=''; Check='assert(not pcall(error,"x",0)); assert(select(2,pcall(error,"x",0)) == "x"); ' }
         @{ Case='own MOD'; Prefix='local mod=get_mod("self"); if not mod then return end; '; Check='assert(get_mod("self") == mod); ' }
+        @{ Case='ordinary metatable'; Prefix=''; Check='local t=setmetatable({}, {__index={v="x"}}); assert(t.v == "x"); ' }
     ) {
         $old = Read-ExecutionSource ($Prefix + 'return {entry={en="x",["zh-tw"]="saved"}}')
         $new = Read-ExecutionSource ($Prefix + $Check + 'return {entry={en="x"}}')
         Set-LocalizationExecutionPair $old.doc $new.doc $old.bytes $new.bytes $null @runtime
         $new.doc.executionProof.outputSha256 | Should -Match '^[a-f0-9]{64}$'
         (Get-LocalizationExecutionDecision $old.doc.units[0] $new.doc.units[0]).action | Should -BeExactly RESTORE_OLD_ZH_TW
+    }
+    # Scenario: OLD and NEW use an unsupported binding signature or a weak-value table.
+    # Purpose: Refuse execution proof and keep the original coverage blockers and translation decision.
+    It 'InterT09_Preserves blockers for unsupported calls through <Case>' -ForEach @(
+        @{ Case='mod localize formatting'; Prefix='local mod=get_mod("self"); if not mod then return end; '; OldValue='mod:localize("fmt","Old")'; NewValue='mod:localize("fmt","New")'; Binding='mod:localize' }
+        @{ Case='Localize extra flag'; Prefix=''; OldValue='Localize("loc_tpl",true)'; NewValue='Localize("loc_tpl",false)'; Binding='Localize' }
+        @{ Case='upper extra flag'; Prefix='local text=require("scripts/utilities/ui/text"); '; OldValue='text.localize_to_upper("loc_x",true)'; NewValue='text.localize_to_upper("loc_x",true)'; Binding='TextUtils.localize_to_upper' }
+        @{ Case='mod localize receiver'; Prefix='local mod=get_mod("self"); if not mod then return end; local other={}; '; OldValue='mod.localize(other,"x")'; NewValue='mod.localize(other,"x")'; Binding='mod:localize' }
+        @{ Case='weak values'; Prefix='local t=setmetatable({v=Localize("loc_x")},{__mode="v"}); for i=1,100000 do local tmp={i} end; '; OldValue='t.v or "fallback"'; NewValue='t.v or "fallback"'; Binding='setmetatable:__mode' }
+    ) {
+        $old = Read-ExecutionSource ($Prefix + 'local v=' + $OldValue + '; return {entry={en=v,["zh-tw"]="saved"}}')
+        $new = Read-ExecutionSource ($Prefix + 'local v=' + $NewValue + '; return {entry={en=v}}')
+        $before = Get-LocalizationSourceCoverage $new.doc $null $old.doc
+        $before.blockedReasons | Should -Contain document_prelude_unproven
+        Set-LocalizationExecutionPair $old.doc $new.doc $old.bytes $new.bytes $null @runtime
+        foreach ($doc in $old.doc, $new.doc) {
+            $doc.Contains('executionProof') | Should -BeFalse
+            $doc.executionFailure | Should -BeExactly "execution_unsupported_call:${Binding}"
+        }
+        (Get-LocalizationSourceCoverage $new.doc $null $old.doc).blockedReasons | Should -Be $before.blockedReasons
+        Get-LocalizationExecutionDecision $old.doc.units[0] $new.doc.units[0] | Should -BeNullOrEmpty
     }
     # Scenario: Given a literal registration or a variable argument, scan the complete document.
     # Purpose: Only literal registered units receive global writeback spans.

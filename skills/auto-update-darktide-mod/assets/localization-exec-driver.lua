@@ -55,13 +55,15 @@ local function run()
         if outputSize > limit then budget() end
     end
     local protected = setmetatable({}, {__mode="k"})
-    local nodes = setmetatable({}, {__mode="k"})
+    local nodes = {}
     local symbolCount = 0
     local function unsupported() fail("execution_unsupported_value") end
     local meta = {__metatable=false}
     for _, op in ipairs({"__tostring","__len","__index","__newindex","__lt","__le","__add",
         "__sub","__mul","__div","__mod","__pow","__unm"}) do meta[op] = unsupported end
     local function node(data)
+        -- Retain every handle through the run and charge its bookkeeping to the budget.
+        account(64)
         symbolCount = symbolCount + 1
         local handle = setmetatable({}, meta)
         nodes[handle] = data
@@ -101,15 +103,24 @@ local function run()
         return rawequal(a, b) or (nodes[a] and nodes[b] and a == b)
     end
     local function record(name, id)
-        if type(id) ~= "string" then fail("execution_unsupported_value", name) end
         local call = name .. "(" .. id .. ")"
         account(#call + 4)
         calls[#calls + 1] = quote(call)
     end
+    local function checkArgument(name, expected, value, ...)
+        local actual = nodes[value] and "symbol" or type(value)
+        if actual ~= expected or select("#", ...) > 0 then
+            fail("execution_unsupported_call", name)
+        end
+    end
+    local function symbolicCall(name, id)
+        record(name, id)
+        return node({kind="call", name=name, args={id}})
+    end
     local function symbolic(name)
-        return function(id)
-            record(name, id)
-            return node({kind="call", name=name, args={id}})
+        return function(id, ...)
+            checkArgument(name, "string", id, ...)
+            return symbolicCall(name, id)
         end
     end
     local function execute(src)
@@ -155,14 +166,23 @@ local function run()
             fail("execution_unsupported_value", path)
         end
     end
-    local modLocalize = symbolic("mod:localize")
+    local mod
+    local function modMethod(name, expected, fn)
+        return function(receiver, value, ...)
+            if not rawequal(receiver, mod) then fail("execution_unsupported_call", name) end
+            checkArgument(name, expected, value, ...)
+            return fn(value)
+        end
+    end
     local modValues = {
-        localize = function(_, id) return modLocalize(id) end,
-        add_global_localize_strings = function(_, tbl)
+        localize = modMethod("mod:localize", "string", function(id)
+            return symbolicCall("mod:localize", id)
+        end),
+        add_global_localize_strings = modMethod("mod:add_global_localize_strings", "table", function(tbl)
             record("mod:add_global_localize_strings", "")
             collect(tbl, "global/", globals, 0)
-        end,
-        io_dofile = function(_, path)
+        end),
+        io_dofile = modMethod("mod:io_dofile", "string", function(path)
             if not sideloads[path] then fail("execution_unbound_sideload", path) end
             record("mod:io_dofile", path)
             if not seenSideloads[path] then
@@ -170,9 +190,9 @@ local function run()
                 loadedSideloads[#loadedSideloads + 1] = quote(path)
             end
             return execute(sideloads[path])
-        end,
+        end),
     }
-    local mod = setmetatable({}, { __metatable = false,
+    mod = setmetatable({}, { __metatable = false,
         __index = function(_, k)
             if modValues[k] ~= nil then return modValues[k] end
             fail("execution_unsupported_call", "mod:" .. tostring(k))
@@ -221,6 +241,9 @@ local function run()
     bindings.setmetatable = function(t, mt)
         if type(t) ~= "table" then
             fail("execution_unsupported_call", "setmetatable:" .. type(t))
+        end
+        if type(mt) == "table" and rawget(mt, "__mode") ~= nil then
+            fail("execution_unsupported_call", "setmetatable:__mode")
         end
         return setmetatable(t, mt)
     end
@@ -284,14 +307,15 @@ local function run()
         __newindex=function(_, k) fail("execution_global_write", "table." .. tostring(k)) end })
     bindings.Localize = symbolic("Localize")
     for _, proxy in ipairs({mod, bindings.table, bindings.math, safeString}) do protected[proxy] = true end
-    bindings.get_mod = function(name)
-        if type(name) ~= "string" then fail("execution_unsupported_value","get_mod") end
+    bindings.get_mod = function(name, ...)
+        checkArgument("get_mod", "string", name, ...)
         if name ~= selfMod then fail("execution_unsupported_call", "get_mod:" .. name) end
         record("get_mod", name)
         return mod
     end
     local loaded = {}
-    bindings.require = function(path)
+    bindings.require = function(path, ...)
+        checkArgument("require", "string", path, ...)
         local api = modules[path]
         if not api then fail("execution_unsupported_require", path) end
         record("require", path)

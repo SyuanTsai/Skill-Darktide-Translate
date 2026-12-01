@@ -139,13 +139,16 @@ a slash-separated relative `path`, a `byte[]` named `bytes`, and lowercase
 hexadecimal `sha256`. The engine returns the decoded JSON in `output` on success.
 The JSON includes `symbolCount`, the number of private symbolic nodes created
 during the run, and `loadedSideloads`, the bound paths actually loaded in order
-of first use.
+of first use. The driver retains each symbolic node for the full run and
+charges each creation to the output budget.
 
 The chunk environment exposes `string` excluding `dump`, `table`, `math`
 excluding `random` and `randomseed`, and the primitives `pairs`, `ipairs`,
 `next`, `select`, `type`, `tostring`, `tonumber`, `unpack`, `rawget`,
 `rawequal`, `error`, `assert`, `pcall`, `setmetatable` and `getmetatable`.
 Global writes and unknown global reads fail even inside a guest `pcall`.
+`setmetatable` rejects a metatable with a raw `__mode` field, including
+`false`, with `execution_unsupported_call:setmetatable:__mode`.
 The PowerShell scanner recognizes the main chunk's literal
 `local mod = get_mod("name")` binding followed by `if not mod then return end`
 and sends the decoded name to the driver. Only this name can return a MOD stub.
@@ -153,8 +156,13 @@ Side loads inherit the main chunk's name. Any other name, including any lookup
 when the main chunk has no proven guard, records
 `execution_unsupported_call:get_mod:<name>`.
 `Localize`, `get_mod(name):localize` and `TextUtils.localize_to_upper` create
-private rope nodes that hold the call name and argument. The sole supported
-`require` path is `scripts/utilities/ui/text`, providing
+private rope nodes that hold the call name and argument. These functions,
+`get_mod`, `require`, and `mod:io_dofile` each require exactly one string
+argument. `mod:add_global_localize_strings` requires exactly one table.
+Each MOD method also requires the exact MOD stub as its receiver, checked with
+`rawequal`. Missing arguments, extra arguments (including `nil`), wrong types,
+and wrong receivers produce `execution_unsupported_call` with the binding name.
+The sole supported `require` path is `scripts/utilities/ui/text`, providing
 `TextUtils.localize_to_upper`. Rope values are truthy, report `string` from
 `type`, and preserve the order and structure of their operands under `..`.
 String functions, `#`, `tostring`, `table.concat`, `<`, `<=` and arithmetic
