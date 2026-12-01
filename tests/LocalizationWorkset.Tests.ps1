@@ -338,6 +338,27 @@ return output
         ($secondStdout | ConvertFrom-Json).idempotent | Should -BeTrue
     }
 
+    # Scenario: A blocked workset emits Traditional Chinese missing-evidence text through stdout on a non-UTF-8-capable host.
+    # Purpose: Keep the stdout JSON byte-safe for UTF-8 consumers by escaping every non-ASCII character without losing its value.
+    It 'InterT08_EmitsBlockedStdoutAsAsciiJsonWithoutLosingTraditionalChinese' {
+        $fixture = New-TestWorksetFixture `
+            -OldLua 'return { legacy = { en = "English", ["zh-tw"] = "Existing TW" } }' `
+            -NewLua 'return { legacy = {} }'
+
+        $stdout = [string](& (Join-Path $scriptRoot 'New-LocalizationWorkset.ps1') @fixture -SourceId ascii-blocked-json)
+        $stdoutBytes = [Text.UTF8Encoding]::new($false, $true).GetBytes($stdout)
+
+        @($stdout.ToCharArray() | Where-Object { [int]$_ -ge 0x80 }).Count | Should -Be 0
+        @($stdoutBytes | Where-Object { $_ -ge 0x80 }).Count | Should -Be 0
+        $decoded = [Text.UTF8Encoding]::new($false, $true).GetString($stdoutBytes)
+        $document = [Text.Json.JsonDocument]::Parse($decoded)
+        try {
+            $document.RootElement.GetProperty('blockers')[0].GetProperty('missingEvidence').GetString() |
+                Should -BeExactly '需確認該鍵在 NEW 中不再是本地化單元，並決定是否放棄既有繁中。'
+        }
+        finally { $document.Dispose() }
+    }
+
     # Scenario: OLD or NEW resolves to more than one localization entry before scanning begins.
     # Purpose: Identify the failing locate branch with the matching side.
     It 'InterT09_ReportsTheSideOfNonUniqueLocalizationEntries' {

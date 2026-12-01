@@ -101,7 +101,7 @@ function Write-Result {
             }
         }
     }
-    if ($PassThru) { $Value } else { $Value | ConvertTo-Json -Depth 30 -Compress }
+    if ($PassThru) { $Value } else { $Value | ConvertTo-Json -Depth 30 -Compress -EscapeHandling EscapeNonAscii }
 }
 
 function Get-ScanIntegrityFailure {
