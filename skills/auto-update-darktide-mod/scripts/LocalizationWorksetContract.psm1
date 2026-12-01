@@ -3,6 +3,385 @@
 #requires -Version 7.0
 
 Set-StrictMode -Version Latest
+
+$script:LocalizationBlockerDescriptors = @{
+    ambiguous_key_path = @{ stage = 'scan'; missingEvidence = '需提供可唯一定位該 Lua 鍵路徑的靜態證據。' }
+    accumulator_statement_unproven = @{ stage = 'scan'; missingEvidence = '需證明該累加器敘述不會改變本地化輸出。' }
+    unproven_source_fields = @{ stage = 'coverage'; missingEvidence = '需證明每個來源語言欄位都屬於可支援的本地化單元。' }
+    unproven_localization_units = @{ stage = 'coverage'; missingEvidence = '需補足每個本地化單元缺少的靜態證據。' }
+    opaque_call_sequence_changed = @{ stage = 'coverage'; missingEvidence = '需證明 OLD/NEW 的不透明呼叫序列不會改變本地化輸出。' }
+    opaque_expression_prelude_changed = @{ stage = 'coverage'; missingEvidence = '需證明前置程式變更不會改變該不透明運算式的輸出。' }
+    get_mod_target_changed = @{ stage = 'coverage'; missingEvidence = '需證明 OLD/NEW 的 get_mod 目標變更不會改變本地化輸出。' }
+    get_mod_prelude_changed = @{ stage = 'coverage'; missingEvidence = '需證明 OLD/NEW 的 get_mod 前置程式變更不會改變本地化輸出。' }
+    localization_key_no_longer_unit = @{
+        stage = 'unit-classification'
+        missingEvidence = '需確認該鍵在 NEW 中不再是本地化單元，並決定是否放棄既有繁中。'
+        untranslatedMissingEvidence = '需證明該鍵在 NEW 中的新形態，以及其不再是本地化單元。'
+        humanDecisionTemplate = '確認 OLD 已有繁中的鍵 `<key>` 在 NEW 不再是本地化單元後，是否放棄該既有繁中。'
+    }
+    localization_entry_not_unique = @{ stage = 'locate'; missingEvidence = '需提供唯一可識別的本地化入口檔案。' }
+    localization_structure_not_static = @{ stage = 'scan'; missingEvidence = '需提供可由靜態掃描識別的本地化結構。' }
+    no_proven_localization_units = @{ stage = 'scan'; missingEvidence = '需證明至少一個可支援的本地化單元。' }
+    uncovered_language_fields = @{ stage = 'coverage'; missingEvidence = '需將所有語言欄位納入已證明的本地化單元。' }
+    mixed_io_dofile_loader = @{ stage = 'coverage'; missingEvidence = '需證明載入器與同檔執行內容的完整本地化輸出。' }
+    syntax_unverified_luajit_unavailable = @{ stage = 'execution-proof'; missingEvidence = '需提供已驗證且符合 pin 的 LuaJIT 語法檢查證據。' }
+}
+foreach ($code in @('document_control_flow_unproven', 'document_environment_escape', 'document_prelude_unproven',
+        'document_prerequisite_shadowed', 'document_return_shape_unproven', 'duplicate_generated_locale',
+        'duplicate_generated_localization_key', 'duplicate_language_field', 'duplicate_static_key',
+        'generated_control_flow_unproven', 'generated_helper_binding_unproven', 'generated_input_row_key_unproven',
+        'generated_input_rows_unproven', 'generated_key_affix_not_literal', 'generated_literal_overlay_target_unproven',
+        'generated_local_table_unproven', 'generated_locale_length_mismatch', 'generated_locale_order_unproven',
+        'generated_output_language_fields_unproven', 'generated_positional_literal_value_unproven',
+        'generated_prerequisite_opaque_expression', 'generated_root_assignment_overwrites_descendant',
+        'generated_row_not_literal', 'generated_sidecar_literal_value_unproven', 'generated_sidecar_structure_unproven',
+        'inline_positional_key_collision', 'lexical_error_invalid_escape', 'lexical_error_invalid_long_delimiter',
+        'lexical_error_invalid_or_unsupported_number', 'lexical_error_unterminated_long_comment',
+        'lexical_error_unterminated_long_string', 'lexical_error_unterminated_quoted_string', 'localization_accumulator_reassigned',
+        'localization_accumulator_reference_unproven', 'localization_accumulator_unproven', 'unmapped_language_table',
+        'unproven_computed_key', 'unsupported_generated_localization_assignment',
+        'unsupported_generated_localization_call', 'unsupported_generated_localization_key')) {
+    $script:LocalizationBlockerDescriptors[$code] = @{ stage = 'scan'; missingEvidence = '需提供可由靜態掃描完整證明的 Lua 本地化結構。' }
+}
+foreach ($code in @('dynamic_candidates_require_review', 'dynamic_entries_uncovered', 'dynamic_list_evidence_conflict',
+        'dynamic_list_evidence_hash_mismatch', 'dynamic_list_evidence_path_changed',
+        'dynamic_list_map_missing', 'dynamic_list_mapping_incomplete', 'dynamic_list_mapping_invalid',
+        'dynamic_list_source_missing', 'dynamic_list_source_unproven', 'dynamic_mood_key_collision',
+        'dynamic_mood_loop_unproven', 'dynamic_mood_name_duplicate', 'dynamic_mood_name_missing',
+        'dynamic_mood_name_table_unproven', 'dynamic_mood_name_value_unproven',
+        'game_localize_passthrough_prefix_collision')) {
+    $script:LocalizationBlockerDescriptors[$code] = @{ stage = 'coverage'; missingEvidence = '需補足並驗證完整的動態本地化覆蓋證據。' }
+}
+foreach ($code in @('missing_en_source_expression', 'uncovered_language_field', 'unproven_language_expression',
+        'unproven_source_field')) {
+    $script:LocalizationBlockerDescriptors[$code] = @{ stage = 'unit-classification'; missingEvidence = '需證明該鍵的語言欄位可被安全分類為本地化單元。' }
+}
+foreach ($code in @('syntax_invalid', 'syntax_unverified_compiler_failed', 'syntax_unverified_luajit_unsafe_path',
+        'syntax_unverified_luajit_version_mismatch', 'syntax_unverified_timeout')) {
+    $script:LocalizationBlockerDescriptors[$code] = @{ stage = 'execution-proof'; missingEvidence = '需提供通過受信任 LuaJIT 執行檢查的語法證據。' }
+}
+foreach ($code in @('dynamic_mood_write_unproven', 'generated_binding_changed_requires_review',
+        'generated_literal_overlay_write_unproven', 'generated_positional_locale_requires_review',
+        'generated_positional_zh_cn_value_unproven', 'generated_positional_zh_tw_missing',
+        'generated_positional_zh_tw_output_removed', 'generated_shared_literal_translation_requires_preservation_review',
+        'generated_shared_translation_span_requires_review', 'generated_sidecar_locale_binding_unproven',
+        'generated_sidecar_missing', 'generated_sidecar_path_unproven',
+        'generated_sidecar_preserves_old_zh_tw_with_changed_source', 'generated_sidecar_zh_tw_differs_from_old',
+        'generated_sidecar_zh_tw_without_old_positional_value', 'generated_zh_tw_preserved_in_sidecar')) {
+    $script:LocalizationBlockerDescriptors[$code] = @{ stage = 'apply-plan'; missingEvidence = '需證明此產生式本地化寫入計畫不會改變未授權的 Lua 位元組或翻譯。' }
+}
+
+function Get-LocalizationBlockerDescriptor {
+    param([Parameter(Mandatory)][string] $Code, [string] $Key, [string] $Scope, [Nullable[bool]] $OldHasZhTw)
+
+    $entry = $script:LocalizationBlockerDescriptors[$Code]
+    if ($null -eq $entry -and $Code.StartsWith('integrity_receipt_', [StringComparison]::Ordinal)) {
+        $entry = @{ stage = 'luajit-integrity'; missingEvidence = '需提供通過完整性驗證的 LuaJIT 安裝收據與檔案證據。' }
+    }
+    if ($null -eq $entry) {
+        return [ordered]@{
+            stage = 'unknown'
+            missingEvidence = '需提供足以解除此阻擋原因的可驗證技術證據。'
+            humanDecision = $null
+        }
+    }
+    $decision = $null
+    if ($entry.ContainsKey('humanDecisionTemplate') -and ($null -eq $OldHasZhTw -or [bool]$OldHasZhTw)) {
+        $decisionKey = if ([string]::IsNullOrWhiteSpace($Key)) { '<unknown>' } else { $Key }
+        $decision = [ordered]@{
+            required = $true
+            decision = ([string]$entry.humanDecisionTemplate).Replace('<key>', $decisionKey)
+        }
+    }
+    [ordered]@{
+        stage = [string]$entry.stage
+        missingEvidence = if ($Code -ceq 'localization_key_no_longer_unit' -and $null -ne $OldHasZhTw -and -not [bool]$OldHasZhTw) {
+            [string]$entry.untranslatedMissingEvidence
+        } elseif ($Scope -ceq 'unit' -and $Code -ceq 'opaque_call_sequence_changed') {
+            '需證明該鍵的英文輸出在 OLD/NEW 間等價或已改變。'
+        } else { [string]$entry.missingEvidence }
+        humanDecision = $decision
+    }
+}
+
+function New-LocalizationBlocker {
+    param(
+        [Parameter(Mandatory)][string] $Code,
+        [AllowNull()] $DetailCode,
+        [Parameter(Mandatory)][ValidateSet('unit', 'document')][string] $Scope,
+        [AllowNull()] $Side,
+        [AllowNull()] $Key,
+        [AllowNull()] $Expression,
+        [Nullable[bool]] $OldHasZhTw
+    )
+    $comparisonCodes = @('opaque_call_sequence_changed', 'opaque_expression_prelude_changed', 'get_mod_target_changed',
+        'get_mod_prelude_changed', 'localization_key_no_longer_unit')
+    if ($Code -cin $comparisonCodes) { $Side = 'old-new' }
+    $descriptor = Get-LocalizationBlockerDescriptor -Code $Code -Key $Key -Scope $Scope -OldHasZhTw $OldHasZhTw
+    [ordered]@{
+        code = $Code; detailCode = $DetailCode; scope = $Scope; side = $Side; key = $Key; expression = $Expression
+        stage = $descriptor.stage; missingEvidence = $descriptor.missingEvidence; humanDecision = $descriptor.humanDecision
+    }
+}
+
+function ConvertTo-LocalizationBlockers {
+    param(
+        [Parameter(Mandatory)][string] $Reason,
+        [Parameter(Mandatory)][ValidateSet('unit', 'document')][string] $Scope,
+        [AllowNull()] $Side,
+        [AllowNull()] $Key,
+        [Nullable[bool]] $OldHasZhTw
+    )
+
+    $separator = $Reason.IndexOf(':', [StringComparison]::Ordinal)
+    $code = if ($separator -ge 0) { $Reason.Substring(0, $separator).Trim() } else { $Reason.Trim() }
+    $detail = if ($separator -ge 0) { $Reason.Substring($separator + 1).Trim() } else { $null }
+    if ($separator -lt 0 -and $Reason -match '^(lexical_error_[a-z0-9_]+)\s+(.+)$') {
+        $code = $Matches[1]
+        $detail = $Matches[2]
+    }
+    if ($separator -lt 0 -and $null -eq $detail -and $Reason.Contains(', ')) {
+        return @([regex]::Split($Reason, [regex]::Escape(', ')) | Where-Object { $_ } | ForEach-Object {
+            ConvertTo-LocalizationBlockers -Reason $_ -Scope $Scope -Side $Side -Key $Key -OldHasZhTw $OldHasZhTw
+        })
+    }
+    if ($code -cin @('unproven_source_fields', 'unproven_localization_units')) {
+        if ([string]::IsNullOrEmpty($detail)) {
+            return @(New-LocalizationBlocker -Code $code -DetailCode $null -Scope $Scope -Side $Side -Key $null -Expression $detail -OldHasZhTw $OldHasZhTw)
+        }
+        $listSeparator = if ($code -ceq 'unproven_localization_units') { '; ' } else { ', ' }
+        $items = @([regex]::Split($detail, [regex]::Escape($listSeparator)) | Where-Object { $_ })
+        $parsed = [Collections.Generic.List[object]]::new()
+        foreach ($rawItem in $items) {
+            $item = $rawItem.Trim()
+            if ($item -notmatch '^(?<key>.+?) \((?<detail>[^()]+)\)$') {
+                return @(New-LocalizationBlocker -Code $code -DetailCode $null -Scope $Scope -Side $Side -Key $null -Expression $detail -OldHasZhTw $OldHasZhTw)
+            }
+            $parsed.Add((New-LocalizationBlocker -Code $code -DetailCode $Matches.detail -Scope $Scope -Side $Side -Key $Matches.key -Expression $null -OldHasZhTw $OldHasZhTw))
+        }
+        return @($parsed)
+    }
+    if ($code -cin @('ambiguous_key_path', 'accumulator_statement_unproven')) {
+        return @(New-LocalizationBlocker -Code $code -DetailCode $null -Scope $Scope -Side $Side -Key $Key -Expression $detail -OldHasZhTw $OldHasZhTw)
+    }
+    if ($code -cin @('opaque_expression_prelude_changed', 'localization_key_no_longer_unit')) {
+        $parsedKey = if ([string]::IsNullOrWhiteSpace($Key)) { $detail } else { $Key }
+        if ($code -ceq 'localization_key_no_longer_unit' -and $null -ne $parsedKey) {
+            if ($parsedKey.StartsWith('$.', [StringComparison]::Ordinal)) { $parsedKey = $parsedKey.Substring(2) }
+            elseif ($parsedKey.StartsWith('$[', [StringComparison]::Ordinal)) { $parsedKey = $parsedKey.Substring(1) }
+        }
+        return @(New-LocalizationBlocker -Code $code -DetailCode $null -Scope $Scope -Side $Side -Key $parsedKey -Expression $null -OldHasZhTw $OldHasZhTw)
+    }
+    @(New-LocalizationBlocker -Code $code -DetailCode $null -Scope $Scope -Side $Side -Key $Key -Expression $detail -OldHasZhTw $OldHasZhTw)
+}
+
+function ConvertTo-OptionalLocalizationBlockerValue {
+    param([AllowNull()] $Value, [switch] $PreserveEmptyString)
+
+    if ($null -eq $Value) { return $null }
+    $text = [string]$Value
+    if (-not $PreserveEmptyString -and [string]::IsNullOrEmpty($text)) { return $null }
+    $text
+}
+
+function Get-LocalizationUnitBlockerKey {
+    param([AllowNull()] $ContainerPath, [AllowNull()] $Key, [switch] $PreserveEmptyString)
+
+    $keyText = ConvertTo-OptionalLocalizationBlockerValue -Value $Key -PreserveEmptyString:$PreserveEmptyString
+    if ($null -eq $keyText) { return $null }
+    $containerText = ConvertTo-OptionalLocalizationBlockerValue -Value $ContainerPath
+    if ($null -eq $containerText -or $containerText -ceq '$') { return $keyText }
+
+    # Match the scanner's key-path convention: bracketed segments attach
+    # directly, while ordinary segments use a dot separator.
+    $path = if ($keyText.StartsWith('[', [StringComparison]::Ordinal)) {
+        $containerText + $keyText
+    } else {
+        $containerText + '.' + $keyText
+    }
+    if ($path.StartsWith('$.', [StringComparison]::Ordinal)) { return $path.Substring(2) }
+    if ($path.StartsWith('$[', [StringComparison]::Ordinal)) { return $path.Substring(1) }
+    $path
+}
+
+function Get-LocalizationBlockerMemberValue {
+    param([AllowNull()] $InputObject, [Parameter(Mandatory)][string] $Name)
+
+    if ($null -eq $InputObject) { return $null }
+    if ($InputObject -is [Collections.IDictionary]) {
+        if ($InputObject.Contains($Name)) { return $InputObject[$Name] }
+        return $null
+    }
+    $property = $InputObject.PSObject.Properties[$Name]
+    if ($null -ne $property) { return $property.Value }
+    $null
+}
+
+function Get-LocalizationStructuredUnitBlockerKey {
+    param(
+        [Parameter(Mandatory)] $Unit,
+        [Parameter(Mandatory)][ValidateSet('old', 'new')][string] $Side,
+        [object[]] $Records,
+        [Parameter(Mandatory)][AllowEmptyCollection()][Collections.Generic.HashSet[int]] $UsedRecordIndexes
+    )
+
+    $key = Get-LocalizationBlockerMemberValue -InputObject $Unit -Name key
+    $containerPath = Get-LocalizationBlockerMemberValue -InputObject $Unit -Name containerPath
+    $unitId = ConvertTo-OptionalLocalizationBlockerValue -Value (Get-LocalizationBlockerMemberValue -InputObject $Unit -Name unitId)
+    $reason = ConvertTo-OptionalLocalizationBlockerValue -Value (Get-LocalizationBlockerMemberValue -InputObject $Unit -Name reason)
+    $keyText = ConvertTo-OptionalLocalizationBlockerValue -Value $key
+    $containerText = ConvertTo-OptionalLocalizationBlockerValue -Value $containerPath
+    $matchIndex = $null
+
+    foreach ($matchKind in @('unitId', 'path', 'keyReason', 'key')) {
+        if ($null -ne $matchIndex) { break }
+        if ($matchKind -ceq 'unitId' -and $null -eq $unitId) { continue }
+        if ($matchKind -ceq 'path' -and ($null -eq $containerText -or $null -eq $keyText)) { continue }
+        if ($matchKind -cin @('keyReason', 'key') -and $null -eq $keyText) { continue }
+        for ($index = 0; $index -lt @($Records).Count; $index++) {
+            if ($UsedRecordIndexes.Contains($index)) { continue }
+            $sideUnit = Get-LocalizationBlockerMemberValue -InputObject $Records[$index] -Name $Side
+            if ($null -eq $sideUnit) { continue }
+            $candidateKey = ConvertTo-OptionalLocalizationBlockerValue -Value (Get-LocalizationBlockerMemberValue -InputObject $sideUnit -Name key)
+            $isMatch = switch ($matchKind) {
+                'unitId' {
+                    $candidateUnitId = ConvertTo-OptionalLocalizationBlockerValue -Value (Get-LocalizationBlockerMemberValue -InputObject $sideUnit -Name unitId)
+                    $null -ne $candidateUnitId -and $candidateUnitId -ceq $unitId
+                }
+                'path' {
+                    $candidateContainer = ConvertTo-OptionalLocalizationBlockerValue -Value (Get-LocalizationBlockerMemberValue -InputObject $sideUnit -Name containerPath)
+                    $candidateKey -ceq $keyText -and $candidateContainer -ceq $containerText
+                }
+                'keyReason' {
+                    $candidateReason = ConvertTo-OptionalLocalizationBlockerValue -Value (Get-LocalizationBlockerMemberValue -InputObject $sideUnit -Name blockedReason)
+                    $candidateKey -ceq $keyText -and $null -ne $reason -and $candidateReason -ceq $reason
+                }
+                default { $candidateKey -ceq $keyText }
+            }
+            if ($isMatch) { $matchIndex = $index; break }
+        }
+    }
+
+    if ($null -ne $matchIndex) {
+        $null = $UsedRecordIndexes.Add([int]$matchIndex)
+        if ($null -eq $containerText) {
+            $sideUnit = Get-LocalizationBlockerMemberValue -InputObject $Records[$matchIndex] -Name $Side
+            $containerPath = Get-LocalizationBlockerMemberValue -InputObject $sideUnit -Name containerPath
+        }
+    }
+    Get-LocalizationUnitBlockerKey -ContainerPath $containerPath -Key $key
+}
+
+function Get-LocalizationBlockingReport {
+    param(
+        [Parameter(Mandatory)][string] $Status,
+        [object[]] $Records = @(),
+        [Collections.IDictionary] $OldCoverage,
+        [Collections.IDictionary] $NewCoverage,
+        [string] $Reason,
+        [AllowNull()] $Side
+    )
+
+    $blockers = [Collections.Generic.List[object]]::new()
+    foreach ($record in @($Records)) {
+        if ([string]::IsNullOrWhiteSpace([string]$record.blockedReason)) { continue }
+        $recordCode = ([string]$record.blockedReason).Split(':', 2)[0].Split(' ', 2)[0]
+        $recordKey = Get-LocalizationUnitBlockerKey -ContainerPath $record.containerPath -Key $record.key `
+            -PreserveEmptyString:($recordCode -ceq 'ambiguous_key_path')
+        $oldHasZhTw = if ($recordCode -ceq 'localization_key_no_longer_unit') {
+            $null -ne $record.old -and
+                $null -ne (Get-LocalizationBlockerMemberValue -InputObject $record.old -Name zhTwExpression)
+        } else { $null }
+        foreach ($blocker in @(ConvertTo-LocalizationBlockers -Reason ([string]$record.blockedReason) -Scope unit -Side $null -Key $recordKey -OldHasZhTw $oldHasZhTw)) { $blockers.Add($blocker) }
+    }
+    $unitCodes = [Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
+    foreach ($blocker in $blockers) { $null = $unitCodes.Add([string]$blocker.code) }
+    foreach ($coverageEntry in @(@{ side = 'old'; value = $OldCoverage }, @{ side = 'new'; value = $NewCoverage })) {
+        if ($null -eq $coverageEntry.value) { continue }
+        $structuredCodes = [Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
+        $usedUnitRecordIndexes = [Collections.Generic.HashSet[int]]::new()
+        if ($coverageEntry.value.Contains('unprovenFields')) {
+            $null = $structuredCodes.Add('unproven_source_fields')
+            foreach ($field in @($coverageEntry.value.unprovenFields)) {
+                if ($null -eq $field) { continue }
+                $detailCode = ConvertTo-OptionalLocalizationBlockerValue -Value $field.reason
+                $hasKeyPath = if ($field -is [Collections.IDictionary]) { $field.Contains('keyPath') }
+                    else { $null -ne $field.PSObject.Properties['keyPath'] }
+                $keyPath = ConvertTo-OptionalLocalizationBlockerValue -Value `
+                    (Get-LocalizationBlockerMemberValue -InputObject $field -Name keyPath)
+                if ($hasKeyPath) {
+                    $key = if ($null -eq $keyPath) { $null }
+                        elseif ($keyPath.StartsWith('$.', [StringComparison]::Ordinal)) { $keyPath.Substring(2) }
+                        elseif ($keyPath.StartsWith('$[', [StringComparison]::Ordinal)) { $keyPath.Substring(1) }
+                        else { $keyPath }
+                }
+                else {
+                    $key = Get-LocalizationUnitBlockerKey `
+                        -ContainerPath (Get-LocalizationBlockerMemberValue -InputObject $field -Name containerPath) -Key $field.key
+                }
+                $blockers.Add((New-LocalizationBlocker -Code unproven_source_fields -DetailCode $detailCode `
+                    -Scope document -Side $coverageEntry.side -Key $key -Expression $null))
+            }
+        }
+        if ($coverageEntry.value.Contains('blockedUnits')) {
+            $null = $structuredCodes.Add('unproven_localization_units')
+            foreach ($unit in @($coverageEntry.value.blockedUnits)) {
+                if ($null -eq $unit) { continue }
+                $detailCode = ConvertTo-OptionalLocalizationBlockerValue -Value $unit.reason
+                $key = Get-LocalizationStructuredUnitBlockerKey -Unit $unit -Side $coverageEntry.side `
+                    -Records $Records -UsedRecordIndexes $usedUnitRecordIndexes
+                $blockers.Add((New-LocalizationBlocker -Code unproven_localization_units -DetailCode $detailCode `
+                    -Scope document -Side $coverageEntry.side -Key $key -Expression $null))
+            }
+        }
+        foreach ($coverageReason in @($coverageEntry.value.blockedReasons)) {
+            $reasonCode = ([string]$coverageReason).Split(':', 2)[0].Trim()
+            if ($structuredCodes.Contains($reasonCode)) { continue }
+            if ($unitCodes.Contains($reasonCode) -and $reasonCode -cin @('opaque_call_sequence_changed', 'get_mod_target_changed', 'get_mod_prelude_changed')) { continue }
+            $scope = if ($reasonCode -ceq 'localization_key_no_longer_unit') { 'unit' } else { 'document' }
+            $oldHasZhTw = if ($reasonCode -ceq 'localization_key_no_longer_unit' -and $unitCodes.Contains($reasonCode)) { $false } else { $null }
+            foreach ($blocker in @(ConvertTo-LocalizationBlockers -Reason ([string]$coverageReason) -Scope $scope `
+                    -Side $coverageEntry.side -Key $null -OldHasZhTw $oldHasZhTw)) { $blockers.Add($blocker) }
+        }
+    }
+    if ($blockers.Count -eq 0 -and -not [string]::IsNullOrWhiteSpace($Reason) -and $Status -cne 'ready' -and $Status -cne 'automation-excluded') {
+        foreach ($blocker in @(ConvertTo-LocalizationBlockers -Reason $Reason -Scope document -Side $Side -Key $null)) { $blockers.Add($blocker) }
+    }
+    $deduplicated = [Collections.Generic.List[object]]::new()
+    $blockersByIdentity = [Collections.Generic.Dictionary[string, object]]::new([StringComparer]::Ordinal)
+    foreach ($blocker in $blockers) {
+        $identity = @($blocker.code, $blocker.detailCode, $blocker.scope, $blocker.side, $blocker.key,
+            $blocker.expression) -join "`0"
+        if (-not $blockersByIdentity.ContainsKey($identity)) {
+            $blockersByIdentity.Add($identity, $blocker)
+            $deduplicated.Add($blocker)
+            continue
+        }
+
+        $existing = $blockersByIdentity[$identity]
+        $existingRequiresDecision = $null -ne $existing.humanDecision -and [bool]$existing.humanDecision.required
+        $candidateRequiresDecision = $null -ne $blocker.humanDecision -and [bool]$blocker.humanDecision.required
+        if (-not $existingRequiresDecision -and $candidateRequiresDecision) {
+            $existing['humanDecision'] = $blocker.humanDecision
+        }
+    }
+    $humanDecisions = [Collections.Generic.List[string]]::new()
+    $decisionSet = [Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
+    foreach ($blocker in $deduplicated) {
+        if ($null -ne $blocker.humanDecision -and $blocker.humanDecision.required -and $decisionSet.Add([string]$blocker.humanDecision.decision)) {
+            $humanDecisions.Add([string]$blocker.humanDecision.decision)
+        }
+    }
+    $outcome = if ($Status -ceq 'ready') { 'ready' }
+        elseif ($Status -ceq 'automation-excluded') { 'automation-excluded' }
+        elseif ($humanDecisions.Count -gt 0) { 'needs-human-decision' }
+        elseif ($deduplicated.Count -eq 0 -and $Status -cin @('applying', 'applied')) { 'ready' }
+        else { 'technical-block' }
+    [ordered]@{
+        blockingContract = 'localization-blockers-v1'; outcome = $outcome
+        blockers = @($deduplicated); humanDecisions = @($humanDecisions)
+    }
+}
 Import-Module (Join-Path $PSScriptRoot 'LuaLocalizationScanner.psm1')
 Import-Module (Join-Path $PSScriptRoot 'PathSafety.psm1')
 
@@ -344,6 +723,18 @@ function Get-ImmutableWorksetContractSha256 {
         new = $Workset.new
         counts = $Workset.counts
         units = $unitContracts
+    }
+    if ($Workset.Contains('blockingContract') -or $Workset.Contains('outcome') -or
+        $Workset.Contains('blockers') -or $Workset.Contains('humanDecisions')) {
+        if ($Workset['blockingContract'] -cne 'localization-blockers-v1' -or
+            $Workset['outcome'] -cnotin @('ready', 'technical-block', 'needs-human-decision', 'automation-excluded') -or
+            $Workset['blockers'] -isnot [array] -or $Workset['humanDecisions'] -isnot [array]) {
+            throw 'Localization blocking contract is incomplete or unsupported.'
+        }
+        $contract.blockingContract = $Workset.blockingContract
+        $contract.outcome = $Workset.outcome
+        $contract.blockers = $Workset.blockers
+        $contract.humanDecisions = $Workset.humanDecisions
     }
     switch ($Workset.generatorVersion) {
         1 {
@@ -1128,4 +1519,5 @@ Export-ModuleMember -Function Get-LocalizationWorksetApplyPlan, Assert-Localizat
     Get-ReviewedTerminologyContext, Get-ReviewedTerminologyEdit,
     New-ReviewedTerminologyEvidence,
     Assert-LocalizationWorksetPositionalOutput,
-    Get-LocalizationWorksetWriteBlockReason, Get-LocalizationWorksetSharedTableOffsets, Test-LocalizationWorksetPositionalAppend, Get-LocalizationWorksetPositionalDecision, Get-LocalizationWorksetPositionalInsertions, Assert-LocalizationWorksetSharedRestorationCoverage, Get-LocalizationWorksetSidecarRelativePath, Test-LocalizationWorksetStagedSidecarAbsent, Test-LocalizationWorksetTreeSidecarAbsent, Assert-LocalizationWorksetPassthroughCoverage
+    Get-LocalizationWorksetWriteBlockReason, Get-LocalizationWorksetSharedTableOffsets, Test-LocalizationWorksetPositionalAppend, Get-LocalizationWorksetPositionalDecision, Get-LocalizationWorksetPositionalInsertions, Assert-LocalizationWorksetSharedRestorationCoverage, Get-LocalizationWorksetSidecarRelativePath, Test-LocalizationWorksetStagedSidecarAbsent, Test-LocalizationWorksetTreeSidecarAbsent, Assert-LocalizationWorksetPassthroughCoverage,
+    Get-LocalizationBlockerDescriptor, ConvertTo-LocalizationBlockers, Get-LocalizationBlockingReport
