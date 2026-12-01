@@ -626,6 +626,22 @@ $blockingReport = Get-LocalizationBlockingReport -Status ([string]$workset.statu
 if ($null -eq $existingWorkset -or $existingWorkset.Contains('blockingContract')) {
     foreach ($field in @('blockingContract', 'outcome', 'blockers', 'humanDecisions')) { $workset[$field] = $blockingReport[$field] }
 }
+elseif ($null -ne $newCoverage) {
+    # Project only fields absent from the corresponding pre-contract evidence.
+    foreach ($side in @('old', 'new')) {
+        if (-not $existingWorkset[$side].Contains('coverage') -or
+            -not $existingWorkset[$side].coverage.Contains('unprovenFields')) { continue }
+        $previousFields = @($existingWorkset[$side].coverage.unprovenFields)
+        $candidateFields = @($workset[$side].coverage.unprovenFields)
+        for ($i = 0; $i -lt $candidateFields.Count -and $i -lt $previousFields.Count; $i++) {
+            if ($previousFields[$i] -is [Collections.IDictionary] -and
+                $candidateFields[$i] -is [Collections.IDictionary] -and
+                -not $previousFields[$i].Contains('keyPath')) {
+                $candidateFields[$i].Remove('keyPath')
+            }
+        }
+    }
+}
 $workset.immutableContractSha256 = Get-ImmutableWorksetContractSha256 -Workset $workset
 $blockedExplanation = if ([string]::Equals($workset.status, 'blocked')) {
     $reasons = @($records | Where-Object blockedReason | ForEach-Object { $_.key + ': ' + $_.blockedReason })
@@ -651,7 +667,11 @@ if ($existingWorkset) {
         -not [string]::Equals([string]$existing.immutableContractSha256, [string]$workset.immutableContractSha256)) {
         throw 'Existing localization workset immutable contract changed.'
     }
-    Write-Result -Workset $existing -Value ([ordered]@{ result = 'passed'; coverageAssurance = if ($existing.new.Contains('coverage') -and $existing.new.coverage.version -eq 2) { 'document-proof-v2' } else { 'legacy-no-document-proof' }; status = $existing.status; reason = $blockedExplanation; idempotent = $true; path = $outputFull; sha256 = Get-FileSha256 -Path $outputFull; unitCount = @($existing.units).Count })
+    $result = [ordered]@{ result = 'passed'; coverageAssurance = if ($existing.new.Contains('coverage') -and $existing.new.coverage.version -eq 2) { 'document-proof-v2' } else { 'legacy-no-document-proof' }; status = $existing.status; reason = $blockedExplanation; idempotent = $true; path = $outputFull; sha256 = Get-FileSha256 -Path $outputFull; unitCount = @($existing.units).Count }
+    if (-not $existing.Contains('blockingContract')) {
+        foreach ($field in @('blockingContract', 'outcome', 'blockers', 'humanDecisions')) { $result[$field] = $blockingReport[$field] }
+    }
+    Write-Result -Workset $existing -Value $result
     return
 }
 Assert-NoReparsePath -Path $outputParent -Root $repository

@@ -300,6 +300,48 @@ return output
                 -ExpectedModRelativePath $fixture.ModRelativePath -PassThru).result | Should -BeExactly 'passed'
     }
 
+    # Scenario: A pre-contract blocked workset contains source gaps without key paths.
+    # Purpose: Preserve its immutable bytes while reporting the freshly scanned full blocker path.
+    It 'InterT90_ResumesLegacyBlockedSourceGapsWithFullBlockerPaths' {
+        $lua = 'return { a = { en = "A", ["zh-tw"] = "甲", metadata = f() } }'
+        $fixture = New-TestWorksetFixture -OldLua $lua -NewLua $lua
+        $null = & (Join-Path $scriptRoot 'New-LocalizationWorkset.ps1') @fixture -SourceId legacy-gap -PassThru
+        $legacy = Get-Content -LiteralPath $fixture.OutputPath -Raw | ConvertFrom-Json -AsHashtable
+        $legacy.status | Should -BeExactly 'blocked'
+        foreach ($field in @('blockingContract', 'outcome', 'blockers', 'humanDecisions')) { $legacy.Remove($field) }
+        foreach ($side in @('old', 'new')) {
+            @($legacy[$side].coverage.unprovenFields).Count | Should -BeGreaterThan 0
+            foreach ($gap in $legacy[$side].coverage.unprovenFields) { $gap.Remove('keyPath') }
+        }
+        $legacy.immutableContractSha256 = Get-ImmutableWorksetContractSha256 -Workset $legacy
+        $legacy | ConvertTo-Json -Depth 40 | Set-Content -LiteralPath $fixture.OutputPath -NoNewline
+        $before = (Get-FileHash -LiteralPath $fixture.OutputPath -Algorithm SHA256).Hash
+
+        $result = (& (Join-Path $scriptRoot 'New-LocalizationWorkset.ps1') @fixture -SourceId legacy-gap) | ConvertFrom-Json
+
+        $result.idempotent | Should -BeTrue
+        $result.status | Should -BeExactly 'blocked'
+        @($result.blockers | Where-Object { $_.key -ceq 'a.metadata' }).Count | Should -BeGreaterThan 0
+        (Get-FileHash -LiteralPath $fixture.OutputPath -Algorithm SHA256).Hash | Should -BeExactly $before
+    }
+
+    # Scenario: A post-contract blocked workset loses a source-gap key path.
+    # Purpose: Reject the changed immutable contract rather than applying the legacy projection.
+    It 'InterT91_RejectsMissingPostContractSourceGapKeyPath' {
+        $lua = 'return { a = { en = "A", ["zh-tw"] = "甲", metadata = f() } }'
+        $fixture = New-TestWorksetFixture -OldLua $lua -NewLua $lua
+        $null = & (Join-Path $scriptRoot 'New-LocalizationWorkset.ps1') @fixture -SourceId current-gap -PassThru
+        $workset = Get-Content -LiteralPath $fixture.OutputPath -Raw | ConvertFrom-Json -AsHashtable
+        $workset.blockingContract | Should -BeExactly 'localization-blockers-v1'
+        @($workset.old.coverage.unprovenFields).Count | Should -BeGreaterThan 0
+        $workset.old.coverage.unprovenFields[0].Remove('keyPath')
+        $workset.immutableContractSha256 = Get-ImmutableWorksetContractSha256 -Workset $workset
+        $workset | ConvertTo-Json -Depth 40 | Set-Content -LiteralPath $fixture.OutputPath -NoNewline
+
+        { & (Join-Path $scriptRoot 'New-LocalizationWorkset.ps1') @fixture -SourceId current-gap -PassThru } |
+            Should -Throw '*immutable contract changed*'
+    }
+
     # Scenario: A blocked workset has a unit blocker, a document blocker, and one corresponding human decision emitted through stdout.
     # Purpose: Keep collection fields as JSON arrays and optional blocker members as JSON null across initial and idempotent output.
     It 'InterT07_EmitsBlockedStdoutWithStableArraysAndNulls' {
