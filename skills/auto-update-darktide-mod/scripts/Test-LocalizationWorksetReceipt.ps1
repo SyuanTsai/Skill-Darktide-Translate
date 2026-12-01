@@ -141,6 +141,7 @@ function Get-ExpectedClassification {
     if (Test-LocalizationWorksetPositionalAppend $NewUnit) {
         return Get-LocalizationWorksetPositionalDecision -OldUnit $OldUnit -NewUnit $NewUnit -ReviewSimplifiedChanges:$ReviewSimplifiedChanges
     }
+    if ($decision = Get-LocalizationExecutionDecision $OldUnit $NewUnit) { return $decision }
     if ([bool]$NewUnit.sourceExpression.isFullyLocaleResolvedExpression -and $null -eq $oldZhTw -and $null -eq $newZhTw) { return [ordered]@{ changeType = 'localized_source'; action = 'NONE'; blockedReason = $null } }
     if ($null -eq $OldUnit) { return [ordered]@{ changeType = 'new_key'; action = 'AI_REQUIRED'; blockedReason = $null } }
     if ($null -eq $oldZhTw -and $null -eq $newZhTw) { return [ordered]@{ changeType = 'missing_zh_tw'; action = 'AI_REQUIRED'; blockedReason = $null } }
@@ -294,9 +295,12 @@ if ($workset.new.Contains('coverage')) {
         if (-not [string]::Equals((Get-Sha256Bytes $coverageOld), $workset.old.sha256)) { throw 'Localization coverage OLD snapshot hash mismatch.' }
         $oldDocument = Get-LuaLocalizationDocument -Bytes $coverageOld -SourceId $workset.sourceId -HeartbeatAction $HeartbeatAction -SyntaxCompilerForTest $SyntaxCompilerForTest -LuaJitPath $LuaJitPath -LuaJitReceiptPath $LuaJitReceiptPath -MoodNames $moodNames
     }
+    $executionOldBytes = if ($bindingValueCount -eq 3) { ,$oldBytes } else { ,$coverageOld }
+    Set-LocalizationExecutionPair $oldDocument $before $executionOldBytes $newBytes $dynamicList $LuaJitPath $LuaJitReceiptPath
     Assert-LocalizationSourceCoverage $workset.old.coverage $oldDocument 'OLD' -DynamicList $dynamicList
     Assert-LocalizationSourceCoverage $workset.new.coverage $before 'NEW' $oldDocument -DynamicList $dynamicList
     $survivalOutput = Get-LuaLocalizationDocument -Bytes $mergedBytes -SourceId $workset.sourceId -HeartbeatAction $HeartbeatAction -SyntaxCompilerForTest $SyntaxCompilerForTest -LuaJitPath $LuaJitPath -LuaJitReceiptPath $LuaJitReceiptPath -MoodNames $moodNames
+    Assert-LocalizationExecutionOutput $oldDocument $before $survivalOutput $mergedBytes $dynamicList $LuaJitPath $LuaJitReceiptPath
     $outputCoverage = Get-LocalizationSourceCoverage $survivalOutput $dynamicList $before
     Assert-LocalizationSourceCoverage $outputCoverage $survivalOutput 'OUTPUT' $before -DynamicList $dynamicList
     $newCoverage = Get-LocalizationSourceCoverage $before $dynamicList $oldDocument
@@ -335,7 +339,15 @@ foreach ($name in @('unchanged', 'localized_source', 'missing_zh_tw', 'zh_tw_onl
 foreach ($unit in @($workset.units)) {
     $unitId = [string]$unit.unitId
     $parsedNew = if ($beforeById.ContainsKey($unitId)) { $beforeById[$unitId] } else { $null }
-    $parsedOld = if ($bindingValueCount -eq 3 -and $oldById.ContainsKey($unitId)) { $oldById[$unitId] } elseif ($bindingValueCount -eq 0) { $unit.old } else { $null }
+    $parsedOld = if (($bindingValueCount -eq 3 -or $before.Contains('executionProof')) -and $oldById.ContainsKey($unitId)) { $oldById[$unitId] } elseif ($bindingValueCount -eq 0 -and -not $before.Contains('executionProof')) { $unit.old } else { $null }
+    if ($before.Contains('executionProof')) {
+        foreach ($pair in @(@{ recorded=$unit.old; parsed=$parsedOld }, @{ recorded=$unit.new; parsed=$parsedNew })) {
+            if ($null -ne $pair.recorded -and ($null -eq $pair.parsed -or
+                -not (Test-LocalizationExecutionValueEqual $pair.recorded['executionEn'] $pair.parsed['executionEn']))) {
+                throw "Localization execution evidence differs from independently parsed bytes: $unitId"
+            }
+        }
+    }
     $includeNewZhCn = $null -ne $unit.new -and $unit.new.Contains('positionalZhCnValue')
     $includeOldZhCn = $null -ne $unit.old -and $unit.old.Contains('positionalZhCnValue')
     if (-not [string]::Equals((Get-UnitSnapshotJson -Unit $unit.new -IncludePositionalZhCnValue:$includeNewZhCn), (Get-UnitSnapshotJson -Unit $parsedNew -IncludePositionalZhCnValue:$includeNewZhCn)) -or

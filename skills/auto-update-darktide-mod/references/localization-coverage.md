@@ -119,3 +119,88 @@ Pass the absolute executable as `-LuaJitPath` and optionally the absolute `insta
 - MOD PR #438 merged as `c8f055f`, adding a LuaJIT load and per-key Traditional Chinese survival check for comparable values. SYP-718 tracks its pending/unverified [acceptance cases](#concrete-follow-up-acceptance-cases).
 - Follow-ups include runtime checks for `get_mod` target resolution, sidecars and dynamic values, the LuaJIT installer and #438 defense acceptance.
 - 後續合併狀態、尚待驗收的防線與追蹤項目見[已知缺口登錄](https://github.com/SyuanTsai/Skill-Darktide-Translate/blob/main/docs/known-gap-register.json)及[裁決紀錄](https://github.com/SyuanTsai/Skill-Darktide-Translate/blob/main/docs/gap-decision-syp-700-pr70.md)。
+
+## Controlled LuaJIT execution evidence
+
+The workset attempts execution when OLD or raw NEW coverage reports one of
+the five reasons a successful execution proof can clear:
+`opaque_call_sequence_changed`, `opaque_expression_prelude_changed`,
+`document_prelude_unproven`, `uncovered_language_fields`, or
+`generated_prerequisite_opaque_expression`. Both files must pass the same
+receipt-bound LuaJIT integrity check. Each runs twice as text in fresh processes
+with JIT disabled. A third run records constructor fields and subsequent writes
+through proxies to detect collisions, including duplicate constructor fields.
+All three sorted JSON outputs must agree byte for byte. The process deadline
+is 20 seconds per run, the instruction budget is 50 million and the input
+and output limits are each 4 MiB. Paths supplied to `mod:io_dofile` select
+only in-memory bytes bound to a relative path and a verified SHA-256.
+Pass bindings to `Invoke-LuaLocalizationExecution -Sideloads` as records with
+a slash-separated relative `path`, a `byte[]` named `bytes`, and lowercase
+hexadecimal `sha256`. The engine returns the decoded JSON in `output` on success.
+The JSON includes `symbolCount`, the number of private symbolic nodes created
+during the run, and `loadedSideloads`, the bound paths actually loaded in order
+of first use.
+
+The chunk environment exposes `string` excluding `dump`, `table`, `math`
+excluding `random` and `randomseed`, and the primitives `pairs`, `ipairs`,
+`next`, `select`, `type`, `tostring`, `tonumber`, `unpack`, `rawget`,
+`rawequal`, `error`, `assert`, `pcall`, `setmetatable` and `getmetatable`.
+Global writes and unknown global reads fail even inside a guest `pcall`.
+The PowerShell scanner recognizes the main chunk's literal
+`local mod = get_mod("name")` binding followed by `if not mod then return end`
+and sends the decoded name to the driver. Only this name can return a MOD stub.
+Side loads inherit the main chunk's name. Any other name, including any lookup
+when the main chunk has no proven guard, records
+`execution_unsupported_call:get_mod:<name>`.
+`Localize`, `get_mod(name):localize` and `TextUtils.localize_to_upper` create
+private rope nodes that hold the call name and argument. The sole supported
+`require` path is `scripts/utilities/ui/text`, providing
+`TextUtils.localize_to_upper`. Rope values are truthy, report `string` from
+`type`, and preserve the order and structure of their operands under `..`.
+String functions, `#`, `tostring`, `table.concat`, `<`, `<=` and arithmetic
+fail closed when they observe a rope. If a protected call returns an error
+after any symbolic node has been created, the driver records the sticky
+`execution_unsupported_value:pcall_error` violation. This includes nodes created
+inside the protected call. With zero symbolic nodes at that point, `pcall`
+preserves Lua's native return values and error handling. The recorder snapshots
+`mod:add_global_localize_strings` calls separately from returned units.
+
+For each run with `symbolCount > 0`, the scanner tokenizes the unmodified main
+source and each bound side load actually executed by `io_dofile`. Any `==` or
+`~=` operator, or a bracketed index or constructor key other than a single
+string or number literal, blocks the proof. Quoted strings, long strings and
+comments can contain operator-like text. The blocker records the first
+offending token and its zero-based character offset after any UTF-8 BOM.
+Runs with zero symbolic nodes use native equality and table key semantics.
+Numeric values use `%.17g`. An operation whose table semantics cannot be
+reproduced by the write recorder blocks the proof.
+
+The static scanner locates global translation spans in literal named-language
+registrations on a proven local mod. Variable registration arguments retain
+their document blocker. OLD and NEW each require an exact match between runtime
+unit paths and static locations, plus an ordinal match for literal English and
+Traditional Chinese. The workset records each side's driver SHA-256, output
+SHA-256, integrity evidence and resolved reasons under `old.coverage.executionProof`
+and `new.coverage.executionProof`. Other coverage blockers, including
+`unproven_source_fields`, prevent resolution.
+Equivalent English preserves OLD Traditional Chinese, including a restoration
+edit when raw NEW omits or replaces it. Changed English and new keys enter review.
+
+Apply, idempotent workset generation and the receipt verifier reconstruct this
+proof from OLD and raw NEW. The same symbolic observation check applies to
+OUTPUT replay. The Candidate Gate invokes the receipt verifier.
+OUTPUT must have exactly NEW's unit keys and English. Each surviving unit
+with equivalent English must retain its OLD Traditional Chinese value.
+
+Execution blockers use stage `execution-proof` and a null human decision.
+
+| Failure codes | Evidence needed |
+| --- | --- |
+| `execution_unavailable`, `execution_invalid_binding` | Verified executable and matching bound input bytes |
+| `execution_bytecode`, `execution_invalid_source` | Valid text chunk |
+| `execution_unbound_global`, `execution_global_write`, `execution_unsupported_call`, `execution_unsupported_require`, `execution_unbound_sideload` | Supported dependencies and operations |
+| `execution_budget_exceeded`, `execution_nondeterministic` | Bounded repeatable output |
+| `execution_key_collision`, `execution_unsupported_value` | Unique, representable localization values |
+| `execution_symbol_observation_unsupported` | Symbolic runs without equality operators or computed bracket keys in executed sources |
+| `execution_static_mismatch`, `execution_unit_without_static_location`, `execution_missing_static_unit` | Agreement between scanner locations and runtime values |
+| `execution_survival_failed` | Matching OUTPUT keys, English and preserved Traditional Chinese |

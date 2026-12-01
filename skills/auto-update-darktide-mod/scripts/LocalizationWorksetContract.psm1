@@ -75,6 +75,12 @@ function Get-LocalizationBlockerDescriptor {
     param([Parameter(Mandatory)][string] $Code, [string] $Key, [string] $Scope, [Nullable[bool]] $OldHasZhTw)
 
     $entry = $script:LocalizationBlockerDescriptors[$Code]
+    if ($Code -ceq 'execution_symbol_observation_unsupported') {
+        $entry = @{ stage = 'execution-proof'; missingEvidence = '需要證明含符號值的 Lua 執行未使用等值比較或動態方括號鍵。' }
+    }
+    elseif ($Code.StartsWith('execution_', [StringComparison]::Ordinal)) {
+        $entry = @{ stage = 'execution-proof'; missingEvidence = 'Controlled execution must reproduce the source and localization output.' }
+    }
     if ($null -eq $entry -and $Code.StartsWith('integrity_receipt_', [StringComparison]::Ordinal)) {
         $entry = @{ stage = 'luajit-integrity'; missingEvidence = '需提供通過完整性驗證的 LuaJIT 安裝收據與檔案證據。' }
     }
@@ -160,6 +166,12 @@ function ConvertTo-LocalizationBlockers {
             $parsed.Add((New-LocalizationBlocker -Code $code -DetailCode $Matches.detail -Scope $Scope -Side $Side -Key $Matches.key -Expression $null -OldHasZhTw $OldHasZhTw))
         }
         return @($parsed)
+    }
+    if ($code -ceq 'execution_symbol_observation_unsupported') {
+        return @(New-LocalizationBlocker -Code $code -Scope $Scope -Side $Side -Expression $detail)
+    }
+    if ($code.StartsWith('execution_', [StringComparison]::Ordinal)) {
+        return @(New-LocalizationBlocker -Code $code -Scope $Scope -Side $Side -Key $detail)
     }
     if ($code -cin @('ambiguous_key_path', 'accumulator_statement_unproven')) {
         return @(New-LocalizationBlocker -Code $code -DetailCode $null -Scope $Scope -Side $Side -Key $Key -Expression $detail -OldHasZhTw $OldHasZhTw)
@@ -298,6 +310,11 @@ function Get-LocalizationBlockingReport {
     foreach ($blocker in $blockers) { $null = $unitCodes.Add([string]$blocker.code) }
     foreach ($coverageEntry in @(@{ side = 'old'; value = $OldCoverage }, @{ side = 'new'; value = $NewCoverage })) {
         if ($null -eq $coverageEntry.value) { continue }
+        if ($coverageEntry.value['executionFailure']) {
+            foreach ($blocker in @(ConvertTo-LocalizationBlockers -Reason $coverageEntry.value.executionFailure -Scope document -Side $coverageEntry.side)) {
+                $blockers.Add($blocker)
+            }
+        }
         $structuredCodes = [Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
         $usedUnitRecordIndexes = [Collections.Generic.HashSet[int]]::new()
         if ($coverageEntry.value.Contains('unprovenFields')) {
@@ -886,6 +903,47 @@ function Get-ExpressionSnapshot {
         fieldStartByte = $Expression.fieldStartByte; fieldLengthByte = $Expression.fieldLengthByte
         separatorStartByte = $Expression.separatorStartByte; separatorLengthByte = $Expression.separatorLengthByte
     }
+}
+
+function Test-LocalizationExecutionValueEqual($Left, $Right) {
+    if ($Left -is [string] -and $Right -is [string]) { return [string]::Equals($Left, $Right) }
+    if ($Left -is [Collections.IDictionary] -and $Right -is [Collections.IDictionary] -and
+        $Left.Count -eq 1 -and $Right.Count -eq 1 -and
+        $Left['$sym'] -is [string] -and $Right['$sym'] -is [string]) {
+        return [string]::Equals($Left['$sym'], $Right['$sym'])
+    }
+    return $false
+}
+
+function Get-LocalizationExecutionDecision {
+    param($OldUnit, $NewUnit)
+    if ($null -eq $NewUnit -or -not $NewUnit.Contains('executionEn')) { return }
+    if ($null -eq $OldUnit) { $change = 'new_key'; $action = 'AI_REQUIRED' }
+    elseif (-not (Test-LocalizationExecutionValueEqual $OldUnit.executionEn $NewUnit.executionEn)) {
+        $change = 'source_changed_translation_unchanged'; $action = 'AI_REQUIRED'
+        $oldTranslation = if ($OldUnit.zhTwExpression) { $OldUnit.zhTwExpression.canonical }
+        $newTranslation = if ($NewUnit.zhTwExpression) { $NewUnit.zhTwExpression.canonical }
+        if (-not [string]::Equals($oldTranslation, $newTranslation)) {
+            $change = 'source_and_translation_changed'
+        }
+    }
+    else {
+        $oldHasZhTw = $null -ne $OldUnit.zhTwExpression
+        $newHasZhTw = $null -ne $NewUnit.zhTwExpression
+        if (-not $oldHasZhTw -and -not $newHasZhTw) {
+            if ([bool]$NewUnit.sourceExpression.isFullyLocaleResolvedExpression) {
+                $change = 'localized_source'; $action = 'NONE'
+            }
+            else { $change = 'missing_zh_tw'; $action = 'AI_REQUIRED' }
+        }
+        elseif ($oldHasZhTw -and $newHasZhTw -and
+            [string]::Equals($OldUnit.zhTwExpression.canonical, $NewUnit.zhTwExpression.canonical)) {
+            $change = 'unchanged'; $action = 'NONE'
+        }
+        elseif ($oldHasZhTw) { $change = 'zh_tw_only_changed'; $action = 'RESTORE_OLD_ZH_TW' }
+        else { $change = 'source_and_translation_changed'; $action = 'AI_REQUIRED' }
+    }
+    [ordered]@{ changeType=$change; action=$action; blockedReason=$null }
 }
 
 function Get-UnitSnapshotJson {
@@ -1515,7 +1573,7 @@ function Assert-LocalizationWorksetApplyPlan {
 Export-ModuleMember -Function Get-LocalizationWorksetApplyPlan, Assert-LocalizationWorksetApplyPlan, Get-LocalizationWorksetLegacyInput,
     Get-LocalizationWorksetRawNewArchivePath,
     Get-ImmutableWorksetContractSha256, Get-LocalizationTranslationBinding, Get-LocalizationGitBlobBytes,
-    Get-UnitSnapshotJson, Assert-LocalizationTranslationBinding, Assert-LocalizationDocumentMetadata,
+    Test-LocalizationExecutionValueEqual, Get-LocalizationExecutionDecision, Get-UnitSnapshotJson, Assert-LocalizationTranslationBinding, Assert-LocalizationDocumentMetadata,
     Get-ReviewedTerminologyContext, Get-ReviewedTerminologyEdit,
     New-ReviewedTerminologyEvidence,
     Assert-LocalizationWorksetPositionalOutput,

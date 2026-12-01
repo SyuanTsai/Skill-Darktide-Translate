@@ -2128,7 +2128,7 @@ function Add-LuaAccumulatorRootTable {
 }
 
 function Test-LuaLiteralLanguageTable {
-    param([object[]] $Tokens, [int] $Open, [int] $Close)
+    param([object[]] $Tokens, [int] $Open, [int] $Close, [switch] $AllLocales)
     $languages = [Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
     $position = $Open + 1
     while ($position -lt $Close) {
@@ -2136,7 +2136,8 @@ function Test-LuaLiteralLanguageTable {
         $value = $keyEnd + 2
         if ($value -ge $Close -or -not [string]::Equals($Tokens[$keyEnd + 1].text, '=') -or $Tokens[$value].type -cne 'string') { return $false }
         $key = Get-LuaKey $Tokens $position $keyEnd
-        if (-not @('en', 'zh-cn', 'zh-tw').Contains($key) -or -not $languages.Add($key)) { return $false }
+        if (($AllLocales -and $key -cnotmatch '^[a-z]{2}(-[a-z]{2})?$') -or
+            (-not $AllLocales -and -not @('en', 'zh-cn', 'zh-tw').Contains($key)) -or -not $languages.Add($key)) { return $false }
         try { $null = ConvertFrom-LuaKeyString $Tokens[$value].text -RequireUtf8 }
         catch { return $false }
         $position = $value + 1
@@ -2866,23 +2867,27 @@ function Set-LuaGeneratedDuplicateReasons {
 # prefix fails, inspect only the terminal return constructor for diagnostic units.
 # Coverage must reject the document independently of those units.
 function Get-LuaReturnTableShape {
-    param([object[]] $Tokens)
-    $layout = Get-LuaStatementLayout $Tokens
-    $returns = @($layout.outerReturns | Where-Object { $layout.depths[$_] -eq 0 })
-    $result = [ordered]@{ open = -1; close = -1; preludeEnd = -1; layout = $layout; getModTarget = $null; getModPreludeEnd = -1; reason = 'document_return_shape_unproven' }
-    if ($returns.Count -ne 1) { return $result }
-    $return = $returns[0]
-    if (($return + 1) -ge $Tokens.Count -or -not [string]::Equals($Tokens[$return + 1].text, '{')) { return $result }
-    $close = Get-MatchingTokenIndex $Tokens ($return + 1) '{' '}'
-    for ($i = $close + 1; $i -lt $Tokens.Count; $i++) {
-        if (-not [string]::Equals($Tokens[$i].text, ';')) { return $result }
+    param([object[]] $Tokens, [switch] $FindSelfGuard)
+    $layout = if (-not $FindSelfGuard) { Get-LuaStatementLayout $Tokens }
+    $result = [ordered]@{ open = -1; close = -1; preludeEnd = -1; layout = $layout; globalTables = [Collections.Generic.List[int]]::new(); needsRequireProof = $false; getModTarget = $null; getModPreludeEnd = -1; selfGuardTarget = $null; reason = 'document_return_shape_unproven' }
+    $return = $Tokens.Count
+    if (-not $FindSelfGuard) {
+        $returns = @($layout.outerReturns | Where-Object { $layout.depths[$_] -eq 0 })
+        if ($returns.Count -ne 1) { return $result }
+        $return = $returns[0]
+        if (($return + 1) -ge $Tokens.Count -or -not [string]::Equals($Tokens[$return + 1].text, '{')) { return $result }
+        $close = Get-MatchingTokenIndex $Tokens ($return + 1) '{' '}'
+        for ($i = $close + 1; $i -lt $Tokens.Count; $i++) {
+            if (-not [string]::Equals($Tokens[$i].text, ';')) { return $result }
+        }
+        $result.open = $return + 1
+        $result.close = $close
+        $result.preludeEnd = $return - 1
     }
-    $result.open = $return + 1
-    $result.close = $close
-    $result.preludeEnd = $return - 1
     $result.reason = 'document_prelude_unproven'
     $position = 0
     $hasMod = $false
+    $hasModGuard = $false
     $locals = [Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
     while ($position -lt $return) {
         if ([string]::Equals($Tokens[$position].text, ';')) { $position++; continue }
@@ -2894,8 +2899,34 @@ function Get-LuaReturnTableShape {
         }
         if ($hasMod -and ($position + 5) -lt $return -and
             (Test-LuaExactTokens $Tokens $position ($position + 5) 'if not mod then return end')) {
+            if ($FindSelfGuard) {
+                if (-not $locals.Contains('get_mod')) { $result.selfGuardTarget = $result.getModTarget }
+                return $result
+            }
+            $hasModGuard = $true
             $result.getModPreludeEnd = $position + 5
             $position += 6; continue
+        }
+        if ($hasModGuard -and ($position + 4) -lt $return -and
+            (Test-LuaExactTokens $Tokens $position ($position + 4) 'mod : add_global_localize_strings ( {')) {
+            $open = $position + 4
+            $close = Get-MatchingTokenIndex $Tokens $open '{' '}'
+            if ($close + 1 -ge $return -or $Tokens[$close + 1].text -cne ')') { return $result }
+            $field = $open + 1
+            while ($field -lt $close) {
+                $endKey = if ($Tokens[$field].text -ceq '[') { $field + 2 } else { $field }
+                $value = $endKey + 2
+                if ($value -ge $close -or -not (Get-LuaKey $Tokens $field $endKey) -or
+                    $Tokens[$endKey + 1].text -cne '=' -or $Tokens[$value].text -cne '{') { return $result }
+                $endValue = Get-MatchingTokenIndex $Tokens $value '{' '}'
+                if (-not (Test-LuaLiteralLanguageTable $Tokens $value $endValue -AllLocales)) { return $result }
+                $field = $endValue + 1
+                if ($field -lt $close -and $Tokens[$field].text -cnotin @(',', ';')) { return $result }
+                $field++
+            }
+            $result.globalTables.Add($open)
+            $position = $close + 2
+            continue
         }
         if (($position + 3) -ge $return -or -not [string]::Equals($Tokens[$position].text, 'local') -or
             $Tokens[$position + 1].type -cne 'identifier') { return $result }
@@ -2919,6 +2950,7 @@ function Get-LuaReturnTableShape {
                 $end = Get-MatchingTokenIndex $Tokens $end $Tokens[$end].text $closing
             }
             if (($end + 1) -ge $return -or @(';', 'local', 'if').Contains($Tokens[$end + 1].text)) { break }
+            if (($end + 3) -lt $return -and (Test-LuaExactTokens $Tokens ($end + 1) ($end + 3) 'mod : add_global_localize_strings')) { break }
             $end++
         }
         $safe = $false
@@ -2938,12 +2970,19 @@ function Get-LuaReturnTableShape {
             $result.getModTarget = ConvertFrom-LuaKeyString $Tokens[$value + 2].text -AsByteIdentity
             $result.getModPreludeEnd = $end
         }
+        elseif ($end -eq $value + 3 -and $Tokens[$value].text -ceq 'require' -and
+            $Tokens[$value + 1].text -ceq '(' -and $Tokens[$end].text -ceq ')' -and
+            $Tokens[$value + 2].type -ceq 'string' -and
+            (ConvertFrom-LuaKeyString $Tokens[$value + 2].text) -ceq 'scripts/utilities/ui/text') {
+            $safe = $true
+            $result.needsRequireProof = $true
+        }
         elseif ([string]::Equals($name, 'Localize') -and $end -eq $value -and [string]::Equals($Tokens[$value].text, 'Localize')) { $safe = $true }
         else { $safe = Test-ProvenLuaSourceFieldValue $Tokens $value $end $null }
         if (-not $safe) { return $result }
         $position = $end + 1
     }
-    $result.reason = $null
+    if (-not $result.needsRequireProof) { $result.reason = $null }
     $result
 }
 
@@ -3137,8 +3176,17 @@ function Get-LuaLocalizationDocument {
             }
             else { $preludeCanonical = Get-CanonicalTokenText $tokens 0 $shape.preludeEnd }
             if ($shape.reason -and -not (Test-IoDofileOnlyLoaderTokens $tokens)) { $documentReasons.Add($shape.reason) }
+            foreach ($open in $shape.globalTables) {
+                $null = Read-LuaTable -Text $text -Tokens $tokens -OpenIndex $open -ContainerPath 'global' -AssignedKey $null -SourceId $SourceId -Units $units -BomLength $bomLength -SourceGaps $context.sourceGaps -KeyPaths $context.keyPaths -ReviewedPath $reviewedPath -NumericConcatenations $context.numericConcatenations -Calls $context.calls
+            }
             if ($shape.open -ge 0) {
                 $null = Read-LuaTable -Text $text -Tokens $tokens -OpenIndex $shape.open -ContainerPath '$' -AssignedKey $null -SourceId $SourceId -Units $units -BomLength $bomLength -SourceGaps $context.sourceGaps -KeyPaths $context.keyPaths -ReviewedPath $reviewedPath -NumericConcatenations $context.numericConcatenations -Calls $context.calls
+            }
+        }
+        $globalPaths = [Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
+        foreach ($unit in $units) {
+            if ($unit.containerPath -ceq 'global' -and -not $globalPaths.Add($unit.key)) {
+                $documentReasons.Add('duplicate_static_key: global.' + $unit.key)
             }
         }
         Set-LuaGeneratedDuplicateReasons $units
@@ -3233,6 +3281,9 @@ function Get-LuaLocalizationDocument {
             getModTargetSequence = @($context.getModTargets)
             getModPreludeSequence = @($context.getModPreludes)
             documentBlockedReasons = @($documentReasons)
+        }
+        if (-not $context.namedAccumulator -and @($tokens | Where-Object text -CEQ 'add_global_localize_strings').Count -gt $shape.globalTables.Count) {
+            $document.unlocatedGlobalRegistration = $true
         }
         if ($context.sidecarPath) {
             $document.zhTwSidecarPath = $context.sidecarPath.path
@@ -3552,4 +3603,120 @@ function ConvertFrom-LuaQuotedLiteral {
     ConvertFrom-LuaKeyString -Literal $Expression -RequireUtf8
 }
 
-Export-ModuleMember -Function Get-LuaLocalizationDocument, Test-LuaTableFieldAssignment, Test-LuaNonStringTokenSequence, ConvertFrom-LuaQuotedLiteral, Test-LuaLocalizationUnitInRootNamespace, Get-LuaMoodListKeys, Get-LuaJitInstallIntegrity, Assert-LuaJitIntegrity, Get-LuaJitScanIntegrityReason, Assert-LuaJitScanIntegrity
+# Emit an independent recording version of the already text-only input. Each
+# constructor field becomes a key/value pair so Lua cannot fold duplicate keys
+# before the recorder sees them. Keep token boundaries and literal bytes intact.
+function ConvertTo-LuaAuditTokenRange {
+    param($Tokens, [int] $Start, [int] $End, [int] $Depth)
+    if ($Depth -gt 64) { throw 'execution_budget_exceeded' }
+    $parts = [Collections.Generic.List[string]]::new()
+    for ($i = $Start; $i -le $End; $i++) {
+        # Rewrite only the lvalue of a table assignment. Guest code retains
+        # ordinary Lua tables (including their length and rawget semantics).
+        if ($Tokens[$i].type -ceq 'identifier' -and $i -lt $End -and
+            $Tokens[$i + 1].text -cin @('.', '[') -and ($i -eq $Start -or $Tokens[$i - 1].text -cnotin @('.', ':'))) {
+            $cursor = $i + 1
+            $lastAccess = $cursor
+            while ($cursor -le $End -and $Tokens[$cursor].text -cin @('.', '[')) {
+                $lastAccess = $cursor
+                if ($Tokens[$cursor].text -ceq '.') { $cursor += 2 }
+                else { $cursor = 1 + (Get-MatchingTokenIndex $Tokens $cursor '[' ']') }
+            }
+            if ($cursor -le $End -and $Tokens[$cursor].text -ceq '=') {
+                if ($i -gt $Start -and $Tokens[$i - 1].text -ceq ',') { throw 'execution_unsupported_value:multiple_assignment' }
+                $parent = ConvertTo-LuaAuditTokenRange $Tokens $i ($lastAccess - 1) ($Depth + 1)
+                $access = ConvertTo-LuaAuditTokenRange $Tokens $lastAccess ($cursor - 1) ($Depth + 1)
+                $parts.Add('__localization_writer(' + $parent + ')' + $access + ' =')
+                $i = $cursor
+                continue
+            }
+        }
+        if ($Tokens[$i].text -ceq '=' -and ($i -lt 1 -or $Tokens[$i - 1].type -cne 'identifier' -or
+            ($i -ge 2 -and $Tokens[$i - 2].text -cin @('.', ',')))) { throw 'execution_unsupported_value:assignment_target' }
+        if ($Tokens[$i].text -ceq 'function' -and $i + 2 -le $End -and $Tokens[$i + 2].text -cin @('.', ':')) {
+            throw 'execution_unsupported_value:method_assignment'
+        }
+        if ($Tokens[$i].text -cne '{') { $parts.Add($Tokens[$i].text); continue }
+        $close = Get-MatchingTokenIndex $Tokens $i '{' '}'
+        if ($close -gt $End) { throw 'execution_invalid_source' }
+        $fields = [Collections.Generic.List[string]]::new()
+        $position = $i + 1
+        $ordinal = 0
+        while ($position -lt $close) {
+            $last = Get-LuaTableElementEnd $Tokens $position $close
+            if ($last -lt $position -or $last -ge $close) { throw 'execution_invalid_source' }
+            $value = $position
+            if ($Tokens[$position].type -ceq 'identifier' -and $Tokens[$position + 1].text -ceq '=') {
+                $key = '"' + $Tokens[$position].text + '"'
+                $value += 2
+            }
+            elseif ($Tokens[$position].text -ceq '[') {
+                $endKey = Get-MatchingTokenIndex $Tokens $position '[' ']'
+                if ($endKey + 2 -gt $last -or $Tokens[$endKey + 1].text -cne '=') { throw 'execution_invalid_source' }
+                $key = ConvertTo-LuaAuditTokenRange $Tokens ($position + 1) ($endKey - 1) ($Depth + 1)
+                $value = $endKey + 2
+            }
+            else { $ordinal++; $key = [string]$ordinal }
+            $expression = ConvertTo-LuaAuditTokenRange $Tokens $value $last ($Depth + 1)
+            $fields.Add('{' + $key + ', ' + $expression + '}')
+            $position = $last + 2
+        }
+        $parts.Add('(__localization_constructor{' + ($fields -join ', ') + '})')
+        $i = $close
+    }
+    $parts -join ' '
+}
+
+function ConvertTo-LuaExecutionLengthSource {
+    param([string] $Text)
+    if (-not $Text.Contains('#') -and -not $Text.Contains('__localization_length')) { return $Text }
+    $result = [Text.StringBuilder]::new()
+    $start = 0
+    foreach ($token in (Get-LuaTokens $Text)) {
+        if ($token.text -ceq '__localization_length') { throw 'execution_unsupported_value:reserved_identifier' }
+        if ($token.text -cne '#') { continue }
+        [void]$result.Append($Text, $start, $token.start - $start).Append(' __localization_length ^ ')
+        $start = $token.start + 1
+    }
+    $result.Append($Text, $start, $Text.Length - $start).ToString()
+}
+
+function ConvertTo-LuaExecutionAuditSource {
+    param([AllowEmptyString()][string] $Text)
+    $tokens = @(Get-LuaTokens $Text)
+    if (@($tokens | Where-Object { $_.text -cin @('__localization_constructor','__localization_writer') }).Count) {
+        throw 'execution_unsupported_value:reserved_identifier'
+    }
+    ConvertTo-LuaAuditTokenRange $tokens 0 ($tokens.Count - 1) 0
+}
+
+function Get-LuaExecutionLiteral {
+    param([string] $Expression)
+    $tokens = @(Get-LuaTokens $Expression)
+    if ($tokens.Count -eq 1 -and $tokens[0].type -ceq 'string') {
+        return ConvertFrom-LuaKeyString $tokens[0].text -RequireUtf8
+    }
+}
+
+function Get-LuaExecutionSelfModIdentity {
+    param([AllowEmptyString()][string] $Text)
+    if (-not $Text.Contains('get_mod', [StringComparison]::Ordinal)) { return }
+    # Use the scanner's guarded prelude even when execution handles the remaining statements.
+    $shape = Get-LuaReturnTableShape -Tokens @(Get-LuaTokens $Text) -FindSelfGuard
+    $shape.selfGuardTarget
+}
+
+function Find-LuaSymbolObservationToken {
+    param([AllowEmptyString()][string] $Text)
+    $tokens = @(Get-LuaTokens $Text)
+    for ($index = 0; $index -lt $tokens.Count; $index++) {
+        $token = $tokens[$index]
+        if ($token.type -cne 'symbol') { continue }
+        if ($token.text -cin @('==', '~=')) { return $token }
+        if ($token.text -ceq '[' -and
+            ($index + 2 -ge $tokens.Count -or $tokens[$index + 1].type -cnotin @('string', 'number') -or
+                $tokens[$index + 2].text -cne ']')) { return $token }
+    }
+}
+
+Export-ModuleMember -Function ConvertTo-LuaExecutionLengthSource, ConvertTo-LuaExecutionAuditSource, Get-LuaExecutionLiteral, Get-LuaExecutionSelfModIdentity, Find-LuaSymbolObservationToken, Get-LuaLocalizationDocument, Test-LuaTableFieldAssignment, Test-LuaNonStringTokenSequence, ConvertFrom-LuaQuotedLiteral, Test-LuaLocalizationUnitInRootNamespace, Get-LuaMoodListKeys, Get-LuaJitInstallIntegrity, Assert-LuaJitIntegrity, Get-LuaJitScanIntegrityReason, Assert-LuaJitScanIntegrity

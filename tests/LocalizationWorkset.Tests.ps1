@@ -2283,3 +2283,149 @@ Describe 'Localization sidecar directory identity' {
             Should -BeFalse
     }
 }
+
+Describe 'Execution proof workset and independent receipt' {
+    BeforeAll {
+        $config = Get-Content "$PSScriptRoot/../config/test-environment.json" -Raw | ConvertFrom-Json
+        $root = [Environment]::GetEnvironmentVariable($config.toolRoot.environmentOverride)
+        if (-not $root) { $root = if ($IsWindows) { $config.toolRoot.windows } else { Join-Path $HOME '.local/share/ai-test-env' } }
+        $pin = (Get-Content "$PSScriptRoot/../skills/auto-update-darktide-mod/assets/luajit-pin.json" -Raw | ConvertFrom-Json).luajit
+        $name = if ($IsWindows) { 'luajit.exe' } else { 'luajit' }
+        $runtime = @{ LuaJitPath = Join-Path $root "luajit/$($pin.commit)/$name"; LuaJitReceiptPath = Join-Path $root 'install-receipt.json' }
+        $scripts = "$PSScriptRoot/../skills/auto-update-darktide-mod/scripts"
+        Import-Module "$scripts/LocalizationWorksetContract.psm1" -Force
+        function New-ExecutionFixture([string] $OldSource, [string] $NewSource) {
+            . "$PSScriptRoot/TestSupport.ps1"
+            $repo = Join-Path $TestDrive ([guid]::NewGuid().ToString('N'))
+            New-TestTranslationRepositoryTemplate -RepositoryRoot $repo
+            $mod = Join-Path $repo 'mods/Spec'
+            $stage = Join-Path $repo 'staging/localization-workset-input/Spec'
+            $review = Join-Path $repo 'review-artifacts'
+            $null = New-Item -Force -ItemType Directory -Path $mod,$stage,$review
+            if ($PSBoundParameters.ContainsKey('OldSource')) {
+                [IO.File]::WriteAllText("$mod/Spec_localization.lua", $OldSource)
+                [IO.File]::WriteAllText("$stage/Spec_localization.lua", $NewSource)
+            }
+            else {
+                Copy-Item "$PSScriptRoot/fixtures/localization-execution/old.lua" "$mod/Spec_localization.lua"
+                Copy-Item "$PSScriptRoot/fixtures/localization-execution/new.lua" "$stage/Spec_localization.lua"
+            }
+            git -C $repo add mods
+            git -C $repo commit --quiet -m base
+            $path = "$review/localization-workset.json"
+            @{ RepositoryRoot=$repo; BaseOid=(git -C $repo rev-parse HEAD); ModRelativePath='mods/Spec'; StagingModPath=$stage; OutputPath=$path }
+        }
+    }
+    # Scenario: Given a symbolic OLD unit and new registration, build a workset.
+    # Purpose: Preserve verified originals and request translation for changed English and new keys.
+    It 'InterT10_Classifies verified rows and writable global translations' {
+        $fixture = New-ExecutionFixture
+        $result = & "$scripts/New-LocalizationWorkset.ps1" @fixture @runtime -PassThru
+        $result.outcome | Should -BeExactly ready
+        $work = Get-Content -Raw $fixture.OutputPath | ConvertFrom-Json -AsHashtable
+        $work.new.coverage.executionProof.outputSha256 | Should -Match '^[a-f0-9]{64}$'
+        ($work.units | Where-Object key -eq button).changeType | Should -BeExactly unchanged
+        ($work.units | Where-Object key -eq age).action | Should -BeExactly AI_REQUIRED
+        ($work.units | Where-Object key -eq extra).changeType | Should -BeExactly new_key
+        ($work.units | Where-Object key -eq planet).action | Should -BeExactly RESTORE_OLD_ZH_TW
+    }
+    # Scenario: NEW adds a whitelisted require while OLD and NEW keep equal English and both omit zh-tw.
+    # Purpose: Execution evidence must retain static missing_zh_tw classification and route the unit through Apply.
+    It 'InterT15_Routes execution-proven missing zh-tw through translation' {
+        $fixture = New-ExecutionFixture -OldSource 'return { pending={en="Same"} }' `
+            -NewSource 'local text=require("scripts/utilities/ui/text"); return { pending={en="Same"} }'
+        $result = & "$scripts/New-LocalizationWorkset.ps1" @fixture @runtime -PassThru
+        $result.outcome | Should -BeExactly ready
+        $work = Get-Content -Raw $fixture.OutputPath | ConvertFrom-Json -AsHashtable
+        $work.new.coverage.executionProof.outputSha256 | Should -Match '^[a-f0-9]{64}$'
+        $pending = $work.units | Where-Object key -eq pending
+        $pending.changeType | Should -BeExactly missing_zh_tw
+        $pending.action | Should -BeExactly AI_REQUIRED
+        $pending.reviewStatus = 'approved'
+        $pending.suggestedZhTwExpression = '"translated"'
+        $work | ConvertTo-Json -Depth 40 | Set-Content $fixture.OutputPath -Encoding utf8
+        (& "$scripts/Apply-LocalizationWorkset.ps1" -WorksetPath $fixture.OutputPath @runtime -PassThru).result |
+            Should -BeExactly passed
+        Get-Content (Join-Path $fixture.StagingModPath 'Spec_localization.lua') -Raw | Should -Match '\["zh-tw"\]\s*=\s*"translated"'
+    }
+    # Scenario: Given a verified pair, replace the required module with an unknown module.
+    # Purpose: Retain the original coverage reasons and report the failing execution side.
+    It 'InterT20_Reports the unsupported NEW dependency' {
+        $fixture = New-ExecutionFixture
+        $file = Join-Path $fixture.StagingModPath 'Spec_localization.lua'
+        [IO.File]::WriteAllText($file, [IO.File]::ReadAllText($file).Replace('scripts/utilities/ui/text','test/unknown'))
+        $result = & "$scripts/New-LocalizationWorkset.ps1" @fixture @runtime -PassThru
+        $result.outcome | Should -BeExactly 'technical-block'
+        $result.blockers.code | Should -Contain execution_unsupported_require
+        $result.blockers.code | Should -Contain document_prelude_unproven
+    }
+    # Scenario: Given an applied workset, rehash the immutable contract after changing a proof hash.
+    # Purpose: Verify independent reconstruction even when the enclosing workset hash is consistent.
+    It 'InterT30_Replays OLD NEW and OUTPUT before accepting a receipt' {
+        $fixture = New-ExecutionFixture
+        $null = & "$scripts/New-LocalizationWorkset.ps1" @fixture @runtime -PassThru
+        $path = $fixture.OutputPath
+        $work = Get-Content -Raw $path | ConvertFrom-Json -AsHashtable
+        foreach ($unit in $work.units | Where-Object action -eq AI_REQUIRED) {
+            $unit.reviewStatus = 'approved'
+            $unit.suggestedZhTwExpression = if ($unit.key -ceq 'extra') { $unit.new.sourceExpression.raw } else { '"translated week"' }
+        }
+        $work | ConvertTo-Json -Depth 40 | Set-Content $path -Encoding utf8
+        $merged = Join-Path $fixture.StagingModPath 'Spec_localization.lua'
+        $raw = Join-Path (Split-Path $path) 'new.lua'
+        Copy-Item $merged $raw
+        $null = & "$scripts/Apply-LocalizationWorkset.ps1" -WorksetPath $path @runtime -PassThru
+        $argsReceipt = @{ WorksetPath=$path; NewPath=$raw; MergedPath=$merged; RepositoryRoot=$fixture.RepositoryRoot
+            ExpectedBaseOid=$fixture.BaseOid; ExpectedModRelativePath=$fixture.ModRelativePath }
+        (& "$scripts/Test-LocalizationWorksetReceipt.ps1" @argsReceipt @runtime -PassThru).result | Should -BeExactly passed
+        $work = Get-Content -Raw $path | ConvertFrom-Json -AsHashtable
+        # A pending receipt may exist before its planned OUTPUT reaches staging.
+        $work.status = 'applying'
+        $work.apply.status = 'pending'
+        $work | ConvertTo-Json -Depth 40 | Set-Content $path -Encoding utf8
+        Copy-Item $raw $merged -Force
+        (& "$scripts/New-LocalizationWorkset.ps1" @fixture @runtime -PassThru).status | Should -BeExactly applying
+        (& "$scripts/Apply-LocalizationWorkset.ps1" -WorksetPath $path @runtime -PassThru).result | Should -BeExactly passed
+        (& "$scripts/New-LocalizationWorkset.ps1" @fixture @runtime -PassThru).idempotent | Should -BeTrue
+        $work = Get-Content -Raw $path | ConvertFrom-Json -AsHashtable
+        $work.new.coverage.executionProof.outputSha256 = '0' * 64
+        $work.immutableContractSha256 = Get-ImmutableWorksetContractSha256 $work
+        $work | ConvertTo-Json -Depth 40 | Set-Content $path -Encoding utf8
+        { & "$scripts/Test-LocalizationWorksetReceipt.ps1" @argsReceipt @runtime -PassThru } | Should -Throw '*independently scanned NEW*'
+    }
+    # Scenario: An applied workset is edited to bind replacement raw NEW bytes with symbolic equality.
+    # Purpose: Apply retry and the Candidate Gate's receipt verifier must replay the gate despite matching artifact hashes.
+    It 'InterT35_Rejects a rehashed symbolic observation on replay' {
+        $old = 'return {entry={en="Same",["zh-tw"]="saved"}}'
+        $fixture = New-ExecutionFixture -OldSource $old -NewSource ('local t=require("scripts/utilities/ui/text"); ' + $old)
+        (& "$scripts/New-LocalizationWorkset.ps1" @fixture @runtime -PassThru).outcome | Should -BeExactly ready
+        $path = $fixture.OutputPath
+        $merged = Join-Path $fixture.StagingModPath 'Spec_localization.lua'
+        $raw = Join-Path (Split-Path $path) 'new.lua'
+        Copy-Item $merged $raw
+        (& "$scripts/Apply-LocalizationWorkset.ps1" -WorksetPath $path @runtime -PassThru).result | Should -BeExactly passed
+        $work = Get-Content -Raw $path | ConvertFrom-Json -AsHashtable
+        $work.new.coverage.executionProof.outputSha256 | Should -Match '^[a-f0-9]{64}$'
+
+        $changed = 'local ignored=Localize("loc_dynamic") == "New runtime"; ' + [IO.File]::ReadAllText($raw)
+        $bytes = [Text.Encoding]::UTF8.GetBytes($changed)
+        [IO.File]::WriteAllBytes($raw, $bytes)
+        [IO.File]::WriteAllBytes($merged, $bytes)
+        $sha = [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($bytes)).ToLowerInvariant()
+        $work.new.sha256 = $sha
+        $work.new.size = $bytes.Length
+        $work.new.coverageInputBase64 = [Convert]::ToBase64String($bytes)
+        $work.old.coverage.Remove('executionProof')
+        $work.apply.inputSha256 = $sha
+        $work.apply.outputSha256 = $sha
+        $work.apply.outputSize = $bytes.Length
+        $work.immutableContractSha256 = Get-ImmutableWorksetContractSha256 $work
+        $work | ConvertTo-Json -Depth 40 | Set-Content $path -Encoding utf8
+
+        $reason = '*execution_symbol_observation_unsupported:== at main character*'
+        { & "$scripts/Apply-LocalizationWorkset.ps1" -WorksetPath $path @runtime -PassThru } | Should -Throw $reason
+        $argsReceipt = @{ WorksetPath=$path; NewPath=$raw; MergedPath=$merged; RepositoryRoot=$fixture.RepositoryRoot
+            ExpectedBaseOid=$fixture.BaseOid; ExpectedModRelativePath=$fixture.ModRelativePath }
+        { & "$scripts/Test-LocalizationWorksetReceipt.ps1" @argsReceipt @runtime -PassThru } | Should -Throw $reason
+    }
+}

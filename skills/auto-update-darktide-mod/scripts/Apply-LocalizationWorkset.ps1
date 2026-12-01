@@ -178,6 +178,7 @@ function Assert-ApplyCoverage {
         $old.units = @($old.units | Where-Object { -not $_['conditionalZhTwSidecar'] })
         $inputDocument.units = @($inputDocument.units | Where-Object { -not $_['conditionalZhTwSidecar'] })
     }
+    Set-LocalizationExecutionPair $old $inputDocument $oldBytes $inputBytes $dynamicList $LuaJitPath $LuaJitReceiptPath
     Assert-LocalizationSourceCoverage $Workset.old.coverage $old 'OLD' -DynamicList $dynamicList
     Assert-LocalizationSourceCoverage $Workset.new.coverage $inputDocument 'NEW' $old -DynamicList $dynamicList
     $ids = [Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
@@ -189,6 +190,7 @@ function Assert-ApplyCoverage {
     }
     if ($null -ne $OutputBytes) {
         $output = Get-LuaLocalizationDocument -Bytes $OutputBytes -SourceId $Workset.sourceId -HeartbeatAction $HeartbeatAction -SyntaxCompilerForTest $SyntaxCompilerForTest -LuaJitPath $LuaJitPath -LuaJitReceiptPath $LuaJitReceiptPath -MoodNames $moodNames
+        Assert-LocalizationExecutionOutput $old $inputDocument $output $OutputBytes $dynamicList $LuaJitPath $LuaJitReceiptPath
         $outputCoverage = Get-LocalizationSourceCoverage $output $dynamicList $inputDocument
         Assert-LocalizationSourceCoverage $outputCoverage $output 'OUTPUT' $inputDocument -DynamicList $dynamicList
         $newCoverage = Get-LocalizationSourceCoverage $inputDocument $dynamicList $old

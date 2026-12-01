@@ -290,7 +290,8 @@ Describe 'Localization source coverage and OLD zh-tw survival' {
         @($blockers.humanDecision | Where-Object { $null -ne $_ }).Count | Should -Be 0
         $workset.blockingContract | Should -BeExactly $result.blockingContract
         $workset.outcome | Should -BeExactly $result.outcome
-        @($workset.blockers).Count | Should -Be $blockers.Count
+        @($workset.blockers | Where-Object code -ceq 'execution_unavailable').side | Should -Be @('old', 'new')
+        @($workset.blockers).Count | Should -Be ($blockers.Count + 2)
     }
 
     # Scenario: Two nested localization units share the same leaf key, but only one OLD unit has zh-tw.
@@ -2721,5 +2722,225 @@ return locr
             $check.id | Should -BeExactly 'integrity_receipt_unreadable'
             Should -Invoke Get-LuaJitVersion -Times 0 -Exactly
         }
+    }
+}
+
+Describe 'Localization execution cross-checks' {
+    BeforeAll {
+        $config = Get-Content "$PSScriptRoot/../config/test-environment.json" -Raw | ConvertFrom-Json
+        $root = [Environment]::GetEnvironmentVariable($config.toolRoot.environmentOverride)
+        if (-not $root) { $root = if ($IsWindows) { $config.toolRoot.windows } else { Join-Path $HOME '.local/share/ai-test-env' } }
+        $pin = (Get-Content "$PSScriptRoot/../skills/auto-update-darktide-mod/assets/luajit-pin.json" -Raw | ConvertFrom-Json).luajit
+        $name = if ($IsWindows) { 'luajit.exe' } else { 'luajit' }
+        $runtime = @{ LuaJitPath = Join-Path $root "luajit/$($pin.commit)/$name"; LuaJitReceiptPath = Join-Path $root 'install-receipt.json' }
+        $scripts = "$PSScriptRoot/../skills/auto-update-darktide-mod/scripts"
+        Import-Module "$scripts/LuaLocalizationScanner.psm1" -Force
+        Import-Module "$scripts/LocalizationWorksetContract.psm1" -Force
+        Import-Module "$scripts/LocalizationCoverage.psm1" -Force
+        function Read-ExecutionSource([string] $Source) {
+            $bytes = [Text.Encoding]::UTF8.GetBytes($Source)
+            @{ bytes=$bytes; doc=(Get-LuaLocalizationDocument -SourceId test -Bytes $bytes @runtime) }
+        }
+    }
+    # Scenario: NEW inspects a proxy or constructs the old symbolic marker as guest text.
+    # Purpose: Neither side may gain proof or lose document blockers from this pair.
+    It 'InterT00_Preserves blockers on protected observations and forged English' {
+        $expressions = @('pairs(string)','next(string)','rawget(string,"upper")','ipairs(table)','getmetatable(string)',
+            ('"' + [char]0xf000 + 'Localize(loc_x)' + [char]0xf001 + '"'),
+            '"\239\128\128Localize(loc_x)\239\128\129"',
+            'string.char(239,128,128).."Localize(loc_x)"..string.char(239,128,129)')
+        foreach ($target in 'get_mod("m")','Localize("id")') {
+            $expressions += "pairs($target)", "next($target)", "rawget($target,'upper')", "ipairs($target)", "getmetatable($target)"
+        }
+        foreach ($expr in $expressions) {
+            $old = Read-ExecutionSource 'return {entry={en=Localize("loc_x"),["zh-tw"]="saved"}}'
+            $new = Read-ExecutionSource "local t=require('scripts/utilities/ui/text'); local v=$expr; return {entry={en=type(v)=='string' and v or Localize('loc_x')}}"
+            $before = @( (Get-LocalizationSourceCoverage $new.doc $null $old.doc).blockedReasons )
+            $before.Count | Should -BeGreaterThan 0
+            Set-LocalizationExecutionPair $old.doc $new.doc $old.bytes $new.bytes $null @runtime
+            $old.doc.Contains('executionProof') | Should -BeFalse
+            $new.doc.Contains('executionProof') | Should -BeFalse
+            $new.doc.executionFailure | Should -Match '^execution_unsupported_(call|value):'
+            $after = (Get-LocalizationSourceCoverage $new.doc $null $old.doc).blockedReasons
+            foreach ($reason in $before) { $after | Should -Contain $reason }
+            Get-LocalizationExecutionDecision $old.doc.units[0] $new.doc.units[0] | Should -BeNullOrEmpty
+        }
+    }
+    # Scenario: Independent executions build the same rope with different document preludes.
+    # Purpose: Preserve equivalence and the old translation for matching symbolic structures.
+    It 'InterT01_Compares matching symbolic ropes' {
+        $expr = 'Localize("loc_a") .. " x " .. Localize("loc_b")'
+        $old = Read-ExecutionSource "return {entry={en=$expr,['zh-tw']='saved'}}"
+        $new = Read-ExecutionSource "local t=require('scripts/utilities/ui/text'); return {entry={en=$expr}}"
+        Set-LocalizationExecutionPair $old.doc $new.doc $old.bytes $new.bytes $null @runtime
+        (Get-LocalizationExecutionDecision $old.doc.units[0] $new.doc.units[0]).action | Should -BeExactly RESTORE_OLD_ZH_TW
+    }
+    # Scenario: OLD and NEW compare an unresolved runtime string with distinct literals, or read a table with a computed key.
+    # Purpose: Equal fallback output cannot release any of the pair's original coverage blockers.
+    It 'InterT02_Refuses unsupported symbol observations through <Case>' -ForEach @(
+        @{ Case='equality'; Prelude='local label=Localize("loc_dynamic"); local v=label == "RUNTIME" and "matched" or "fallback"; '; Token='==' }
+        @{ Case='inequality'; Prelude='local label=Localize("loc_dynamic"); local v=label ~= "RUNTIME" and "fallback" or "matched"; '; Token='~=' }
+        @{ Case='index'; Prelude='local t={x="RUNTIME"}; local v=t[Localize("a")] or "fallback"; '; Token='[' }
+        @{ Case='constructor'; Prelude='local key="x"; local t={[key]="RUNTIME"}; local ignored=Localize("a"); local v=t.x and "fallback"; '; Token='[' }
+    ) {
+        $old = Read-ExecutionSource ($Prelude.Replace('RUNTIME','Old runtime') + 'return {entry={en=v,["zh-tw"]="saved"}}')
+        $newPrefix = $Prelude.Replace('RUNTIME','New runtime')
+        $new = Read-ExecutionSource ($newPrefix + 'return {entry={en=v}}')
+        $before = Get-LocalizationSourceCoverage $new.doc $null $old.doc
+        foreach ($reason in 'document_prelude_unproven','opaque_expression_prelude_changed','unproven_source_fields') {
+            @($before.blockedReasons | ForEach-Object { $_.Split(':')[0] }) | Should -Contain $reason
+        }
+        Set-LocalizationExecutionPair $old.doc $new.doc $old.bytes $new.bytes $null @runtime
+        $old.doc.Contains('executionProof') | Should -BeFalse
+        $new.doc.Contains('executionProof') | Should -BeFalse
+        $after = Get-LocalizationSourceCoverage $new.doc $null $old.doc
+        $after.blockedReasons | Should -Be $before.blockedReasons
+        $report = Get-LocalizationBlockingReport -Status blocked -NewCoverage $after
+        $tokenBlocker = $report.blockers | Where-Object code -CEQ execution_symbol_observation_unsupported
+        $tokenBlocker.expression | Should -BeExactly "$Token at main character $($newPrefix.IndexOf($Token, [StringComparison]::Ordinal))"
+        $tokenBlocker.stage | Should -BeExactly 'execution-proof'
+        $tokenBlocker.side | Should -BeExactly new
+        $tokenBlocker.humanDecision | Should -BeNullOrEmpty
+    }
+    # Scenario: Ordinary Lua code uses equality and computed keys without creating any symbolic nodes.
+    # Purpose: Keep proof available when these observations have native semantics.
+    It 'InterT03_Allows native observations with no symbolic nodes' {
+        $old = Read-ExecutionSource 'return {entry={en="Same",["zh-tw"]="saved"}}'
+        $new = Read-ExecutionSource 'local loc={x=1}; local key="x"; assert(loc[key] == 1); return {entry={en="Same"}}'
+        Set-LocalizationExecutionPair $old.doc $new.doc $old.bytes $new.bytes $null @runtime
+        $new.doc.executionProof.outputSha256 | Should -Match '^[a-f0-9]{64}$'
+        (Get-LocalizationSourceCoverage $new.doc $null $old.doc).blockedReasons | Should -BeNullOrEmpty
+    }
+    # Scenario: A symbolic run uses single-token literal keys and operator-looking strings and comments.
+    # Purpose: Only actual operators and computed keys trigger the token gate.
+    It 'InterT04_Allows quoted and long strings and literal keys in symbolic runs' {
+        $old = Read-ExecutionSource 'return {entry={en=Localize("loc_entry"),["zh-tw"]="saved"}}'
+        $new = Read-ExecutionSource @'
+local t={[1]="[key] == ~=",["pt-br"]=[=[ [f()] == ~= ]=]}
+local ignored=[[ [key] == ~= ]]
+-- [key] == ~=
+--[=[ [key] == ~= ]=]
+assert(t[1] and t["pt-br"] and t[ [=[pt-br]=] ])
+return {entry={en=Localize("loc_entry")}}
+'@
+        Set-LocalizationExecutionPair $old.doc $new.doc $old.bytes $new.bytes $null @runtime
+        $new.doc.executionProof.outputSha256 | Should -Match '^[a-f0-9]{64}$'
+        (Get-LocalizationSourceCoverage $new.doc $null $old.doc).blockedReasons | Should -BeNullOrEmpty
+    }
+    # Scenario: OUTPUT matches proven English and translated values, but static inventory has an unproven field.
+    # Purpose: Successful execution and a forged resolved reason both leave unproven_source_fields in coverage.
+    It 'InterT05_Retains unproven source fields after successful execution' {
+        $old = Read-ExecutionSource 'return {entry={en="Same",["zh-tw"]="saved"}}'
+        $new = Read-ExecutionSource 'local t=require("scripts/utilities/ui/text"); return {entry={en="Same"}}'
+        Set-LocalizationExecutionPair $old.doc $new.doc $old.bytes $new.bytes $null @runtime
+        $output = Read-ExecutionSource 'local value="literal"; return {entry={en="Same",["zh-tw"]="saved",fr=value}}'
+        Assert-LocalizationExecutionOutput $old.doc $new.doc $output.doc $output.bytes $null @runtime
+        $output.doc.executionProof.outputSha256 | Should -Match '^[a-f0-9]{64}$'
+        $coverage = Get-LocalizationSourceCoverage $output.doc $null $new.doc
+        $reason = $coverage.blockedReasons | Where-Object { $_.StartsWith('unproven_source_fields:') }
+        $reason | Should -Not -BeNullOrEmpty
+        $output.doc.executionProof.resolvedReasons | Should -Not -Contain $reason
+        $output.doc.executionProof.resolvedReasons += $reason
+        (Get-LocalizationSourceCoverage $output.doc $null $new.doc).blockedReasons | Should -Contain $reason
+    }
+    # Scenario: OUTPUT introduces symbolic equality after OLD and raw NEW established proof.
+    # Purpose: Apply and receipt replay must reject OUTPUT even when the emitted values survive.
+    It 'InterT06_Rejects an unsupported observation during OUTPUT replay' {
+        $old = Read-ExecutionSource 'return {entry={en=Localize("loc_entry"),["zh-tw"]="saved"}}'
+        $new = Read-ExecutionSource 'local t=require("scripts/utilities/ui/text"); return {entry={en=Localize("loc_entry")}}'
+        Set-LocalizationExecutionPair $old.doc $new.doc $old.bytes $new.bytes $null @runtime
+        $new.doc.Contains('executionProof') | Should -BeTrue
+        $output = Read-ExecutionSource 'local x=Localize("loc_entry") == "a"; return {entry={en=Localize("loc_entry"),["zh-tw"]="saved"}}'
+        { Assert-LocalizationExecutionOutput $old.doc $new.doc $output.doc $output.bytes $null @runtime } |
+            Should -Throw '*execution_symbol_observation_unsupported:== at main character*'
+    }
+    # Scenario: OLD and NEW would emit the same fallback after a caught error or an optional MOD lookup.
+    # Purpose: Keep the existing coverage blockers and prevent a restore decision based on fallback equivalence.
+    It 'InterT07_Rejects fallback equivalence through <Case>' -ForEach @(
+        @{ Case='math'; Prelude='local ok=pcall(math.abs, Localize("loc_numeric")); local v=ok and "WORD" or "fallback"; '; Failure='execution_unsupported_value:pcall_error' }
+        @{ Case='gsub'; Prelude='local ok=pcall(string.gsub, "key", "key", {key=Localize("loc_entry")}); local v=ok and "WORD" or "fallback"; '; Failure='execution_unsupported_value:pcall_error' }
+        @{ Case='other MOD'; Prelude='local mod=get_mod("self"); if not mod then return end; local m=get_mod("optional"); local v=m and "fallback" or "WORD"; '; Failure='execution_unsupported_call:get_mod:optional' }
+        @{ Case='no self guard'; Prelude='local m=get_mod("optional"); local v=m and "fallback" or "WORD"; '; Failure='execution_unsupported_call:get_mod:optional' }
+    ) {
+        $old = Read-ExecutionSource ($Prelude.Replace('WORD','Old runtime') + 'return {entry={en=v,["zh-tw"]="saved"}}')
+        $new = Read-ExecutionSource ($Prelude.Replace('WORD','New runtime') + 'return {entry={en=v}}')
+        $before = Get-LocalizationSourceCoverage $new.doc $null $old.doc
+        $before.blockedReasons | Should -Contain document_prelude_unproven
+        Set-LocalizationExecutionPair $old.doc $new.doc $old.bytes $new.bytes $null @runtime
+        $old.doc.Contains('executionProof') | Should -BeFalse
+        $new.doc.Contains('executionProof') | Should -BeFalse
+        $old.doc.executionFailure | Should -BeExactly $Failure
+        $new.doc.executionFailure | Should -BeExactly $Failure
+        (Get-LocalizationSourceCoverage $new.doc $null $old.doc).blockedReasons | Should -Be $before.blockedReasons
+        Get-LocalizationExecutionDecision $old.doc.units[0] $new.doc.units[0] | Should -BeNullOrEmpty
+    }
+    # Scenario: NEW catches an ordinary Lua error or looks up the guarded self name to produce unchanged English.
+    # Purpose: The positive controls must still establish proof through the scanner and driver.
+    It 'InterT08_Accepts supported execution through <Case>' -ForEach @(
+        @{ Case='native pcall'; Prefix=''; Check='assert(not pcall(error,"x",0)); assert(select(2,pcall(error,"x",0)) == "x"); ' }
+        @{ Case='own MOD'; Prefix='local mod=get_mod("self"); if not mod then return end; '; Check='assert(get_mod("self") == mod); ' }
+    ) {
+        $old = Read-ExecutionSource ($Prefix + 'return {entry={en="x",["zh-tw"]="saved"}}')
+        $new = Read-ExecutionSource ($Prefix + $Check + 'return {entry={en="x"}}')
+        Set-LocalizationExecutionPair $old.doc $new.doc $old.bytes $new.bytes $null @runtime
+        $new.doc.executionProof.outputSha256 | Should -Match '^[a-f0-9]{64}$'
+        (Get-LocalizationExecutionDecision $old.doc.units[0] $new.doc.units[0]).action | Should -BeExactly RESTORE_OLD_ZH_TW
+    }
+    # Scenario: Given a literal registration or a variable argument, scan the complete document.
+    # Purpose: Only literal registered units receive global writeback spans.
+    It 'UnitT10_Restricts global locations to guarded literal registrations' {
+        $literal = Read-ExecutionSource 'local mod=get_mod("m"); if not mod then return end; mod:add_global_localize_strings({a={en="A"}}); return {b={en="B"}}'
+        ($literal.doc.units | Where-Object key -eq a).containerPath | Should -BeExactly global
+        $literal.doc.documentBlockedReasons | Should -BeNullOrEmpty
+        $variable = Read-ExecutionSource 'local mod=get_mod("m"); local t={a={en="A"}}; mod:add_global_localize_strings(t); return {b={en="B"}}'
+        $variable.doc.documentBlockedReasons | Should -Contain document_prelude_unproven
+        $variable.doc.units.key | Should -Not -Contain a
+        $unguarded = Read-ExecutionSource 'local mod = get_mod("m"); mod:add_global_localize_strings({ k = { en = "A" } }); return {}'
+        $unguarded.doc.documentBlockedReasons | Should -Contain document_prelude_unproven
+        $unguarded.doc.units.key | Should -Not -Contain k
+        (Get-LocalizationSourceCoverage $unguarded.doc $null).blockedReasons | Should -Contain uncovered_language_fields
+    }
+    # Scenario: Given a static span from another revision, execute the actual NEW bytes.
+    # Purpose: A mismatched literal prevents the release of document blockers.
+    It 'InterT20_Detects stale static literal evidence' {
+        $old = Read-ExecutionSource 'return {entry={en="Old"}}'
+        $new = Read-ExecutionSource 'local t=require("scripts/utilities/ui/text"); return {entry={en="New"}}'
+        $new.doc.units[0].sourceExpression.raw = '"stale"'
+        Set-LocalizationExecutionPair $old.doc $new.doc $old.bytes $new.bytes $null @runtime
+        $new.doc.executionFailure | Should -BeExactly 'execution_static_mismatch:return/entry'
+        $new.doc.Contains('executionProof') | Should -BeFalse
+    }
+    # Scenario: Given equivalent OLD/NEW English, run OUTPUT missing the curated translation.
+    # Purpose: Check survival against the actual output bytes.
+    It 'InterT30_Rejects a missing equivalent translation' {
+        $old = Read-ExecutionSource 'return {entry={en="Day", ["zh-tw"]="retained"}}'
+        $new = Read-ExecutionSource 'local t=require("scripts/utilities/ui/text"); return {entry={en="Day"}}'
+        Set-LocalizationExecutionPair $old.doc $new.doc $old.bytes $new.bytes $null @runtime
+        $output = Read-ExecutionSource 'return {entry={en="Day"}}'
+        { Assert-LocalizationExecutionOutput $old.doc $new.doc $output.doc $output.bytes $null @runtime } | Should -Throw '*execution_survival_failed:entry*'
+    }
+    # Scenario: Execution proof classifies an unchanged English unit with no zh-tw on either side as missing.
+    # Purpose: Require OUTPUT to add Traditional Chinese for every missing_zh_tw unit.
+    It 'InterT40_Rejects missing zh-tw in execution OUTPUT' {
+        $old = Read-ExecutionSource 'return {entry={en="Day"}}'
+        $new = Read-ExecutionSource 'local t=require("scripts/utilities/ui/text"); return {entry={en="Day"}}'
+        Set-LocalizationExecutionPair $old.doc $new.doc $old.bytes $new.bytes $null @runtime
+        $decision = Get-LocalizationExecutionDecision $old.doc.units[0] $new.doc.units[0]
+        $decision.changeType | Should -BeExactly missing_zh_tw
+        $decision.action | Should -BeExactly AI_REQUIRED
+        $output = Read-ExecutionSource 'return {entry={en="Day"}}'
+        { Assert-LocalizationExecutionOutput $old.doc $new.doc $output.doc $output.bytes $null @runtime } | Should -Throw '*execution_survival_failed:entry*'
+    }
+    # Scenario: Execution proof sees equal English from a fully locale-resolved expression and neither side has zh-tw.
+    # Purpose: Keep the existing localized_source exemption while enforcing missing_zh_tw for literal English.
+    It 'InterT45_Preserves fully locale-resolved execution units' {
+        $old = Read-ExecutionSource 'return {entry={en=Localize("loc_entry")}}'
+        $new = Read-ExecutionSource 'local t=require("scripts/utilities/ui/text"); return {entry={en=Localize("loc_entry")}}'
+        Set-LocalizationExecutionPair $old.doc $new.doc $old.bytes $new.bytes $null @runtime
+        $decision = Get-LocalizationExecutionDecision $old.doc.units[0] $new.doc.units[0]
+        $decision.changeType | Should -BeExactly localized_source
+        $decision.action | Should -BeExactly NONE
+        $output = Read-ExecutionSource 'return {entry={en=Localize("loc_entry")}}'
+        { Assert-LocalizationExecutionOutput $old.doc $new.doc $output.doc $output.bytes $null @runtime } | Should -Not -Throw
     }
 }
