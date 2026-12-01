@@ -1388,6 +1388,7 @@ function Read-LuaTable {
                 -not (Test-ProvenLuaSourceFieldValue -Tokens $Tokens -StartIndex $position -EndIndex $valueEnd -GeneratedBinding $GeneratedBinding)) {
                 $SourceGaps.Add([ordered]@{
                     key = $AssignedKey; containerPath = $tablePath; reason = 'unproven_source_field'
+                    keyPath = if ([string]::Equals($tablePath, '$')) { $null } else { $tablePath }
                     startByte = ConvertTo-Utf8ByteOffset $Text $Tokens[$position].start $BomLength
                 })
             }
@@ -1398,6 +1399,7 @@ function Read-LuaTable {
             ($keyEnd -ne ($fieldStart + 2) -or $Tokens[$fieldStart + 1].type -cne 'string')) {
             $SourceGaps.Add([ordered]@{
                 key = $AssignedKey; containerPath = $tablePath; reason = 'unproven_computed_key'
+                keyPath = if ([string]::Equals($tablePath, '$')) { $null } else { $tablePath }
                 startByte = ConvertTo-Utf8ByteOffset $Text $Tokens[$fieldStart].start $BomLength
             })
         }
@@ -1411,6 +1413,7 @@ function Read-LuaTable {
         if ($null -ne $SourceGaps -and ($key -match '[.\[\]:\x00-\x1f]' -or [string]::IsNullOrWhiteSpace($key))) {
             $SourceGaps.Add([ordered]@{
                 key = $key; containerPath = $tablePath; reason = 'ambiguous_key_path'
+                keyPath = Join-LuaContainerPath $tablePath $key
                 startByte = ConvertTo-Utf8ByteOffset $Text $Tokens[$fieldStart].start $BomLength
             })
         }
@@ -1418,6 +1421,7 @@ function Read-LuaTable {
         if (-not $staticKeys.Add($key) -and $null -ne $SourceGaps) {
             $SourceGaps.Add([ordered]@{
                 key = $key; containerPath = $tablePath; reason = 'duplicate_static_key'
+                keyPath = Join-LuaContainerPath $tablePath $key
                 startByte = ConvertTo-Utf8ByteOffset $Text $Tokens[$fieldStart].start $BomLength
             })
         }
@@ -1487,6 +1491,7 @@ function Read-LuaTable {
             ($fields.Count -eq 0 -and ($OpenIndex + 1) -lt $closeIndex -and $Tokens[$OpenIndex + 1].type -ceq 'string'))) {
             $SourceGaps.Add([ordered]@{
                 key = $AssignedKey; containerPath = $ContainerPath; reason = 'unmapped_language_table'
+                keyPath = $tablePath
                 startByte = ConvertTo-Utf8ByteOffset $Text $Tokens[$OpenIndex].start $BomLength
             })
         }
@@ -1497,6 +1502,7 @@ function Read-LuaTable {
                 if (-not (Test-LuaLanguageExpression $Tokens $field.valueStartIndex $field.valueEndIndex $GeneratedBinding)) {
                     $SourceGaps.Add([ordered]@{
                         key = $field.key; containerPath = $tablePath; reason = 'unproven_language_expression'
+                        keyPath = Join-LuaContainerPath $tablePath $field.key
                         startByte = ConvertTo-Utf8ByteOffset $Text $Tokens[$field.fieldStartIndex].start $BomLength
                     })
                 }
@@ -1515,6 +1521,7 @@ function Read-LuaTable {
             if (Test-ProvenLuaSourceFieldValue -Tokens $Tokens -StartIndex $field.valueStartIndex -EndIndex $field.valueEndIndex -GeneratedBinding $GeneratedBinding -LanguageFieldsInventoried) { continue }
             $SourceGaps.Add([ordered]@{
                 key = $field.key; containerPath = $ContainerPath; reason = 'unproven_source_field'
+                keyPath = Join-LuaContainerPath $tablePath $field.key
                 startByte = ConvertTo-Utf8ByteOffset $Text $Tokens[$field.fieldStartIndex].start $BomLength
             })
         }
@@ -1603,18 +1610,27 @@ function Add-LuaGeneratedTable {
     param($Context, [int] $TableIndex, [string] $Key, $Binding)
     $templateKey = '__template__'
     $templatePath = '$.' + $templateKey
+    $destination = Join-LuaContainerPath '$' $Key
     if (-not $Context.tableCache.ContainsKey($TableIndex)) {
         $tableUnits = [Collections.Generic.List[object]]::new()
         $tablePaths = [Collections.Generic.List[string]]::new()
         $tableCalls = if ($null -ne $Context.calls) { ,([Collections.Generic.SortedDictionary[int, object]]::new()) }
+        $firstSourceGap = $Context.sourceGaps.Count
         $null = Read-LuaTable -Text $Context.text -Tokens $Context.tokens -OpenIndex $TableIndex -ContainerPath '$' -AssignedKey $templateKey -SourceId $Context.sourceId -Units $tableUnits -BomLength $Context.bomLength -SourceGaps $Context.sourceGaps -KeyPaths $tablePaths -GeneratedBinding $Binding -NumericConcatenations $Context.numericConcatenations -Calls $tableCalls
+        for ($sourceGapIndex = $firstSourceGap; $sourceGapIndex -lt $Context.sourceGaps.Count; $sourceGapIndex++) {
+            $sourceGap = $Context.sourceGaps[$sourceGapIndex]
+            if ($null -ne $Binding) { $sourceGap.keyPath = $null }
+            elseif ($null -ne $sourceGap.keyPath -and
+                ([string]$sourceGap.keyPath).StartsWith($templatePath, [StringComparison]::Ordinal)) {
+                $sourceGap.keyPath = $destination + ([string]$sourceGap.keyPath).Substring($templatePath.Length)
+            }
+        }
         $Context.tableCache.Add($TableIndex, $tableUnits)
         $Context.tableKeyPaths.Add($TableIndex, $tablePaths)
         $Context.tableCalls.Add($TableIndex, $tableCalls)
     }
     Set-LuaOverwrittenDescendants $Context $Key
     $descendants = [Collections.Generic.List[object]]::new()
-    $destination = Join-LuaContainerPath '$' $Key
     $Context.keyPaths.Add($destination)
     foreach ($path in $Context.tableKeyPaths[$TableIndex]) {
         $Context.keyPaths.Add($destination + $path.Substring($templatePath.Length))

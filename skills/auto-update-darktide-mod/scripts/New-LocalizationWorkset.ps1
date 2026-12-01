@@ -69,7 +69,22 @@ function Read-FileBytesWithHeartbeat {
 }
 
 function Write-Result {
-    param($Value, [Collections.IDictionary] $Workset)
+    param($Value, [Collections.IDictionary] $Workset, [AllowNull()] $Side)
+    if (-not $Value.Contains('blockingContract')) {
+        $report = if ($null -ne $Workset -and $Workset.Contains('blockingContract')) {
+            [ordered]@{
+                blockingContract = $Workset.blockingContract; outcome = $Workset.outcome
+                blockers = @($Workset.blockers); humanDecisions = @($Workset.humanDecisions)
+            }
+        } elseif ($null -ne $Workset) {
+            $oldCoverage = if ($Workset.old.Contains('coverage')) { $Workset.old.coverage } else { $null }
+            $newCoverage = if ($Workset.new.Contains('coverage')) { $Workset.new.coverage } else { $null }
+            Get-LocalizationBlockingReport -Status ([string]$Workset.status) -Records @($Workset.units) -OldCoverage $oldCoverage -NewCoverage $newCoverage
+        } else {
+            Get-LocalizationBlockingReport -Status ([string]$Value.status) -Reason ([string]$Value['reason']) -Side $Side
+        }
+        foreach ($field in @('blockingContract', 'outcome', 'blockers', 'humanDecisions')) { $Value[$field] = $report[$field] }
+    }
     $reason = $Value['reason']
     if ($reason -and $reason.StartsWith('integrity_receipt_', [StringComparison]::Ordinal)) {
         $Value.luajitIntegrity = 'blocked (receipt verification failed)'
@@ -443,7 +458,7 @@ $oldPaths = @(
         Where-Object { $_ -and [IO.Path]::GetFileName($_).EndsWith('_localization.lua', [StringComparison]::OrdinalIgnoreCase) }
 )
 if ($oldPaths.Count -ne 1) {
-    Write-Result -Value ([ordered]@{ result = 'blocked'; status = 'blocked'; reason = 'localization_entry_not_unique'; oldCount = $oldPaths.Count })
+    Write-Result -Value ([ordered]@{ result = 'blocked'; status = 'blocked'; reason = 'localization_entry_not_unique'; oldCount = $oldPaths.Count }) -Side old
     return
 }
 $newFiles = @(Get-ChildItem -LiteralPath $stagingRoot -File -Recurse | ForEach-Object {
@@ -451,7 +466,7 @@ $newFiles = @(Get-ChildItem -LiteralPath $stagingRoot -File -Recurse | ForEach-O
     if ($_.Name.EndsWith('_localization.lua', [StringComparison]::OrdinalIgnoreCase)) { $_ }
 })
 if ($newFiles.Count -ne 1) {
-    Write-Result -Value ([ordered]@{ result = 'blocked'; status = 'blocked'; reason = 'localization_entry_not_unique'; newCount = $newFiles.Count })
+    Write-Result -Value ([ordered]@{ result = 'blocked'; status = 'blocked'; reason = 'localization_entry_not_unique'; newCount = $newFiles.Count }) -Side new
     return
 }
 $newPath = Assert-ContainedPath -Candidate $newFiles[0].FullName -Root $stagingRoot
@@ -604,6 +619,13 @@ if ($workset.generatorVersion -eq 2) {
         -Mode $TranslationMode -ModRelativePath $normalizedModPath -ModelId $ModelId -HeartbeatAction $HeartbeatAction
 }
 if ($reviewSimplified) { $workset.positionalLabelReview = 'zh-cn-changes' }
+$blockingReport = Get-LocalizationBlockingReport -Status ([string]$workset.status) -Records @($records) `
+    -OldCoverage $oldCoverage -NewCoverage $newCoverage
+# Preserve the original immutable projection for worksets created before this
+# contract. Their stdout still receives a report through Write-Result.
+if ($null -eq $existingWorkset -or $existingWorkset.Contains('blockingContract')) {
+    foreach ($field in @('blockingContract', 'outcome', 'blockers', 'humanDecisions')) { $workset[$field] = $blockingReport[$field] }
+}
 $workset.immutableContractSha256 = Get-ImmutableWorksetContractSha256 -Workset $workset
 $blockedExplanation = if ([string]::Equals($workset.status, 'blocked')) {
     $reasons = @($records | Where-Object blockedReason | ForEach-Object { $_.key + ': ' + $_.blockedReason })

@@ -5,6 +5,8 @@
 
 ## Unreleased
 
+- SYP-743: add the `localization-blockers-v1` structured blocker and human-decision contract to localization workset output.
+
 - SYP-718：缺口登錄的追蹤單改指後續單 SYP-736／SYP-737／SYP-738／SYP-739，並登錄 `caller-ignores-coverage-assurance`（P2／open）。
 
 - SYP-718：新增選用的 `-LuaJitReceiptPath`，以 install-receipt.json 驗證 LuaJIT 安裝後的完整性（commit、version、執行檔 SHA-256、位置綁定、files 表）；不提供時行為不變並標示「無完整性證據」。不 pin 全域二進位雜湊。

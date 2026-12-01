@@ -178,6 +178,20 @@ Describe 'Localization source coverage and OLD zh-tw survival' {
             $null = & (Join-Path $scripts 'Apply-LocalizationWorkset.ps1') -WorksetPath $f.OutputPath -PassThru
             @{ fixture = $f; path = $path; raw = $raw }
         }
+
+        function Assert-LocalizationBlockingContractShape($Result, [string] $Outcome) {
+            if ($Result -is [Text.Json.JsonElement]) {
+                $Result.GetProperty('blockingContract').GetString() | Should -BeExactly 'localization-blockers-v1'
+                $Result.GetProperty('outcome').GetString() | Should -BeExactly $Outcome
+                $Result.GetProperty('blockers').ValueKind | Should -Be ([Text.Json.JsonValueKind]::Array)
+                $Result.GetProperty('humanDecisions').ValueKind | Should -Be ([Text.Json.JsonValueKind]::Array)
+                return
+            }
+            $Result.blockingContract | Should -BeExactly 'localization-blockers-v1'
+            $Result.outcome | Should -BeExactly $Outcome
+            $Result.blockers -is [array] | Should -BeTrue
+            $Result.humanDecisions -is [array] | Should -BeTrue
+        }
         function Save-CoverageFixtureBaseline($Fixture, $Files) {
             @{
                 fixture = $Fixture; path = $Files.path; raw = $Files.raw
@@ -254,6 +268,187 @@ Describe 'Localization source coverage and OLD zh-tw survival' {
             $files = Assert-ReadyCoverageRoundTrip $fixture 0
             $roundTripBaselines[$family] = Save-CoverageFixtureBaseline $fixture $files
         }
+    }
+
+    # Scenario: An opaque document call changes while two localization units remain byte-equivalent.
+    # Purpose: Propagate document coverage failure into one technical unit blocker per affected key while preserving the legacy reason text.
+    It 'InterT00_ReportsOpaqueCallPropagationPerUnit' {
+        $old = 'return { first = { en = f("One"), ["zh-tw"] = "TW1" }, second = { en = f("Two"), ["zh-tw"] = "TW2" } }'
+        $new = 'return { second = { en = f("Two"), ["zh-tw"] = "TW2" }, first = { en = f("One"), ["zh-tw"] = "TW1" } }'
+        $f = New-CoverageFixture $old $new
+
+        $result = & (Join-Path $scripts 'New-LocalizationWorkset.ps1') @f -PassThru
+        $workset = Get-Content -LiteralPath $f.OutputPath -Raw | ConvertFrom-Json
+
+        Assert-LocalizationBlockingContractShape $result 'technical-block'
+        $result.reason | Should -BeExactly 'second: opaque_call_sequence_changed; first: opaque_call_sequence_changed; new: opaque_call_sequence_changed'
+        $blockers = @($result.blockers | Where-Object code -CEQ 'opaque_call_sequence_changed')
+        $blockers.Count | Should -Be 2
+        @($blockers.key) | Should -Be @('second', 'first')
+        @($blockers.scope | Select-Object -Unique) | Should -Be @('unit')
+        @($blockers.stage | Select-Object -Unique) | Should -Be @('coverage')
+        @($blockers.humanDecision | Where-Object { $null -ne $_ }).Count | Should -Be 0
+        $workset.blockingContract | Should -BeExactly $result.blockingContract
+        $workset.outcome | Should -BeExactly $result.outcome
+        @($workset.blockers).Count | Should -Be $blockers.Count
+    }
+
+    # Scenario: Two nested localization units share the same leaf key, but only one OLD unit has zh-tw.
+    # Purpose: Keep both blockers distinct by full key path so the required human decision is not discarded.
+    It 'InterT01_PreservesNestedSameLeafBlockersAndHumanDecision' {
+        $old = 'return { section_b = { title = { en = "B" } }, section_a = { title = { en = "A", ["zh-tw"] = "甲" } } }'
+        $new = 'return { section_b = { title = {} }, section_a = { title = {} } }'
+        $f = New-CoverageFixture $old $new
+
+        $result = & (Join-Path $scripts 'New-LocalizationWorkset.ps1') @f -PassThru
+
+        Assert-LocalizationBlockingContractShape $result 'needs-human-decision'
+        $blockers = @($result.blockers | Where-Object code -CEQ 'localization_key_no_longer_unit')
+        $blockers.Count | Should -Be 2
+        @($blockers.key) | Should -Be @('section_b.title', 'section_a.title')
+        @($result.humanDecisions).Count | Should -Be 1
+        $result.humanDecisions[0] | Should -Match 'section_a\.title'
+        @($blockers | Where-Object { $null -ne $_.humanDecision }).Count | Should -Be 1
+        @($blockers | Where-Object { $null -ne $_.humanDecision })[0].humanDecision.decision | Should -Match 'section_a\.title'
+    }
+
+    # Scenario: OLD has a translated unit whose key remains in NEW only as a non-localization table.
+    # Purpose: Distinguish the one allowed human decision from technical blockers and name the affected key in Traditional Chinese.
+    It 'InterT02_ReportsTheLostLocalizationUnitAsAHumanDecision' {
+        $old = 'return { legacy = { en = "English", ["zh-tw"] = "Existing TW" } }'
+        $new = 'return { legacy = { fr = "Francais" } }'
+        $f = New-CoverageFixture $old $new
+
+        $result = & (Join-Path $scripts 'New-LocalizationWorkset.ps1') @f -PassThru
+
+        Assert-LocalizationBlockingContractShape $result 'needs-human-decision'
+        $blocker = @($result.blockers | Where-Object code -CEQ 'localization_key_no_longer_unit' | Select-Object -First 1)[0]
+        $blocker.side | Should -BeExactly 'old-new'
+        $blocker.key | Should -BeExactly 'legacy'
+        $blocker.humanDecision.required | Should -BeTrue
+        $blocker.humanDecision.decision | Should -BeExactly '確認 OLD 已有繁中的鍵 `legacy` 在 NEW 不再是本地化單元後，是否放棄該既有繁中。'
+        @($result.humanDecisions) | Should -Contain $blocker.humanDecision.decision
+    }
+
+    # Scenario: A localization unit contains an opaque positional child in a nested named table.
+    # Purpose: Report the scanner's complete table path once for an unkeyed unproven source field.
+    It 'InterT03_ReportsTheFullPathForAnUnkeyedSourceField' {
+        $old = 'return { stable = { en = "Stable", ["zh-tw"] = "穩定" } }'
+        $new = 'return { group = { en = "Group", ["zh-tw"] = "群組", hidden = { f() } } }'
+        $f = New-CoverageFixture $old $new
+
+        $result = & (Join-Path $scripts 'New-LocalizationWorkset.ps1') @f -PassThru
+        $blockers = @($result.blockers | Where-Object {
+            $_.code -ceq 'unproven_source_fields' -and $_.detailCode -ceq 'unproven_source_field' -and $_.side -ceq 'new'
+        })
+
+        $result.status | Should -BeExactly 'blocked'
+        $blockers.Count | Should -Be 2
+        @($blockers.key) | Should -Be @('group.hidden', 'group')
+        @($blockers.key) | Should -Not -Contain 'group.hidden.hidden'
+    }
+
+    # Scenario: OLD has no zh-tw value and its key remains in NEW only as a non-localization table.
+    # Purpose: Treat the lost unit as a technical proof gap because no existing translation can be abandoned.
+    It 'InterT04_ReportsTheUntranslatedLostUnitAsATechnicalBlocker' {
+        $old = 'return { legacy = { en = "English" } }'
+        $new = 'return { legacy = {} }'
+        $f = New-CoverageFixture $old $new
+
+        $result = & (Join-Path $scripts 'New-LocalizationWorkset.ps1') @f -PassThru
+
+        Assert-LocalizationBlockingContractShape $result 'technical-block'
+        $blocker = @($result.blockers | Where-Object code -CEQ 'localization_key_no_longer_unit' | Select-Object -First 1)[0]
+        $blocker.key | Should -BeExactly 'legacy'
+        $blocker.humanDecision | Should -Be $null
+        $blocker.missingEvidence | Should -Match 'NEW.*新形態'
+        @($result.humanDecisions).Count | Should -Be 0
+    }
+
+    # Scenario: A localization unit contains an opaque computed key in a nested named table.
+    # Purpose: Preserve the computed-key detail code and report its containing table path without a repeated leaf.
+    It 'InterT05_ReportsTheFullPathForAComputedSourceKey' {
+        $old = 'return { stable = { en = "Stable", ["zh-tw"] = "穩定" } }'
+        $new = 'return { group = { en = "Group", ["zh-tw"] = "群組", hidden = { [f()] = 1 } } }'
+        $f = New-CoverageFixture $old $new
+
+        $result = & (Join-Path $scripts 'New-LocalizationWorkset.ps1') @f -PassThru
+        $blockers = @($result.blockers | Where-Object {
+            $_.code -ceq 'unproven_source_fields' -and $_.detailCode -ceq 'unproven_computed_key' -and $_.side -ceq 'new'
+        })
+
+        $result.status | Should -BeExactly 'blocked'
+        $blockers.Count | Should -Be 1
+        $blockers[0].key | Should -BeExactly 'group.hidden'
+    }
+
+    # Scenario: A top-level computed key contains an unproven source field without a statically known key.
+    # Purpose: Serialize the absent blocker key as JSON null rather than an empty string.
+    It 'InterT06_SerializesUnknownStructuredBlockerKeysAsNull' {
+        $old = 'return { stable = { en = "English", ["zh-tw"] = "繁中" } }'
+        $new = 'return { ["hid".."den"] = { en = "English" } }'
+        $f = New-CoverageFixture $old $new
+
+        $null = & (Join-Path $scripts 'New-LocalizationWorkset.ps1') @f -PassThru
+        $document = [Text.Json.JsonDocument]::Parse([IO.File]::ReadAllText($f.OutputPath))
+        try {
+            $blocker = @($document.RootElement.GetProperty('blockers').EnumerateArray() |
+                Where-Object { $_.GetProperty('code').GetString() -ceq 'unproven_source_fields' })[0]
+            $sourceGap = @($document.RootElement.GetProperty('new').GetProperty('coverage').GetProperty('unprovenFields').EnumerateArray() |
+                Where-Object { $_.GetProperty('reason').GetString() -ceq 'unproven_computed_key' })[0]
+            $blocker.GetProperty('key').ValueKind | Should -Be ([Text.Json.JsonValueKind]::Null)
+            $sourceGap.GetProperty('keyPath').ValueKind | Should -Be ([Text.Json.JsonValueKind]::Null)
+        }
+        finally { $document.Dispose() }
+    }
+
+    # Scenario: Two localization units use the same opaque metadata leaf name under different parents.
+    # Purpose: Keep both named source-field blockers distinct by their scanner-provided complete paths.
+    It 'InterT07_ReportsDistinctFullPathsForNamedSourceFields' {
+        $old = 'return { stable = { en = "Stable", ["zh-tw"] = "穩定" } }'
+        $new = 'return { first = { en = "A", ["zh-tw"] = "甲", metadata = f() }, second = { en = "B", ["zh-tw"] = "乙", metadata = g() } }'
+        $f = New-CoverageFixture $old $new
+
+        $result = & (Join-Path $scripts 'New-LocalizationWorkset.ps1') @f -PassThru
+        $blockers = @($result.blockers | Where-Object {
+            $_.code -ceq 'unproven_source_fields' -and $_.detailCode -ceq 'unproven_source_field' -and $_.side -ceq 'new'
+        })
+
+        $result.status | Should -BeExactly 'blocked'
+        $blockers.Count | Should -Be 4
+        @($blockers.key) | Should -Be @('first.metadata', 'second.metadata', 'first', 'second')
+    }
+
+    # Scenario: Two nested localization units share a leaf key and reason while a third unit is at the root.
+    # Purpose: Recover distinct full-path blockers from same-side unit records and retain the bare root key.
+    It 'InterT08_ReportsFullPathsForDuplicateStructuredBlockedUnitKeys' {
+        $old = 'return { section_a={title={en="A",["zh-tw"]="甲"}}, section_b={title={en="B",["zh-tw"]="乙"}}, root_title={en="Root",["zh-tw"]="根"} }'
+        $new = 'return { section_a={title={["zh-tw"]="甲"}}, section_b={title={["zh-tw"]="乙"}}, root_title={["zh-tw"]="根"} }'
+        $f = New-CoverageFixture $old $new
+
+        $result = & (Join-Path $scripts 'New-LocalizationWorkset.ps1') @f -PassThru
+        $blockers = @($result.blockers | Where-Object { $_.code -ceq 'unproven_localization_units' -and $_.side -ceq 'new' })
+
+        $result.status | Should -BeExactly 'blocked'
+        $blockers.Count | Should -Be 3
+        @($blockers.key) | Should -Be @('section_a.title', 'section_b.title', 'root_title')
+    }
+
+    # Scenario: Separate literal accumulator assignments contain opaque metadata fields under distinct output keys.
+    # Purpose: Project each direct-assignment source gap to its real destination without exposing the internal template key.
+    It 'InterT09_ProjectsDirectAccumulatorSourceGapPaths' {
+        $old = 'return { stable = { en = "Stable", ["zh-tw"] = "穩定" } }'
+        $new = 'local output = {}; output.first = { en = "A", ["zh-tw"] = "甲", metadata = f() }; output.second = { en = "B", ["zh-tw"] = "乙", metadata = g() }; return output'
+        $f = New-CoverageFixture $old $new
+
+        $result = & (Join-Path $scripts 'New-LocalizationWorkset.ps1') @f -PassThru
+        $blockers = @($result.blockers | Where-Object {
+            $_.code -ceq 'unproven_source_fields' -and $_.detailCode -ceq 'unproven_source_field' -and $_.side -ceq 'new'
+        })
+
+        $result.status | Should -BeExactly 'blocked'
+        @($blockers.key) | Should -Be @('first.metadata', 'second.metadata')
+        @($blockers.key | Where-Object { $_ -like '*__template__*' }).Count | Should -Be 0
     }
 
     BeforeEach {
@@ -2468,6 +2663,11 @@ return locr
         $new = & (Join-Path $scripts 'New-LocalizationWorkset.ps1') @fresh @tool -PassThru
         $new.status | Should -BeExactly 'blocked'
         $new.reason | Should -BeExactly $code
+        Assert-LocalizationBlockingContractShape $new 'technical-block'
+        @($new.blockers).Count | Should -Be 1
+        $new.blockers[0].code | Should -BeExactly $code
+        $new.blockers[0].stage | Should -BeExactly 'luajit-integrity'
+        $new.blockers[0].humanDecision | Should -BeNullOrEmpty
         Test-Path -LiteralPath $fresh.OutputPath | Should -BeFalse
         $w = Get-Content $f.OutputPath -Raw | ConvertFrom-Json -AsHashtable
         $w.old.Remove('coverage')
@@ -2482,6 +2682,8 @@ return locr
         $new = & (Join-Path $scripts 'New-LocalizationWorkset.ps1') @f @tool -PassThru
         $new.status | Should -BeExactly 'blocked'
         $new.reason | Should -BeExactly $code
+        Assert-LocalizationBlockingContractShape $new 'technical-block'
+        $new.blockers[0].stage | Should -BeExactly 'luajit-integrity'
         { & (Join-Path $scripts 'Apply-LocalizationWorkset.ps1') -WorksetPath $f.OutputPath @tool -PassThru } |
             Should -Throw "*coverage BLOCKED*$code*"
         $receiptArguments = @{
