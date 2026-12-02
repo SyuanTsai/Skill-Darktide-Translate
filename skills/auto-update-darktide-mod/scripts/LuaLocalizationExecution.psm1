@@ -80,14 +80,20 @@ function Invoke-ExecutionProcess($Executable, $Driver, [byte[]] $Packet) {
 function Invoke-LuaLocalizationExecution {
     [CmdletBinding()]
     param([Parameter(Mandatory)][AllowEmptyCollection()][byte[]] $Bytes, [object[]] $Sideloads = @(),
-        [string] $LuaJitPath, [string] $LuaJitReceiptPath)
-    $integrity = Get-LuaJitInstallIntegrity $LuaJitPath $LuaJitReceiptPath
+        [string] $LuaJitPath, [string] $LuaJitReceiptPath, [scriptblock] $ExecutionEngineForTest)
+    # Only an in-process test caller can supply the engine. Workset data never binds this parameter.
+    $integrity = if ($null -eq $ExecutionEngineForTest) {
+        Get-LuaJitInstallIntegrity $LuaJitPath $LuaJitReceiptPath
+    } else {
+        @{ reason = $null; executable = $null; evidence = [ordered]@{ luajitIntegrity = 'test fixture' } }
+    }
     $driver = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '../assets/localization-exec-driver.lua'))
     $result = [ordered]@{ succeeded = $false; blockers = @(); outputSha256 = $null; output = $null; symbolObservation = $null
         driverSha256 = (Get-FileHash -LiteralPath $driver -Algorithm SHA256).Hash.ToLowerInvariant()
         luajitIntegrity = $integrity.evidence }
+    $callingTestEngine = $false
     try {
-        if ($integrity.reason -or -not $integrity.executable) { throw 'execution_unavailable' }
+        if ($null -eq $ExecutionEngineForTest -and ($integrity.reason -or -not $integrity.executable)) { throw 'execution_unavailable' }
         $utf8 = [Text.UTF8Encoding]::new($false, $true)
         $sources = [Collections.Generic.Dictionary[string,byte[]]]::new([StringComparer]::Ordinal)
         $sources.Add('', $Bytes)
@@ -123,9 +129,17 @@ function Invoke-LuaLocalizationExecution {
             }
             $packets[$mode] = [Text.Encoding]::ASCII.GetBytes($packet.ToString())
         }
+        $inputSha = if ($null -ne $ExecutionEngineForTest) { Get-ExecutionHash $Bytes }
         $first = $null
         foreach ($mode in @('raw','raw','audit')) {
-            $run = Invoke-ExecutionProcess $integrity.executable $driver $packets[$mode]
+            if ($null -eq $ExecutionEngineForTest) {
+                $run = Invoke-ExecutionProcess $integrity.executable $driver $packets[$mode]
+            } else {
+                $callingTestEngine = $true
+                $run = & $ExecutionEngineForTest $driver $inputSha $packets[$mode] ${function:Invoke-ExecutionProcess}
+                $callingTestEngine = $false
+                if ($run['failure']) { throw $run.failure }
+            }
             if ($null -eq $first) { $first = $run }
             elseif ($first.sha256 -cne $run.sha256) { throw 'execution_nondeterministic' }
         }
@@ -146,6 +160,7 @@ function Invoke-LuaLocalizationExecution {
         $result.outputSha256 = $first.sha256
         $result.succeeded = $true
     } catch {
+        if ($callingTestEngine) { throw }
         $reason = $_.Exception.Message
         if ($reason -cnotmatch '^execution_[a-z_]+(:|$)') { $reason = 'execution_unsupported_value' }
         $result.blockers = @(ConvertTo-LocalizationBlockers -Scope document -Reason $reason)

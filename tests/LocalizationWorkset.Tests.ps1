@@ -1,6 +1,14 @@
 # SPDX-FileCopyrightText: 2026 SyuanTsai
 # SPDX-License-Identifier: Apache-2.0
+param(
+    [hashtable] $ExecutionTestRuntime,
+    [Collections.IDictionary] $ExecutionFixtureRecords
+)
+
 Describe 'Schema 15 localization workset' {
+    # Allocate concrete case IDs during Pester discovery.
+    $testCaseNumber = 999
+
     BeforeAll {
         # Consumer gate has no LuaJIT: explicitly inject a successful compiler double.
         $PSDefaultParameterValues = @{ "*:SyntaxCompilerForTest" = { { "valid" } } }
@@ -424,7 +432,7 @@ return output
 
     # Scenario: An approved expression changes Lua tokens, game references, format arguments, or ordinary text.
     # Purpose: Allow literal translation while protecting runtime references and format arguments.
-    It 'UnitT11_OnlyChangesUnprotectedLuaStringContent: <label>' -ForEach @(
+    foreach ($testCase in @(
         @{ label = 'added function call'; source = '"a"'; target = '"a" .. example.call("x") .. "b"'; expected = $false }
         @{ label = 'added Localize call'; source = '"a"'; target = '"a" .. Localize("key")'; expected = $false }
         @{ label = 'removed concatenation'; source = '"a" .. "b"'; target = '"c"'; expected = $false }
@@ -452,9 +460,12 @@ return output
         @{ label = 'format moves arguments between calls'; source = 'format("%s", name) .. format("%d", count)'; target = 'format("%d", name) .. format("%s", count)'; expected = $false }
         @{ label = 'literal quoting'; source = '"English"'; target = '[=[譯文]=]'; expected = $true }
         @{ label = 'format string'; source = 'string.format("%s old", x)'; target = "string.format('%s 新', x)"; expected = $true }
-    ) {
-        Import-Module (Join-Path $scriptRoot 'LuaLocalizationScanner.psm1') -Force
-        Test-LuaNonStringTokenSequence -Source $source -Translation $target | Should -Be $expected
+    )) {
+        $testCaseNumber++
+        It "UnitT${testCaseNumber}_OnlyChangesUnprotectedLuaStringContent: $($testCase.label)" -ForEach @($testCase) {
+            Import-Module (Join-Path $scriptRoot 'LuaLocalizationScanner.psm1') -Force
+            Test-LuaNonStringTokenSequence -Source $source -Translation $target | Should -Be $expected
+        }
     }
 
     It 'UnitT12_HashesByteExactTranslationBindingVector' {
@@ -807,21 +818,24 @@ local side_effect = os.time()
 
     # Scenario: A local binding shadows one Lua primitive required by the positional helper.
     # Purpose: Block a helper whose source body matches but whose runtime key generation cannot be proven.
-    It 'UnitT28_BlocksPositionalGeneratorWithShadowedPrimitive: <Primitive>' -ForEach @(
+    foreach ($testCase in @(
         @{ Primitive = 'pairs'; Prelude = 'local pairs = function() return next, {} end' }
         @{ Primitive = 'type'; Prelude = 'local type = function() return "string" end' }
-    ) {
-        Import-Module (Join-Path $scriptRoot 'LuaLocalizationScanner.psm1') -Force
-        $lua = $Prelude + [Environment]::NewLine + (Get-TestPositionalGeneratorLua)
-        $document = Get-LuaLocalizationDocument -Bytes ([Text.Encoding]::UTF8.GetBytes($lua)) -SourceId 'generated'
+    )) {
+        $testCaseNumber++
+        It "UnitT${testCaseNumber}_BlocksPositionalGeneratorWithShadowedPrimitive: $($testCase.Primitive)" -ForEach @($testCase) {
+            Import-Module (Join-Path $scriptRoot 'LuaLocalizationScanner.psm1') -Force
+            $lua = $Prelude + [Environment]::NewLine + (Get-TestPositionalGeneratorLua)
+            $document = Get-LuaLocalizationDocument -Bytes ([Text.Encoding]::UTF8.GetBytes($lua)) -SourceId 'generated'
 
-        @($document.units | Where-Object { -not $_.blockedReason }).Count | Should -Be 0
-        @($document.units | Where-Object blockedReason -CEQ 'generated_helper_binding_unproven').Count | Should -BeGreaterThan 0
+            @($document.units | Where-Object { -not $_.blockedReason }).Count | Should -Be 0
+            @($document.units | Where-Object blockedReason -CEQ 'generated_helper_binding_unproven').Count | Should -BeGreaterThan 0
+        }
     }
 
     # Scenario: A finite numeric loop writes a shared localization table with a literal format.
     # Purpose: Give every real output key a stable identity while retaining the shared physical byte range.
-    It 'UnitT28_ExpandsFiniteFormattedAccumulatorKeys' {
+    It 'UnitT900_ExpandsFiniteFormattedAccumulatorKeys' {
         Import-Module (Join-Path $scriptRoot 'LuaLocalizationScanner.psm1') -Force
         $lua = @'
 local output = {}
@@ -860,7 +874,7 @@ return output
 
     # Scenario: Direct assignments and finite literal helper calls extend a returned localization table.
     # Purpose: Protect their real output keys and surface a runtime-only generator as blocked evidence.
-    It 'UnitT28_ResolvesLiteralAssignmentsAndFunctionTemplates' {
+    It 'UnitT901_ResolvesLiteralAssignmentsAndFunctionTemplates' {
         Import-Module (Join-Path $scriptRoot 'LuaLocalizationScanner.psm1') -Force
         $lua = @'
 local output = { original = { en = "Original" } }
@@ -887,7 +901,7 @@ return output
 
     # Scenario: Several emitted keys share the same physical Lua table or use positional languages.
     # Purpose: Admit a byte-identical preserved expression and prevent unsafe edits through the current applier.
-    It 'UnitT28_BlocksEditsToSharedOrPositionalLanguageFields' {
+    It 'UnitT902_BlocksEditsToSharedOrPositionalLanguageFields' {
         Import-Module (Join-Path $scriptRoot 'LocalizationWorksetContract.psm1') -Force
         $ordinary = [ordered]@{ key = 'slot_1' }
         $positional = [ordered]@{ key = 'position'; positionalLocale = $true }
@@ -905,7 +919,7 @@ return output
 
     # Scenario: A zh-tw sidecar returns literal values in groups passed to the proven generator.
     # Purpose: Resolve the sidecar's keys using the loader prefixes and reject ambiguous or dynamic values.
-    It 'UnitT28_ReadsOnlyLiteralZhTwSidecarValues' {
+    It 'UnitT903_ReadsOnlyLiteralZhTwSidecarValues' {
         Import-Module (Join-Path $scriptRoot 'LuaLocalizationScanner.psm1') -Force
         $valid = 'return { talents = { ["some-talent"] = "原文" }, notable = { example = "重點" } }'
         $ambiguous = 'return { talents = { duplicate = "舊", duplicate = get_value() } }'
@@ -920,7 +934,7 @@ return output
 
     # Scenario: A literal assignment overrides an existing key with a table without any recognized language field.
     # Purpose: Keep the old translation visible as blocked evidence when a later write could remove it.
-    It 'UnitT28_BlocksKnownKeysWithUnprovenReplacementTables' {
+    It 'UnitT904_BlocksKnownKeysWithUnprovenReplacementTables' {
         Import-Module (Join-Path $scriptRoot 'LuaLocalizationScanner.psm1') -Force
         $lua = 'local output = { key = { en = "Old", ["zh-tw"] = "舊" } } output["key"] = { unknown = "Unknown" } return output'
         $document = Get-LuaLocalizationDocument -Bytes ([Text.Encoding]::UTF8.GetBytes($lua)) -SourceId 'generated'
@@ -932,7 +946,7 @@ return output
 
     # Scenario: A bracket assignment rebinds the string formatter before the numeric generator runs.
     # Purpose: Require proof of the formatter before expanding any generated key.
-    It 'UnitT28_BlocksFormattedKeysWhenTheFormatterMayBeRebound' {
+    It 'UnitT905_BlocksFormattedKeysWhenTheFormatterMayBeRebound' {
         Import-Module (Join-Path $scriptRoot 'LuaLocalizationScanner.psm1') -Force
         $lua = @'
 local output = {}
@@ -950,7 +964,7 @@ return output
 
     # Scenario: A helper and its call change together to keep the same key while changing the bound translation value.
     # Purpose: Require evidence of the effective binding before preserving a generated expression.
-    It 'UnitT28_BlocksChangedBindingsForTheSameGeneratedKey' {
+    It 'UnitT906_BlocksChangedBindingsForTheSameGeneratedKey' {
         Import-Module (Join-Path $scriptRoot 'LuaLocalizationScanner.psm1') -Force
         Import-Module (Join-Path $scriptRoot 'LocalizationWorksetContract.psm1') -Force
         $lua = @'
@@ -974,7 +988,7 @@ return output
 
     # Scenario: A chunk can return before later assignments populate the named localization accumulator.
     # Purpose: Keep assignments with unproven execution from being represented as actual emitted localization keys.
-    It 'UnitT28_BlocksGeneratedOutputAfterAnEarlyReturn' {
+    It 'UnitT907_BlocksGeneratedOutputAfterAnEarlyReturn' {
         Import-Module (Join-Path $scriptRoot 'LuaLocalizationScanner.psm1') -Force
         $lua = 'local output = {} if true then return output end output.slot = { en = "Never", ["zh-tw"] = "不會出現" } return output'
         $document = Get-LuaLocalizationDocument -Bytes ([Text.Encoding]::UTF8.GetBytes($lua)) -SourceId 'generated'
@@ -985,22 +999,25 @@ return output
 
     # Scenario: Other tables look like localization data or contain members named after the returned accumulator.
     # Purpose: Restrict output records to the actual returned table and accept its explicit deferred initialization.
-    It 'UnitT28_ReadsOnlyTheReturnedNamedAccumulator: <Scenario>' -ForEach @(
+    foreach ($testCase in @(
         @{ Scenario = 'unused localization-shaped table'; Lua = 'local output={}; local debug={unused={en="Debug"}}; output.live={en="Live"}; return output'; Key = 'live' }
         @{ Scenario = 'unrelated field with the same name'; Lua = 'local unrelated={output={}}; local output={actual={en="A"}}; unrelated.output.helper={en="irrelevant"}; return output'; Key = 'actual' }
         @{ Scenario = 'deferred initialization'; Lua = 'local output; output={}; output.actual={en="A"}; return output'; Key = 'actual' }
-    ) {
-        Import-Module (Join-Path $scriptRoot 'LuaLocalizationScanner.psm1') -Force
-        $document = Get-LuaLocalizationDocument -Bytes ([Text.Encoding]::UTF8.GetBytes($Lua)) -SourceId 'generated'
+    )) {
+        $testCaseNumber++
+        It "UnitT${testCaseNumber}_ReadsOnlyTheReturnedNamedAccumulator: $($testCase.Scenario)" -ForEach @($testCase) {
+            Import-Module (Join-Path $scriptRoot 'LuaLocalizationScanner.psm1') -Force
+            $document = Get-LuaLocalizationDocument -Bytes ([Text.Encoding]::UTF8.GetBytes($Lua)) -SourceId 'generated'
 
-        @($document.units).Count | Should -Be 1
-        $document.units[0].key | Should -BeExactly $Key
-        $document.units[0].blockedReason | Should -BeNullOrEmpty
+            @($document.units).Count | Should -Be 1
+            $document.units[0].key | Should -BeExactly $Key
+            $document.units[0].blockedReason | Should -BeNullOrEmpty
+        }
     }
 
     # Scenario: The returned accumulator is named like a local variable of the recognized positional helper.
     # Purpose: Refuse a token-matching helper that writes through a shadowed binding.
-    It 'UnitT28_BlocksPositionalHelperWithAShadowedAccumulator' {
+    It 'UnitT908_BlocksPositionalHelperWithAShadowedAccumulator' {
         Import-Module (Join-Path $scriptRoot 'LuaLocalizationScanner.psm1') -Force
         $lua = (Get-TestPositionalGeneratorLua).Replace('output', 'prefix')
         $document = Get-LuaLocalizationDocument -Bytes ([Text.Encoding]::UTF8.GetBytes($lua)) -SourceId 'generated'
@@ -1011,7 +1028,7 @@ return output
 
     # Scenario: A goto can bypass an assignment before the named accumulator is returned.
     # Purpose: Block named generators in chunks with control transfers the scanner cannot prove.
-    It 'UnitT28_BlocksGeneratedOutputWhenGotoCanSkipIt' {
+    It 'UnitT909_BlocksGeneratedOutputWhenGotoCanSkipIt' {
         Import-Module (Join-Path $scriptRoot 'LuaLocalizationScanner.psm1') -Force
         $lua = 'local output={}; goto finish; output.foo={en="English",["zh-tw"]="繁體"}; ::finish:: return output'
         $document = Get-LuaLocalizationDocument -Bytes ([Text.Encoding]::UTF8.GetBytes($lua)) -SourceId 'generated'
@@ -1022,7 +1039,7 @@ return output
 
     # Scenario: An escaped binary value and a UTF-8 string collide under the scanner's legacy key display.
     # Purpose: Preserve type-safe sidecar evidence without changing existing binary key identities.
-    It 'UnitT28_DoesNotTreatBinaryValuesAsSidecarText' {
+    It 'UnitT910_DoesNotTreatBinaryValuesAsSidecarText' {
         Import-Module (Join-Path $scriptRoot 'LuaLocalizationScanner.psm1') -Force
         $binary = 'return { talents = { sample = "\xff" } }'
         $text = 'return { talents = { sample = "@bytes:ff" } }'
@@ -1126,52 +1143,55 @@ return output
 
 
 
-    It 'InterT28_ReviewsSimplifiedChineseIndependentlyOfPositionalWriteOrder: <Case>' -ForEach @(
+    foreach ($testCase in @(
         @{ Case = 'changed'; OldLiteral = '"旧简体"'; Action = 'AI_REQUIRED'; Reason = $null }
         @{ Case = 'unchanged'; OldLiteral = '"简体"'; Action = 'RESTORE_OLD_ZH_TW'; Reason = $null }
         @{ Case = 'unproven'; OldLiteral = '"\xff"'; Action = 'BLOCKED'; Reason = 'generated_positional_zh_cn_value_unproven' }
-    ) {
-        # Given an old locale order of zh-cn, en, zh-tw and unchanged English in the new en, zh-cn order.
-        $old = (Get-TestPositionalGeneratorLua).Replace('"简体", "English", "繁體"', "$OldLiteral, `"English`", `"繁體`"").
-            Replace(', short = {"短", "Short"}', '')
-        $new = $old.Replace('{"zh-cn", "en", "zh-tw"}', '{"en", "zh-cn"}').
-            Replace("$OldLiteral, `"English`", `"繁體`"", '"English", "简体"')
-        $fixture = New-TestWorksetFixture -OldLua $old -NewLua $new
+    )) {
+        $testCaseNumber++
+        It "InterT${testCaseNumber}_ReviewsSimplifiedChineseIndependentlyOfPositionalWriteOrder: $($testCase.Case)" -ForEach @($testCase) {
+            # Given an old locale order of zh-cn, en, zh-tw and unchanged English in the new en, zh-cn order.
+            $old = (Get-TestPositionalGeneratorLua).Replace('"简体", "English", "繁體"', "$OldLiteral, `"English`", `"繁體`"").
+                Replace(', short = {"短", "Short"}', '')
+            $new = $old.Replace('{"zh-cn", "en", "zh-tw"}', '{"en", "zh-cn"}').
+                Replace("$OldLiteral, `"English`", `"繁體`"", '"English", "简体"')
+            $fixture = New-TestWorksetFixture -OldLua $old -NewLua $new
 
-        # When the workset is generated with Simplified Chinese review enabled.
-        $result = & (Join-Path $scriptRoot 'New-LocalizationWorkset.ps1') @fixture -ReviewPositionalLabelChanges -PassThru
-        $workset = Get-Content -LiteralPath $fixture.OutputPath -Raw | ConvertFrom-Json -AsHashtable
-        $unit = @($workset.units | Where-Object key -CEQ 'pre_direct-key')[0]
+            # When the workset is generated with Simplified Chinese review enabled.
+            $result = & (Join-Path $scriptRoot 'New-LocalizationWorkset.ps1') @fixture -ReviewPositionalLabelChanges -PassThru
+            $workset = Get-Content -LiteralPath $fixture.OutputPath -Raw | ConvertFrom-Json -AsHashtable
+            $unit = @($workset.units | Where-Object key -CEQ 'pre_direct-key')[0]
 
-        # Then the old zh-tw can be restored only with proven equivalent Simplified Chinese.
-        $unit.action | Should -BeExactly $Action
-        if ($Action -ceq 'BLOCKED') {
-            $unit.blockedReason | Should -BeExactly $Reason
-            $result.status | Should -BeExactly 'blocked'
-            { & (Join-Path $scriptRoot 'Apply-LocalizationWorkset.ps1') -WorksetPath $fixture.OutputPath -PassThru } |
-                Should -Throw '*Blocked localization workset*'
-        }
-        else {
-            $unit.blockedReason | Should -BeNullOrEmpty
-            $result.status | Should -BeExactly 'ready'
-            if ($Action -ceq 'AI_REQUIRED') {
-                $unit.reviewStatus = 'approved'
-                $unit.suggestedZhTwExpression = '"新繁體"'
-                $workset | ConvertTo-Json -Depth 40 | Set-Content -LiteralPath $fixture.OutputPath
+            # Then the old zh-tw can be restored only with proven equivalent Simplified Chinese.
+            $unit.action | Should -BeExactly $Action
+            if ($Action -ceq 'BLOCKED') {
+                $unit.blockedReason | Should -BeExactly $Reason
+                $result.status | Should -BeExactly 'blocked'
+                { & (Join-Path $scriptRoot 'Apply-LocalizationWorkset.ps1') -WorksetPath $fixture.OutputPath -PassThru } |
+                    Should -Throw '*Blocked localization workset*'
             }
-            $newPath = Join-Path $fixture.StagingModPath 'Example_localization.lua'
-            $rawPath = Join-Path (Split-Path -Parent $fixture.OutputPath) 'new.lua'
-            Copy-Item -LiteralPath $newPath -Destination $rawPath
-            $applied = & (Join-Path $scriptRoot 'Apply-LocalizationWorkset.ps1') -WorksetPath $fixture.OutputPath -PassThru
-            $applied.editCount | Should -Be 2
-            $receipt = & (Join-Path $scriptRoot 'Test-LocalizationWorksetReceipt.ps1') -WorksetPath $fixture.OutputPath `
-                -NewPath $rawPath -MergedPath $newPath -RepositoryRoot $fixture.RepositoryRoot -ExpectedBaseOid $fixture.BaseOid `
-                -ExpectedModRelativePath $fixture.ModRelativePath -PassThru
-            $receipt.result | Should -BeExactly 'passed'
+            else {
+                $unit.blockedReason | Should -BeNullOrEmpty
+                $result.status | Should -BeExactly 'ready'
+                if ($Action -ceq 'AI_REQUIRED') {
+                    $unit.reviewStatus = 'approved'
+                    $unit.suggestedZhTwExpression = '"新繁體"'
+                    $workset | ConvertTo-Json -Depth 40 | Set-Content -LiteralPath $fixture.OutputPath
+                }
+                $newPath = Join-Path $fixture.StagingModPath 'Example_localization.lua'
+                $rawPath = Join-Path (Split-Path -Parent $fixture.OutputPath) 'new.lua'
+                Copy-Item -LiteralPath $newPath -Destination $rawPath
+                $applied = & (Join-Path $scriptRoot 'Apply-LocalizationWorkset.ps1') -WorksetPath $fixture.OutputPath -PassThru
+                $applied.editCount | Should -Be 2
+                $receipt = & (Join-Path $scriptRoot 'Test-LocalizationWorksetReceipt.ps1') -WorksetPath $fixture.OutputPath `
+                    -NewPath $rawPath -MergedPath $newPath -RepositoryRoot $fixture.RepositoryRoot -ExpectedBaseOid $fixture.BaseOid `
+                    -ExpectedModRelativePath $fixture.ModRelativePath -PassThru
+                $receipt.result | Should -BeExactly 'passed'
+            }
         }
     }
 
-    It 'InterT28_BlocksDescendantTranslationsOverwrittenByALaterRootAssignment' {
+    It 'InterT911_BlocksDescendantTranslationsOverwrittenByALaterRootAssignment' {
         # Given a localized descendant and a sibling root whose key starts with the same text.
         $old = @'
 local output = {
@@ -2347,14 +2367,19 @@ Describe 'Localization sidecar directory identity' {
     }
 }
 
-Describe 'Execution proof workset and independent receipt' {
+Describe 'Execution proof workset and independent receipt' -Tag 'ExecutionRuntime' {
     BeforeAll {
-        $config = Get-Content "$PSScriptRoot/../config/test-environment.json" -Raw | ConvertFrom-Json
-        $root = [Environment]::GetEnvironmentVariable($config.toolRoot.environmentOverride)
-        if (-not $root) { $root = if ($IsWindows) { $config.toolRoot.windows } else { Join-Path $HOME '.local/share/ai-test-env' } }
-        $pin = (Get-Content "$PSScriptRoot/../skills/auto-update-darktide-mod/assets/luajit-pin.json" -Raw | ConvertFrom-Json).luajit
-        $name = if ($IsWindows) { 'luajit.exe' } else { 'luajit' }
-        $runtime = @{ LuaJitPath = Join-Path $root "luajit/$($pin.commit)/$name"; LuaJitReceiptPath = Join-Path $root 'install-receipt.json' }
+        . "$PSScriptRoot/LocalizationExecutionFixtureSupport.ps1"
+        $runtime = @{}
+        if ($ExecutionTestRuntime) {
+            $runtime = $ExecutionTestRuntime.Clone()
+        } else {
+            $runtime.SyntaxCompilerForTest = { 'valid' }
+        }
+        if (-not $ExecutionTestRuntime -or $null -ne $ExecutionFixtureRecords) {
+            $runtime.ExecutionEngineForTest = New-LocalizationExecutionFixtureEngine -FixtureDirectory "$PSScriptRoot/fixtures/localization-execution" `
+                -Runtime $ExecutionTestRuntime -Records $ExecutionFixtureRecords
+        }
         $scripts = "$PSScriptRoot/../skills/auto-update-darktide-mod/scripts"
         Import-Module "$scripts/LocalizationWorksetContract.psm1" -Force
         function New-ExecutionFixture([string] $OldSource, [string] $NewSource) {
@@ -2489,6 +2514,55 @@ Describe 'Execution proof workset and independent receipt' {
         { & "$scripts/Apply-LocalizationWorkset.ps1" -WorksetPath $path @runtime -PassThru } | Should -Throw $reason
         $argsReceipt = @{ WorksetPath=$path; NewPath=$raw; MergedPath=$merged; RepositoryRoot=$fixture.RepositoryRoot
             ExpectedBaseOid=$fixture.BaseOid; ExpectedModRelativePath=$fixture.ModRelativePath }
-        { & "$scripts/Test-LocalizationWorksetReceipt.ps1" @argsReceipt @runtime -PassThru } | Should -Throw $reason
+        # Candidate Gate invokes this verifier without an explicit test engine.
+        $receiptRuntime = $runtime.Clone()
+        if ($receiptRuntime.ContainsKey('ExecutionEngineForTest')) {
+            $engine = $receiptRuntime.ExecutionEngineForTest
+            $receiptRuntime.Remove('ExecutionEngineForTest')
+            $PSDefaultParameterValues = $PSDefaultParameterValues.Clone()
+            $PSDefaultParameterValues['Test-LocalizationWorksetReceipt.ps1:ExecutionEngineForTest'] = { $engine }.GetNewClosure()
+        }
+        { & "$scripts/Test-LocalizationWorksetReceipt.ps1" @argsReceipt @receiptRuntime -PassThru } | Should -Throw $reason
+    }
+
+    # Scenario: A guarded MOD registers global strings and builds direct and formatted Localize units.
+    # Purpose: Verify the synthetic Uptime shape through OLD, NEW, reviewed OUTPUT, and independent receipt replay.
+    It 'InterT40_Replays the synthetic Uptime shape' {
+        $old = @'
+local mod = get_mod("fixture"); if not mod then return end
+local Localize = Localize
+mod:add_global_localize_strings({ heading = { en = "Heading", ["zh-tw"] = "saved" } })
+return {
+    direct = { en = Localize("loc_menu") },
+    duration = { en = Localize("loc_duration") .. ": %s today" }
+}
+'@
+        $new = $old.Replace('local Localize = Localize', 'local text = require("scripts/utilities/ui/text"); local Localize = Localize')
+        $new = $new.Replace(', ["zh-tw"] = "saved"', '')
+        $fixture = New-ExecutionFixture -OldSource $old -NewSource $new
+        (& "$scripts/New-LocalizationWorkset.ps1" @fixture @runtime -PassThru).outcome | Should -BeExactly ready
+        $work = Get-Content -LiteralPath $fixture.OutputPath -Raw | ConvertFrom-Json -AsHashtable
+        $work.old.coverage.executionProof.outputSha256 | Should -Match '^[a-f0-9]{64}$'
+        $work.new.coverage.executionProof.outputSha256 | Should -Match '^[a-f0-9]{64}$'
+        ($work.units | Where-Object key -CEQ direct).changeType | Should -BeExactly localized_source
+        ($work.units | Where-Object key -CEQ heading).action | Should -BeExactly RESTORE_OLD_ZH_TW
+        $duration = $work.units | Where-Object key -CEQ duration
+        $duration.changeType | Should -BeExactly missing_zh_tw
+        $duration.action | Should -BeExactly AI_REQUIRED
+        $duration.reviewStatus = 'approved'
+        $duration.suggestedZhTwExpression = 'Localize("loc_duration") .. "：%s 天"'
+        $work | ConvertTo-Json -Depth 40 | Set-Content -LiteralPath $fixture.OutputPath -Encoding utf8
+
+        $merged = Join-Path $fixture.StagingModPath 'Spec_localization.lua'
+        $raw = Join-Path (Split-Path -Parent $fixture.OutputPath) 'new.lua'
+        Copy-Item -LiteralPath $merged -Destination $raw
+        (& "$scripts/Apply-LocalizationWorkset.ps1" -WorksetPath $fixture.OutputPath @runtime -PassThru).result |
+            Should -BeExactly passed
+        $output = [IO.File]::ReadAllText($merged)
+        $output | Should -Match '\["zh-tw"\]\s*=\s*"saved"'
+        $output | Should -Match ([regex]::Escape($duration.suggestedZhTwExpression))
+        $receipt = @{ WorksetPath = $fixture.OutputPath; NewPath = $raw; MergedPath = $merged
+            RepositoryRoot = $fixture.RepositoryRoot; ExpectedBaseOid = $fixture.BaseOid; ExpectedModRelativePath = $fixture.ModRelativePath }
+        (& "$scripts/Test-LocalizationWorksetReceipt.ps1" @receipt @runtime -PassThru).result | Should -BeExactly passed
     }
 }

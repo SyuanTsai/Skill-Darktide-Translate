@@ -20,6 +20,7 @@ param(
     [long] $ExpectedMainFileId,
     [scriptblock] $HeartbeatAction,
     [scriptblock] $SyntaxCompilerForTest,
+    [scriptblock] $ExecutionEngineForTest,
     [string] $LuaJitPath,
     [switch] $PassThru,
     [string] $LuaJitReceiptPath
@@ -388,12 +389,12 @@ if ($existingWorkset -and @('applying', 'applied').Contains([string]$existingWor
         $proofNew = Get-LuaLocalizationDocument -Bytes $proofNewBytes -SourceId $sourceIdentity -SyntaxCompilerForTest $SyntaxCompilerForTest -LuaJitPath $LuaJitPath -LuaJitReceiptPath $LuaJitReceiptPath -MoodNames $moodNames
         $proofOutput = Get-LuaLocalizationDocument -Bytes $existingNewBytes -SourceId $sourceIdentity -SyntaxCompilerForTest $SyntaxCompilerForTest -LuaJitPath $LuaJitPath -LuaJitReceiptPath $LuaJitReceiptPath -MoodNames $moodNames
         if ($failure = Get-ScanIntegrityFailure @($proofOld, $proofNew, $proofOutput)) { Write-Result $failure; return }
-        Set-LocalizationExecutionPair $proofOld $proofNew $proofOldBytes $proofNewBytes $dynamicList $LuaJitPath $LuaJitReceiptPath
+        Set-LocalizationExecutionPair $proofOld $proofNew $proofOldBytes $proofNewBytes $dynamicList $LuaJitPath $LuaJitReceiptPath -ExecutionEngineForTest $ExecutionEngineForTest
         Assert-LocalizationSourceCoverage $existingWorkset.old.coverage $proofOld 'OLD' -DynamicList $dynamicList
         Assert-LocalizationSourceCoverage $existingWorkset.new.coverage $proofNew 'NEW' $proofOld -DynamicList $dynamicList
         $hasOutput = [string]::Equals($existingNewSha, [string]$existingWorkset.apply.outputSha256)
         if ($hasOutput) {
-            Assert-LocalizationExecutionOutput $proofOld $proofNew $proofOutput $existingNewBytes $dynamicList $LuaJitPath $LuaJitReceiptPath
+            Assert-LocalizationExecutionOutput $proofOld $proofNew $proofOutput $existingNewBytes $dynamicList $LuaJitPath $LuaJitReceiptPath -ExecutionEngineForTest $ExecutionEngineForTest
         }
         if ($hasOutput -or -not $proofNew.Contains('executionProof')) {
             $proofCoverage = Get-LocalizationSourceCoverage $proofOutput $dynamicList $proofNew
@@ -563,7 +564,7 @@ if ($null -ne $sidecar -and $null -ne $sidecar.values) {
 $reviewSimplified = if ($PSBoundParameters.ContainsKey('ReviewPositionalLabelChanges')) { [bool]$ReviewPositionalLabelChanges }
     else { $null -ne $existingWorkset -and [string]::Equals($existingWorkset['positionalLabelReview'], 'zh-cn-changes') }
 if ($null -eq $existingWorkset -or $existingWorkset.new.Contains('coverage')) {
-    Set-LocalizationExecutionPair $oldDocument $newDocument $oldBytes $newBytes $dynamicList $LuaJitPath $LuaJitReceiptPath
+    Set-LocalizationExecutionPair $oldDocument $newDocument $oldBytes $newBytes $dynamicList $LuaJitPath $LuaJitReceiptPath -ExecutionEngineForTest $ExecutionEngineForTest
 }
 $records = [Collections.Generic.List[object]]::new()
 foreach ($newUnit in @($newDocument.units)) {

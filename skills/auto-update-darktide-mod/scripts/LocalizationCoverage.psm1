@@ -44,7 +44,8 @@ function Get-ExecutionRows($Document, $Run) {
 }
 
 function Set-LocalizationExecutionPair {
-    param($Old, $New, [byte[]]$OldBytes, [byte[]]$NewBytes, $DynamicList, [string]$LuaJitPath, [string]$LuaJitReceiptPath)
+    [CmdletBinding()]
+    param($Old, $New, [byte[]]$OldBytes, [byte[]]$NewBytes, $DynamicList, [string]$LuaJitPath, [string]$LuaJitReceiptPath, [scriptblock] $ExecutionEngineForTest)
     $oldCoverage = Get-LocalizationSourceCoverage $Old $DynamicList
     $newCoverage = Get-LocalizationSourceCoverage $New $DynamicList $Old
     $all = @($oldCoverage.blockedReasons) + @($newCoverage.blockedReasons)
@@ -55,7 +56,7 @@ function Set-LocalizationExecutionPair {
         $doc = if ($side -ceq 'old') { $Old } else { $New }
         $bytes = if ($side -ceq 'old') { ,$OldBytes } else { ,$NewBytes }
         $coverage = if ($side -ceq 'old') { $oldCoverage } else { $newCoverage }
-        $run = Invoke-LuaLocalizationExecution -Bytes $bytes -LuaJitPath $LuaJitPath -LuaJitReceiptPath $LuaJitReceiptPath
+        $run = Invoke-LuaLocalizationExecution -Bytes $bytes -LuaJitPath $LuaJitPath -LuaJitReceiptPath $LuaJitReceiptPath -ExecutionEngineForTest $ExecutionEngineForTest
         if (-not $run.succeeded) {
             $errorRecord = $run.blockers[0]
             $doc.executionFailure = $errorRecord.code
@@ -86,9 +87,10 @@ function Set-LocalizationExecutionPair {
 }
 
 function Assert-LocalizationExecutionOutput {
-    param($Old, $New, $Output, [byte[]] $Bytes, $DynamicList, [string] $LuaJitPath, [string] $LuaJitReceiptPath)
+    [CmdletBinding()]
+    param($Old, $New, $Output, [byte[]] $Bytes, $DynamicList, [string] $LuaJitPath, [string] $LuaJitReceiptPath, [scriptblock] $ExecutionEngineForTest)
     if (-not $New.Contains('executionProof')) { return }
-    $run = Invoke-LuaLocalizationExecution -Bytes $Bytes -LuaJitPath $LuaJitPath -LuaJitReceiptPath $LuaJitReceiptPath
+    $run = Invoke-LuaLocalizationExecution -Bytes $Bytes -LuaJitPath $LuaJitPath -LuaJitReceiptPath $LuaJitReceiptPath -ExecutionEngineForTest $ExecutionEngineForTest
     if (-not $run.succeeded) { throw ('execution_survival_failed:' + $run.blockers[0].code + ':' + $run.blockers[0].key) }
     if ($run.symbolObservation) { throw ('execution_survival_failed:execution_symbol_observation_unsupported:' + $run.symbolObservation) }
     try { $rows = Get-ExecutionRows $Output $run }

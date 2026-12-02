@@ -1,0 +1,1691 @@
+{
+  "schemaVersion": 1,
+  "driverSha256": "aed6f355f51a4e9d55ad92c6721e1474e530aea92c97050eedd6cfa2c517e78d",
+  "results": {
+    "005697d825efa898fc8ba84272731bb171a251433edbe997f3a93cf402e6de00/280fbca68cfc0f54b77e8999a64aee971770b25b3c1b6c542855078a16b276b6": {
+      "failure": "execution_unsupported_call:mod:localize"
+    },
+    "01e9bf124417a37597fb6ab93d72adf52c07350553cfa81b9868790312e20843/ac56919fe690747deff3cf2c804dd8b06072e561573d00913749a6c754b6d786": {
+      "data": {
+        "units": {
+          "return/entry": {
+            "en": "fallback"
+          }
+        },
+        "globalStrings": {},
+        "calls": [
+          "Localize(loc_dynamic)"
+        ],
+        "symbolCount": 1,
+        "loadedSideloads": []
+      },
+      "sha256": "2f371d0890b8bc7fb1a60bc8b235ca6d7e5e95a5e633c8596dd9c5f252b8cfcd"
+    },
+    "01e9bf124417a37597fb6ab93d72adf52c07350553cfa81b9868790312e20843/e903d72f3b23ba97ff383cc00e31aac605e39c41460e96702b132167e7f93068": {
+      "data": {
+        "units": {
+          "return/entry": {
+            "en": "fallback"
+          }
+        },
+        "globalStrings": {},
+        "calls": [
+          "Localize(loc_dynamic)"
+        ],
+        "symbolCount": 1,
+        "loadedSideloads": []
+      },
+      "sha256": "2f371d0890b8bc7fb1a60bc8b235ca6d7e5e95a5e633c8596dd9c5f252b8cfcd"
+    },
+    "031050b251e8266fb58d806ad1ce0da2d35ff79dac7583333cd2f702ef5dae3f/07f3c47cf320af243cf0cd9c072d0a67766fe7060ee863dacae6282a02a40cec": {
+      "failure": "execution_unsupported_value:return/entry.en"
+    },
+    "07647f7de6635a3bb2813bea3936927eeeec8b9e4dd8a3631968e8c2023688a4/2390daf4f8014a378f4c000af46aa28ca45ad6b2fc9d380ad121965faaacda6e": {
+      "data": {
+        "units": {
+          "return/entry": {
+            "en": {
+              "$sym": "{\"kind\":\"call\",\"name\":\"Localize\",\"args\":[\"loc_entry\"]}"
+            },
+            "zh-tw": "saved"
+          }
+        },
+        "globalStrings": {},
+        "calls": [
+          "Localize(loc_entry)",
+          "Localize(loc_entry)"
+        ],
+        "symbolCount": 2,
+        "loadedSideloads": []
+      },
+      "sha256": "ea2017f18a6089c3d54f9a2c458567480fa43b4f500641e661ffef07ef0b02e4"
+    },
+    "07647f7de6635a3bb2813bea3936927eeeec8b9e4dd8a3631968e8c2023688a4/def9026640187523fccc73ad7d0b03a4fb41aa09299dcbc8cbdfcfe69a33c85a": {
+      "data": {
+        "units": {
+          "return/entry": {
+            "en": {
+              "$sym": "{\"kind\":\"call\",\"name\":\"Localize\",\"args\":[\"loc_entry\"]}"
+            },
+            "zh-tw": "saved"
+          }
+        },
+        "globalStrings": {},
+        "calls": [
+          "Localize(loc_entry)",
+          "Localize(loc_entry)"
+        ],
+        "symbolCount": 2,
+        "loadedSideloads": []
+      },
+      "sha256": "ea2017f18a6089c3d54f9a2c458567480fa43b4f500641e661ffef07ef0b02e4"
+    },
+    "09ea8c653729abdc9b88678ad6f9e5f2c2e9aaafa050435e1febd421afa6a51a/9373e7426d4f94b9c782cb9fceb984b3a074209824af6eed4b32c31a82e9f968": {
+      "data": {
+        "units": {
+          "return/entry": {
+            "en": {
+              "$sym": "{\"kind\":\"concat\",\"parts\":[{\"kind\":\"call\",\"name\":\"Localize\",\"args\":[\"loc_a\"]},{\"kind\":\"concat\",\"parts\":[\" x \",{\"kind\":\"call\",\"name\":\"Localize\",\"args\":[\"loc_b\"]}]}]}"
+            }
+          }
+        },
+        "globalStrings": {},
+        "calls": [
+          "require(scripts/utilities/ui/text)",
+          "Localize(loc_a)",
+          "Localize(loc_b)"
+        ],
+        "symbolCount": 4,
+        "loadedSideloads": []
+      },
+      "sha256": "a3cc2a253e5c57af4a4f2f70bae6acb91e1176a87c762ca5d37152f295fd4d02"
+    },
+    "09ea8c653729abdc9b88678ad6f9e5f2c2e9aaafa050435e1febd421afa6a51a/c0a540553fc8477718e59fa3ce42a03879d2ffddc93ca2790d1c1d835fe6d6bf": {
+      "data": {
+        "units": {
+          "return/entry": {
+            "en": {
+              "$sym": "{\"kind\":\"concat\",\"parts\":[{\"kind\":\"call\",\"name\":\"Localize\",\"args\":[\"loc_a\"]},{\"kind\":\"concat\",\"parts\":[\" x \",{\"kind\":\"call\",\"name\":\"Localize\",\"args\":[\"loc_b\"]}]}]}"
+            }
+          }
+        },
+        "globalStrings": {},
+        "calls": [
+          "require(scripts/utilities/ui/text)",
+          "Localize(loc_a)",
+          "Localize(loc_b)"
+        ],
+        "symbolCount": 4,
+        "loadedSideloads": []
+      },
+      "sha256": "a3cc2a253e5c57af4a4f2f70bae6acb91e1176a87c762ca5d37152f295fd4d02"
+    },
+    "0aa24b30349b08233d2cd8586fc3cc61f5e27b7e12ead602991cef5360e34416/9be74faa82fd88ab25d1fe04bc960bad894bf66906acfffc0ec9f0a14d53579c": {
+      "failure": "execution_unsupported_call:Localize"
+    },
+    "0e8ee9f191755563822c3c9462960add99876c1c6c6d63425da1c33e44fe9e4e/6734304862617359f1e599d2eed938d3e67312499787f5198dd6323e9d6860f7": {
+      "data": {
+        "units": {
+          "return/entry": {
+            "en": "x"
+          }
+        },
+        "globalStrings": {},
+        "calls": [
+          "get_mod(self)",
+          "get_mod(self)"
+        ],
+        "symbolCount": 0,
+        "loadedSideloads": []
+      },
+      "sha256": "0c2e8fc87b0b4f0f69754611f6f88f0be2afdf35d981f09e138d65b0ed29fcca"
+    },
+    "0e8ee9f191755563822c3c9462960add99876c1c6c6d63425da1c33e44fe9e4e/f2b56a457d3fff799ce5eb48db6cafc992621a3635a447c6ee52b69e4b7de6fb": {
+      "data": {
+        "units": {
+          "return/entry": {
+            "en": "x"
+          }
+        },
+        "globalStrings": {},
+        "calls": [
+          "get_mod(self)",
+          "get_mod(self)"
+        ],
+        "symbolCount": 0,
+        "loadedSideloads": []
+      },
+      "sha256": "0c2e8fc87b0b4f0f69754611f6f88f0be2afdf35d981f09e138d65b0ed29fcca"
+    },
+    "1d6a8d37462b128743002da28066cbe5afb6627dc4963a0c312097d0c7b3092d/9a014bff1d2f76d62a49adbb0c38dfca720f81f8d8bab20773610a86c9163049": {
+      "data": {
+        "units": {
+          "return/pending": {
+            "en": "Same",
+            "zh-tw": "translated"
+          }
+        },
+        "globalStrings": {},
+        "calls": [
+          "require(scripts/utilities/ui/text)"
+        ],
+        "symbolCount": 0,
+        "loadedSideloads": []
+      },
+      "sha256": "50b2bd1fa5c7ccf2493286df601e1b9f2e46cb4b379b89276816344aef8ccbd3"
+    },
+    "1d6a8d37462b128743002da28066cbe5afb6627dc4963a0c312097d0c7b3092d/f558a214137fe5bcf9af975edac49fef3bf0dd53ba6d0fbc3150778061fb26bd": {
+      "data": {
+        "units": {
+          "return/pending": {
+            "en": "Same",
+            "zh-tw": "translated"
+          }
+        },
+        "globalStrings": {},
+        "calls": [
+          "require(scripts/utilities/ui/text)"
+        ],
+        "symbolCount": 0,
+        "loadedSideloads": []
+      },
+      "sha256": "50b2bd1fa5c7ccf2493286df601e1b9f2e46cb4b379b89276816344aef8ccbd3"
+    },
+    "204b2b102b7048d52d8cfeaa235182838d4ffade2cc04a7e6f1e0f65babf2607/028ca945aeb5e89344c796df17b9b6cc6f3cc58d60a23373cc328cc7d320b685": {
+      "failure": "execution_unsupported_call:setmetatable:__mode"
+    },
+    "2177ced7584c06e95caa9c5620ea6beff691b2dd3b5bc13803e68d1060c67b50/62de1f8d8bb823aef00bf1f9187e43aa9d7ac10a95f2a5d5da9dd002859037d5": {
+      "failure": "execution_unsupported_call:Localize"
+    },
+    "243e811dfe84b9fa2e08793f148825ee4dfdd3bd19e8e14bedc5b8a7264c2126/ecf31c42a27a70b024c848a587e3fe36ea3c736b60e02ffd059b2f0f1092c7ab": {
+      "failure": "execution_unsupported_value:pcall_error"
+    },
+    "24f0d6d1b4fb30656465bcdedb1415705b638f5bb20a1fb5c96e52098295ef9e/9755644919c9a50ee5afa021da266ef81da2990d3b455efdc115e0a143695308": {
+      "data": {
+        "units": {
+          "return/age": {
+            "en": "Day",
+            "zh-tw": "天"
+          },
+          "return/button": {
+            "en": {
+              "$sym": "{\"kind\":\"concat\",\"parts\":[\"Go \",{\"kind\":\"call\",\"name\":\"Localize\",\"args\":[\"loc_near\"]}]}"
+            },
+            "zh-tw": "前往"
+          }
+        },
+        "globalStrings": {
+          "global/planet": {
+            "en": "Planet",
+            "zh-tw": "星球"
+          }
+        },
+        "calls": [
+          "get_mod(example)",
+          "mod:add_global_localize_strings()",
+          "Localize(loc_near)"
+        ],
+        "symbolCount": 2,
+        "loadedSideloads": []
+      },
+      "sha256": "77f65adddf14f1e133f85daf9ea6f2660a2786e6251e47114064a85fbde88b20"
+    },
+    "24f0d6d1b4fb30656465bcdedb1415705b638f5bb20a1fb5c96e52098295ef9e/e8ab5f9c04e5f417c6879101f429b3e6e03cf265de2aaf566dea3a05dcc76fdf": {
+      "data": {
+        "units": {
+          "return/age": {
+            "en": "Day",
+            "zh-tw": "天"
+          },
+          "return/button": {
+            "en": {
+              "$sym": "{\"kind\":\"concat\",\"parts\":[\"Go \",{\"kind\":\"call\",\"name\":\"Localize\",\"args\":[\"loc_near\"]}]}"
+            },
+            "zh-tw": "前往"
+          }
+        },
+        "globalStrings": {
+          "global/planet": {
+            "en": "Planet",
+            "zh-tw": "星球"
+          }
+        },
+        "calls": [
+          "get_mod(example)",
+          "mod:add_global_localize_strings()",
+          "Localize(loc_near)"
+        ],
+        "symbolCount": 2,
+        "loadedSideloads": []
+      },
+      "sha256": "77f65adddf14f1e133f85daf9ea6f2660a2786e6251e47114064a85fbde88b20"
+    },
+    "2a4cbd030a9d775919b09bc80a1098c9a9f4b0a6ec740959da0f597623e00df9/982723933eb3af1fe067e30fece988c996ea7d636cd1d5364f582b69e145f9d4": {
+      "failure": "execution_unsupported_call:rawget"
+    },
+    "2a945eed09f716ba7e8b0b618d19e741d2ba0668a69f541a4a49415029801ee8/c00efaa1a3f2f938973f903fa55a092619fd546bf964492d4d5961fb92af1d0e": {
+      "failure": "execution_unsupported_value:pcall_error"
+    },
+    "2baaa012c1864c2138a0341626d43729589d82e01de46f9a802459d4eb32a25b/b9b322ff2c9fb91d53acb133b03d24291c155d9664a07028a819d8fcd544a0ea": {
+      "failure": "execution_unsupported_call:next"
+    },
+    "3125ab2a4413e4bc3e0dcc33c3da1840bdb5da15dcd95e43d3f58abff06cb5e1/e12ea6c4251f40854792d4351ea424c801ec7605a289f7e2d0082ff0530d02f4": {
+      "failure": "execution_unsupported_call:getmetatable"
+    },
+    "346a2c437197696b1b755d44e0fd93893a17877c88a896a0a8464150a467136d/4ada94f6ac1fc10fd381979fce5986815f99efa5bcef0f201cfddbab431eba2d": {
+      "data": {
+        "units": {
+          "return/entry": {
+            "en": "Same"
+          }
+        },
+        "globalStrings": {},
+        "calls": [
+          "require(scripts/utilities/ui/text)"
+        ],
+        "symbolCount": 0,
+        "loadedSideloads": []
+      },
+      "sha256": "aed9cf05bdf3d9311c421c1f53a0b4cd5218e9312d8fb3e3ed88fe075aa939dc"
+    },
+    "346a2c437197696b1b755d44e0fd93893a17877c88a896a0a8464150a467136d/dab1a06ee7b444cbfb4b4bf5a9056f1d992c89047bd183483bda155f234d3a1f": {
+      "data": {
+        "units": {
+          "return/entry": {
+            "en": "Same"
+          }
+        },
+        "globalStrings": {},
+        "calls": [
+          "require(scripts/utilities/ui/text)"
+        ],
+        "symbolCount": 0,
+        "loadedSideloads": []
+      },
+      "sha256": "aed9cf05bdf3d9311c421c1f53a0b4cd5218e9312d8fb3e3ed88fe075aa939dc"
+    },
+    "3af9fdf2cdd3f0b38b7730677af996d0346c7d0160ba10f69fc618cca3c3a48e/0940999d52d297184da85d262870d3d1fe4c651d8aa7b4a1521577a37a2faa0b": {
+      "failure": "execution_unsupported_call:setmetatable:__mode"
+    },
+    "3c9257657b092374a09e9550363d15992978ea1507b8066be9d182b5d7985dbb/fdded2257e66196565bb100494b92c4c87c8cec3746227913e7fc9fb4f028007": {
+      "failure": "execution_unsupported_call:ipairs"
+    },
+    "3fae6713d5e55f19101d2afb8212113026d4f587c34fc9a5edba91ac63d76415/4d5c32371bffdc54781f27e9f98bb784deb8441a1760e21d6a5a67e511921b99": {
+      "data": {
+        "units": {
+          "return/entry": {
+            "en": "fallback",
+            "zh-tw": "saved"
+          }
+        },
+        "globalStrings": {},
+        "calls": [
+          "Localize(a)"
+        ],
+        "symbolCount": 1,
+        "loadedSideloads": []
+      },
+      "sha256": "018abc6de61e12ea038594664f84c10677a265daf27ec792f083d87a855b9bbc"
+    },
+    "3fae6713d5e55f19101d2afb8212113026d4f587c34fc9a5edba91ac63d76415/4f035d95bd7a6cb26eb3a11277887a8f36d26b89acf0a4c9b5e6482d31dbf051": {
+      "data": {
+        "units": {
+          "return/entry": {
+            "en": "fallback",
+            "zh-tw": "saved"
+          }
+        },
+        "globalStrings": {},
+        "calls": [
+          "Localize(a)"
+        ],
+        "symbolCount": 1,
+        "loadedSideloads": []
+      },
+      "sha256": "018abc6de61e12ea038594664f84c10677a265daf27ec792f083d87a855b9bbc"
+    },
+    "43d3652aea4f552412e84c2c7c885a613edc1a1806109c415924106f4f2db765/1edaafc07aaf4c7fcef88f85658880f6becad9b7215ebd951a2d37f4ae8ffa1c": {
+      "failure": "execution_unsupported_call:mod:localize"
+    },
+    "46fce33053f6773a707016ef4dae2ca90d88290f2786aee03a04632a87cf18da/173b5341cde901a3ece45fe81e5b9b976b2b9365149c1e322b57656d2809ac10": {
+      "failure": "execution_unsupported_call:get_mod:optional"
+    },
+    "49a93f198121ab98504e1f0c858541f62f4c725c44ad0ca7dd0e17701d008f2f/508a3343c58614f054ca8b02cbf48a522726ba117b93355e0ec8e8fa2763ff47": {
+      "failure": "execution_unsupported_call:mod:localize"
+    },
+    "4dd3240f282deb5f07c4ef94fbfe44d6f142671ea39e689f0d4ed97da00c2e42/33e68a91d1b024bb321b1a50e1a0a2dad362b1d39a71ec91a69807f00c3af2ee": {
+      "data": {
+        "units": {
+          "return/entry": {
+            "en": "fallback"
+          }
+        },
+        "globalStrings": {},
+        "calls": [
+          "Localize(a)"
+        ],
+        "symbolCount": 1,
+        "loadedSideloads": []
+      },
+      "sha256": "194f13accdd38d211ec3f67a3bcb91615568d111a6e21cabd40583cd928c53bc"
+    },
+    "4dd3240f282deb5f07c4ef94fbfe44d6f142671ea39e689f0d4ed97da00c2e42/88ad1a0b4e0ea61ac8faec6acf74187ad785e1a1a9f1b1b4c4bb8a0bf56933ef": {
+      "data": {
+        "units": {
+          "return/entry": {
+            "en": "fallback"
+          }
+        },
+        "globalStrings": {},
+        "calls": [
+          "Localize(a)"
+        ],
+        "symbolCount": 1,
+        "loadedSideloads": []
+      },
+      "sha256": "194f13accdd38d211ec3f67a3bcb91615568d111a6e21cabd40583cd928c53bc"
+    },
+    "4e6f154067718df27e78eb76c5a82dc06f77ee16dd24af9190354df7b5015c89/0d839b5d3f7bd3ed76b1dc6f543aef7da83b478277c2f13de7c7c0c0227cee99": {
+      "failure": "execution_unsupported_require:test/unknown"
+    },
+    "4edd53fd69e3de739e595ea92e829de7918ab394a404bc17fbfede9d848aa534/16d9a37abc9078b749a5ebcfb342df2ec1f80eead61697f54700a11fe632a3b3": {
+      "failure": "execution_unsupported_call:get_mod:optional"
+    },
+    "534a08178db99cad128c5e604cd568ffa2033d74c3885f72b547676d5c42e795/afc4e301d08ad1b33db58344af1ba3116d7f19a94e1ef5bcfabad913bdb41986": {
+      "failure": "execution_unsupported_call:TextUtils.localize_to_upper"
+    },
+    "55a93b7beb664ad9a96e08c0a699bd1bba39b3cf2fd964f421025f86de3f8b5f/88b41358a442f4f27b25e51049ed3776c03f860fd6d31e1e794a2d198612af70": {
+      "data": {
+        "units": {
+          "return/entry": {
+            "en": "x"
+          }
+        },
+        "globalStrings": {},
+        "calls": [],
+        "symbolCount": 0,
+        "loadedSideloads": []
+      },
+      "sha256": "8bfdd6d1442993a6ab9787de72b810cde047c6930fde7aa6e288bb3639d61461"
+    },
+    "55a93b7beb664ad9a96e08c0a699bd1bba39b3cf2fd964f421025f86de3f8b5f/90e98ee29a2e0e3998d2d463da3a94cccab923d5ba872200686cacf830183325": {
+      "data": {
+        "units": {
+          "return/entry": {
+            "en": "x"
+          }
+        },
+        "globalStrings": {},
+        "calls": [],
+        "symbolCount": 0,
+        "loadedSideloads": []
+      },
+      "sha256": "8bfdd6d1442993a6ab9787de72b810cde047c6930fde7aa6e288bb3639d61461"
+    },
+    "55f5fdf26a9caf0656cc3bf7890b1c9a32dc1b2d1996fc9c286eb7df0a06bf4f/4c41412bf7b64a9e6928810064c40d03171c1fdbdc5d374021b438878b434ea8": {
+      "data": {
+        "units": {
+          "return/entry": {
+            "en": "Day"
+          }
+        },
+        "globalStrings": {},
+        "calls": [],
+        "symbolCount": 0,
+        "loadedSideloads": []
+      },
+      "sha256": "7ed883231977695ec6d1754bef44608656305d28cc6dd9a532eee2e367dbc695"
+    },
+    "55f5fdf26a9caf0656cc3bf7890b1c9a32dc1b2d1996fc9c286eb7df0a06bf4f/f2fcd3ab04422d680b7a679e7937347b1364ddc2f4f79a8540356cc5504b0b98": {
+      "data": {
+        "units": {
+          "return/entry": {
+            "en": "Day"
+          }
+        },
+        "globalStrings": {},
+        "calls": [],
+        "symbolCount": 0,
+        "loadedSideloads": []
+      },
+      "sha256": "7ed883231977695ec6d1754bef44608656305d28cc6dd9a532eee2e367dbc695"
+    },
+    "5fbf9a22bc59d7f4256d13ed46d9b4a83f6c744cf5912449a0ec77ea12ec2366/8e9c5533c761de67f1d175e15caffead7f4d72a0566fa4a5354e36e2badace81": {
+      "data": {
+        "units": {
+          "return/pending": {
+            "en": "Same"
+          }
+        },
+        "globalStrings": {},
+        "calls": [],
+        "symbolCount": 0,
+        "loadedSideloads": []
+      },
+      "sha256": "f995f6221a1a10c21d57b270146b28c0c1000938c95948a404af05f7a8006b71"
+    },
+    "5fbf9a22bc59d7f4256d13ed46d9b4a83f6c744cf5912449a0ec77ea12ec2366/eed06ac9070b183fa8741ab0f82d0ce24f9afc6b79a02d82928919df9a952325": {
+      "data": {
+        "units": {
+          "return/pending": {
+            "en": "Same"
+          }
+        },
+        "globalStrings": {},
+        "calls": [],
+        "symbolCount": 0,
+        "loadedSideloads": []
+      },
+      "sha256": "f995f6221a1a10c21d57b270146b28c0c1000938c95948a404af05f7a8006b71"
+    },
+    "644506f7a526e7b9a27a561ea2091e0e8f64e920137bacafd30eb49ebbe92e47/026843ebb20c3a6e0f6f6f8c75282ba74ed767010c36fee781c9e085aee9c938": {
+      "data": {
+        "units": {
+          "return/entry": {
+            "en": "Same",
+            "zh-tw": "saved"
+          }
+        },
+        "globalStrings": {},
+        "calls": [],
+        "symbolCount": 0,
+        "loadedSideloads": []
+      },
+      "sha256": "335bc5ba61de67b80a42b12391a354c550ce6b65189491cae8cac30f4312540f"
+    },
+    "644506f7a526e7b9a27a561ea2091e0e8f64e920137bacafd30eb49ebbe92e47/67170346dcd6bd8990ecb3b61b72aba274cdc72ab0caf95533b93cba2589e4c9": {
+      "data": {
+        "units": {
+          "return/entry": {
+            "en": "Same",
+            "zh-tw": "saved"
+          }
+        },
+        "globalStrings": {},
+        "calls": [],
+        "symbolCount": 0,
+        "loadedSideloads": []
+      },
+      "sha256": "335bc5ba61de67b80a42b12391a354c550ce6b65189491cae8cac30f4312540f"
+    },
+    "6466c717a8ce24cb9a1b246f02a842e794b557bf9fd8959dd2e26471b8fa4bcf/b99526a9c1273b32163fb9e3b639eff85b3f7e05f55859147728293213d37545": {
+      "failure": "execution_unsupported_call:getmetatable"
+    },
+    "67212349a60e4ac993d4f6adb61c0b364711936471c4b8a9d1dd20e22d06b73d/a1712a08171bbe5d81dd0d688659a44a3433f1b0f768d57a0ca182359c4a2543": {
+      "failure": "execution_unsupported_value:return/entry.en"
+    },
+    "69ef16a7b9eeeaa5bcfbd23231f2720b2d49616d52f87697659972536eeb20b2/37aaaf35c7a5732946c4e7a9d3aa97cc03b97dfd9f443a3768314ad528c9a54c": {
+      "failure": "execution_unsupported_call:mod:localize"
+    },
+    "71f5287958236745307d55ae02ca3a03a5d7f18b4bf0a9e2f9e689aef2dedfb8/6fe34b544d879a18b9b45849c2363e9a83d8460879344539d918f66ce8ee512d": {
+      "data": {
+        "units": {
+          "return/entry": {
+            "en": "fallback",
+            "zh-tw": "saved"
+          }
+        },
+        "globalStrings": {},
+        "calls": [
+          "Localize(loc_dynamic)"
+        ],
+        "symbolCount": 1,
+        "loadedSideloads": []
+      },
+      "sha256": "85b931dcfe21332e6fb3cf9fcb32841c1790d34b492144933b6605bbaaefa792"
+    },
+    "71f5287958236745307d55ae02ca3a03a5d7f18b4bf0a9e2f9e689aef2dedfb8/fa81014b74a0f0beeb80c08b0c74a09b95e631a6f6252a149bb78c5352125223": {
+      "data": {
+        "units": {
+          "return/entry": {
+            "en": "fallback",
+            "zh-tw": "saved"
+          }
+        },
+        "globalStrings": {},
+        "calls": [
+          "Localize(loc_dynamic)"
+        ],
+        "symbolCount": 1,
+        "loadedSideloads": []
+      },
+      "sha256": "85b931dcfe21332e6fb3cf9fcb32841c1790d34b492144933b6605bbaaefa792"
+    },
+    "79e17bcce08afe2089ff99a11b826d9941200e9e6c1f17cfcb74a8e03f3acdae/82260cb2bbefdb5f46c55b04a838ac46d412bdba2d0938c72b4eb95547724fa5": {
+      "failure": "execution_unsupported_call:TextUtils.localize_to_upper"
+    },
+    "89d89c704c553ab3d7a7493ab599979627634cc59bd505b0b67c48bb46f3c799/349b16b54cd4b80d81e494cf6eef34fdbddb556feba755dc99b2e5b8966b1000": {
+      "data": {
+        "units": {
+          "return/entry": {
+            "en": "Day"
+          }
+        },
+        "globalStrings": {},
+        "calls": [
+          "require(scripts/utilities/ui/text)"
+        ],
+        "symbolCount": 0,
+        "loadedSideloads": []
+      },
+      "sha256": "f92ffc0955abea9e18b532618f80b8d72647bf86cf6cbd68e3037b13d1a48fd7"
+    },
+    "89d89c704c553ab3d7a7493ab599979627634cc59bd505b0b67c48bb46f3c799/403e534bf42efde565ee2184f9c8160cbdb722e6103704002481afc0768a39aa": {
+      "data": {
+        "units": {
+          "return/entry": {
+            "en": "Day"
+          }
+        },
+        "globalStrings": {},
+        "calls": [
+          "require(scripts/utilities/ui/text)"
+        ],
+        "symbolCount": 0,
+        "loadedSideloads": []
+      },
+      "sha256": "f92ffc0955abea9e18b532618f80b8d72647bf86cf6cbd68e3037b13d1a48fd7"
+    },
+    "8aa9ab9d2f1273eaae2c1f65cc633f0b58b28bb969175591e888cbf9d0006235/7fd2c13ad94d7c8cd5cd4a767a8eb957274bc2193ac0625152bf2c241ea89188": {
+      "data": {
+        "units": {
+          "return/entry": {
+            "en": "Same",
+            "fr": "literal",
+            "zh-tw": "saved"
+          }
+        },
+        "globalStrings": {},
+        "calls": [],
+        "symbolCount": 0,
+        "loadedSideloads": []
+      },
+      "sha256": "891645e7c4123aa4eca3ee5d5a0f93808ffe68ceb5c3bb1614653754ce2115b1"
+    },
+    "8aa9ab9d2f1273eaae2c1f65cc633f0b58b28bb969175591e888cbf9d0006235/93bfb647b6a308ad4332e34ad45556d618e3e3fa2c4f15bc75991212196c7f07": {
+      "data": {
+        "units": {
+          "return/entry": {
+            "en": "Same",
+            "fr": "literal",
+            "zh-tw": "saved"
+          }
+        },
+        "globalStrings": {},
+        "calls": [],
+        "symbolCount": 0,
+        "loadedSideloads": []
+      },
+      "sha256": "891645e7c4123aa4eca3ee5d5a0f93808ffe68ceb5c3bb1614653754ce2115b1"
+    },
+    "8d3970cda83303dff06566fc28678ee9bdf3707516c9c943984d1a7ed3528b7c/2f82706ee06cace6d3eebb446c0cd44d749271f8932899e4174a5d186c25bbe0": {
+      "data": {
+        "units": {
+          "return/age": {
+            "en": "Week",
+            "zh-tw": "translated week"
+          },
+          "return/button": {
+            "en": {
+              "$sym": "{\"kind\":\"concat\",\"parts\":[\"Go \",{\"kind\":\"call\",\"name\":\"Localize\",\"args\":[\"loc_near\"]}]}"
+            },
+            "zh-tw": "前往"
+          },
+          "return/extra": {
+            "en": {
+              "$sym": "{\"kind\":\"concat\",\"parts\":[{\"kind\":\"call\",\"name\":\"TextUtils.localize_to_upper\",\"args\":[\"orbit\"]},{\"kind\":\"call\",\"name\":\"Localize\",\"args\":[\"loc_far\"]}]}"
+            },
+            "zh-tw": {
+              "$sym": "{\"kind\":\"concat\",\"parts\":[{\"kind\":\"call\",\"name\":\"TextUtils.localize_to_upper\",\"args\":[\"orbit\"]},{\"kind\":\"call\",\"name\":\"Localize\",\"args\":[\"loc_far\"]}]}"
+            }
+          }
+        },
+        "globalStrings": {
+          "global/planet": {
+            "en": "Planet",
+            "zh-tw": "星球"
+          }
+        },
+        "calls": [
+          "get_mod(example)",
+          "require(scripts/utilities/ui/text)",
+          "mod:add_global_localize_strings()",
+          "Localize(loc_near)",
+          "TextUtils.localize_to_upper(orbit)",
+          "Localize(loc_far)",
+          "TextUtils.localize_to_upper(orbit)",
+          "Localize(loc_far)"
+        ],
+        "symbolCount": 8,
+        "loadedSideloads": []
+      },
+      "sha256": "289e625b53cb3725dd511bdb775418866dc0f6a2abdd3420660411e16a4bce76"
+    },
+    "8d3970cda83303dff06566fc28678ee9bdf3707516c9c943984d1a7ed3528b7c/f1f13e5faa50033d698aa966a5106ad5cc008b5d85e43f72a6d0b04c4b9b3924": {
+      "data": {
+        "units": {
+          "return/age": {
+            "en": "Week",
+            "zh-tw": "translated week"
+          },
+          "return/button": {
+            "en": {
+              "$sym": "{\"kind\":\"concat\",\"parts\":[\"Go \",{\"kind\":\"call\",\"name\":\"Localize\",\"args\":[\"loc_near\"]}]}"
+            },
+            "zh-tw": "前往"
+          },
+          "return/extra": {
+            "en": {
+              "$sym": "{\"kind\":\"concat\",\"parts\":[{\"kind\":\"call\",\"name\":\"TextUtils.localize_to_upper\",\"args\":[\"orbit\"]},{\"kind\":\"call\",\"name\":\"Localize\",\"args\":[\"loc_far\"]}]}"
+            },
+            "zh-tw": {
+              "$sym": "{\"kind\":\"concat\",\"parts\":[{\"kind\":\"call\",\"name\":\"TextUtils.localize_to_upper\",\"args\":[\"orbit\"]},{\"kind\":\"call\",\"name\":\"Localize\",\"args\":[\"loc_far\"]}]}"
+            }
+          }
+        },
+        "globalStrings": {
+          "global/planet": {
+            "en": "Planet",
+            "zh-tw": "星球"
+          }
+        },
+        "calls": [
+          "get_mod(example)",
+          "require(scripts/utilities/ui/text)",
+          "mod:add_global_localize_strings()",
+          "Localize(loc_near)",
+          "TextUtils.localize_to_upper(orbit)",
+          "Localize(loc_far)",
+          "TextUtils.localize_to_upper(orbit)",
+          "Localize(loc_far)"
+        ],
+        "symbolCount": 8,
+        "loadedSideloads": []
+      },
+      "sha256": "289e625b53cb3725dd511bdb775418866dc0f6a2abdd3420660411e16a4bce76"
+    },
+    "8f05ef33a6036d86c7aeae9e8e6899a526dcf88ca3728b41e61dd703c0093755/40f7d974f67a58abea33acd060eff2ac6ec0c914932b22f55b6d7ce816699158": {
+      "data": {
+        "units": {
+          "return/entry": {
+            "en": {
+              "$sym": "{\"kind\":\"call\",\"name\":\"Localize\",\"args\":[\"loc_entry\"]}"
+            }
+          }
+        },
+        "globalStrings": {},
+        "calls": [
+          "require(scripts/utilities/ui/text)",
+          "Localize(loc_entry)"
+        ],
+        "symbolCount": 1,
+        "loadedSideloads": []
+      },
+      "sha256": "67db94ee0dce48e8e432251a97e1f2cf5a9de9752519c36efb5b828ba38ff764"
+    },
+    "8f05ef33a6036d86c7aeae9e8e6899a526dcf88ca3728b41e61dd703c0093755/b95e8e2dc0454076c609ed3bff002e71661f47c929a5a5e2150478edeecaf73b": {
+      "data": {
+        "units": {
+          "return/entry": {
+            "en": {
+              "$sym": "{\"kind\":\"call\",\"name\":\"Localize\",\"args\":[\"loc_entry\"]}"
+            }
+          }
+        },
+        "globalStrings": {},
+        "calls": [
+          "require(scripts/utilities/ui/text)",
+          "Localize(loc_entry)"
+        ],
+        "symbolCount": 1,
+        "loadedSideloads": []
+      },
+      "sha256": "67db94ee0dce48e8e432251a97e1f2cf5a9de9752519c36efb5b828ba38ff764"
+    },
+    "920a3eb6b6ea24488665b4fbc7d886f3b03aacb4360f37a6ed544fc25d28c325/b8b9645df4d19b2389a5189b03f5aa63bfd9fc8e2aa47f92368f20bce42483cb": {
+      "failure": "execution_unsupported_call:ipairs"
+    },
+    "926b2a58fc57e7f1c302dc22eecf4aaf8da8900b866aaba980d09b6e3ffe9761/6beba10d86f1140247c997d83f1be0ae8d02eff98a5ca4816cf5a4c1b005f1e3": {
+      "failure": "execution_unsupported_call:get_mod:m"
+    },
+    "95c36e3c86d6f24d83da7dad162de9ec197839e484dc6ca9c8aa7a09d27e3a88/8020bbeb51bef2b47ccc051aebbec5f0591872c9055f3faf0448525f18597f57": {
+      "data": {
+        "units": {
+          "return/entry": {
+            "en": "Day",
+            "zh-tw": "retained"
+          }
+        },
+        "globalStrings": {},
+        "calls": [],
+        "symbolCount": 0,
+        "loadedSideloads": []
+      },
+      "sha256": "211a37bb1cfa01d448824c8685c4a02ef500cd55a1cb161877908bec74e70ffd"
+    },
+    "95c36e3c86d6f24d83da7dad162de9ec197839e484dc6ca9c8aa7a09d27e3a88/a116e947785ac7d36fbb4a2e8092d3c000fd979f06e86f28461678d884ea0cd0": {
+      "data": {
+        "units": {
+          "return/entry": {
+            "en": "Day",
+            "zh-tw": "retained"
+          }
+        },
+        "globalStrings": {},
+        "calls": [],
+        "symbolCount": 0,
+        "loadedSideloads": []
+      },
+      "sha256": "211a37bb1cfa01d448824c8685c4a02ef500cd55a1cb161877908bec74e70ffd"
+    },
+    "974da88fb581e51b19537f54bca27835e238014b11e999f200d88500f8661b43/8ad7617b953cf6ad986c1b0d8c49e0feb5a099705494904cebfc8493a3c1baed": {
+      "data": {
+        "units": {
+          "return/entry": {
+            "en": "fallback",
+            "zh-tw": "saved"
+          }
+        },
+        "globalStrings": {},
+        "calls": [
+          "Localize(a)"
+        ],
+        "symbolCount": 1,
+        "loadedSideloads": []
+      },
+      "sha256": "018abc6de61e12ea038594664f84c10677a265daf27ec792f083d87a855b9bbc"
+    },
+    "974da88fb581e51b19537f54bca27835e238014b11e999f200d88500f8661b43/a151a165d0c336ed0cf758615c13198326b24b2a843603b7a28cd4af8978722b": {
+      "data": {
+        "units": {
+          "return/entry": {
+            "en": "fallback",
+            "zh-tw": "saved"
+          }
+        },
+        "globalStrings": {},
+        "calls": [
+          "Localize(a)"
+        ],
+        "symbolCount": 1,
+        "loadedSideloads": []
+      },
+      "sha256": "018abc6de61e12ea038594664f84c10677a265daf27ec792f083d87a855b9bbc"
+    },
+    "9d3445e89be235bc1f375b0c8eefe1a15c6ff791b53ef4a68673b209fe4045e1/9a96458be12919d59f1b550936a0f1ad1b956ff1af730103c4c1ced1b3b42378": {
+      "failure": "execution_unsupported_value:return/entry.en"
+    },
+    "a3d559b5158f8b2b9922225d8fedaf38f855799c95fb01a465d4fbfdf1262908/6f5106529663aa3e908b3585914f3b83cdae9e41b8eebdea0188bcb34dbc44b1": {
+      "data": {
+        "units": {
+          "return/entry": {
+            "en": "x",
+            "zh-tw": "saved"
+          }
+        },
+        "globalStrings": {},
+        "calls": [
+          "get_mod(self)"
+        ],
+        "symbolCount": 0,
+        "loadedSideloads": []
+      },
+      "sha256": "0d666f33b8854800c6877c532c73fcbc9f8d4469164d971902a2d88cb92da8a1"
+    },
+    "a3d559b5158f8b2b9922225d8fedaf38f855799c95fb01a465d4fbfdf1262908/7fc0efa07f8a30c430a6dfa6f5df89b5a1c10a7b16dfa165cf7f735510fcbb68": {
+      "data": {
+        "units": {
+          "return/entry": {
+            "en": "x",
+            "zh-tw": "saved"
+          }
+        },
+        "globalStrings": {},
+        "calls": [
+          "get_mod(self)"
+        ],
+        "symbolCount": 0,
+        "loadedSideloads": []
+      },
+      "sha256": "0d666f33b8854800c6877c532c73fcbc9f8d4469164d971902a2d88cb92da8a1"
+    },
+    "acae2a0f6e09a85a07f29d3511c9302cf68c3c221beabc41b9f9a2b7ea550e84/6f3d4e0bc73bbd37441882b8b8c269e64f70012e20175b71d6ccb83b147c654a": {
+      "data": {
+        "units": {
+          "return/entry": {
+            "en": {
+              "$sym": "{\"kind\":\"call\",\"name\":\"Localize\",\"args\":[\"loc_entry\"]}"
+            },
+            "zh-tw": "saved"
+          }
+        },
+        "globalStrings": {},
+        "calls": [
+          "Localize(loc_entry)"
+        ],
+        "symbolCount": 1,
+        "loadedSideloads": []
+      },
+      "sha256": "6efbf866c361ea905b7c6a6118800b6ccb5c8123e1666c123a447a2f041f017a"
+    },
+    "acae2a0f6e09a85a07f29d3511c9302cf68c3c221beabc41b9f9a2b7ea550e84/7151199244bb78bad9dbb73678503198ae05cba5e173cd97d5393d20d54bb190": {
+      "data": {
+        "units": {
+          "return/entry": {
+            "en": {
+              "$sym": "{\"kind\":\"call\",\"name\":\"Localize\",\"args\":[\"loc_entry\"]}"
+            },
+            "zh-tw": "saved"
+          }
+        },
+        "globalStrings": {},
+        "calls": [
+          "Localize(loc_entry)"
+        ],
+        "symbolCount": 1,
+        "loadedSideloads": []
+      },
+      "sha256": "6efbf866c361ea905b7c6a6118800b6ccb5c8123e1666c123a447a2f041f017a"
+    },
+    "ad92c7a9421cf4fc45ea3b75b6a2f70ef96c1d10211ae00315ef93a8a163b6c0/91cce9f285e537843a40804a523d2ed69ed14a0fd32cee63f7c2812e6ed3f4fd": {
+      "data": {
+        "units": {
+          "return/entry": {
+            "en": "Same"
+          }
+        },
+        "globalStrings": {},
+        "calls": [],
+        "symbolCount": 0,
+        "loadedSideloads": []
+      },
+      "sha256": "6238ed2e95ba74d5bce904e09df2ca94b261c87d5e70e88772362f10a60d2f87"
+    },
+    "ad92c7a9421cf4fc45ea3b75b6a2f70ef96c1d10211ae00315ef93a8a163b6c0/d8c94dccc91361d0cd819d4f92c0ab940e3940747e8646547caeaf7a4b91bb05": {
+      "data": {
+        "units": {
+          "return/entry": {
+            "en": "Same"
+          }
+        },
+        "globalStrings": {},
+        "calls": [],
+        "symbolCount": 0,
+        "loadedSideloads": []
+      },
+      "sha256": "6238ed2e95ba74d5bce904e09df2ca94b261c87d5e70e88772362f10a60d2f87"
+    },
+    "b1da604ba75b1891aad07079728f1a1d282e5f14cb3435dda6777e9484287504/20fb074004e45a1b97d3cdfe1ad831a9326bc638d45c0d2781865981223cb73f": {
+      "failure": "execution_unsupported_call:rawget"
+    },
+    "b1e3c535feba6e666328dee5b6e0fe203fc31016fd6d5e2cbb7f45a5458a78a7/3057e20fd0ee54f666e0e3b5bcfffed8f584e83d1788fed37ef76accd51a972e": {
+      "failure": "execution_unsupported_call:get_mod:m"
+    },
+    "b3f9f6a3603f1a613af4faf37e8226671eeb7cf5d3092d1ce163fde4386a5b50/6e14c5dd10dc85bd7ea913665e390a0f78b063ccc4eedc8df8a10c406b4a7057": {
+      "failure": "execution_unsupported_call:next"
+    },
+    "b5df904e29b95b4d013d69f2102de7b8f957090e1c8792124a40de496e6f5938/a6da8eced944ff18ed1ebf9064ac52627140977c44a37dfcb258a4f5791d860e": {
+      "failure": "execution_unsupported_value:pcall_error"
+    },
+    "b78cff33bbba3b69acbd2e76fae7b7cd9e516337e99a842f30cfe286cdf5fa44/a2f888ece4f98f5b9cd6e479f4f647763801847f8a8a7a0869fdb6795ef90cb7": {
+      "data": {
+        "units": {
+          "return/direct": {
+            "en": {
+              "$sym": "{\"kind\":\"call\",\"name\":\"Localize\",\"args\":[\"loc_menu\"]}"
+            }
+          },
+          "return/duration": {
+            "en": {
+              "$sym": "{\"kind\":\"concat\",\"parts\":[{\"kind\":\"call\",\"name\":\"Localize\",\"args\":[\"loc_duration\"]},\": %s today\"]}"
+            },
+            "zh-tw": {
+              "$sym": "{\"kind\":\"concat\",\"parts\":[{\"kind\":\"call\",\"name\":\"Localize\",\"args\":[\"loc_duration\"]},\"：%s 天\"]}"
+            }
+          }
+        },
+        "globalStrings": {
+          "global/heading": {
+            "en": "Heading",
+            "zh-tw": "saved"
+          }
+        },
+        "calls": [
+          "get_mod(fixture)",
+          "require(scripts/utilities/ui/text)",
+          "mod:add_global_localize_strings()",
+          "Localize(loc_menu)",
+          "Localize(loc_duration)",
+          "Localize(loc_duration)"
+        ],
+        "symbolCount": 5,
+        "loadedSideloads": []
+      },
+      "sha256": "48972838476d41c5fddc40b2b5d2279d0e4c4463cb79a44412a61e33c358702d"
+    },
+    "b78cff33bbba3b69acbd2e76fae7b7cd9e516337e99a842f30cfe286cdf5fa44/ac92a7494e0386f87cfcad4a90ab9846ff5c52a45608a34b59cb5e8f89e5db8b": {
+      "data": {
+        "units": {
+          "return/direct": {
+            "en": {
+              "$sym": "{\"kind\":\"call\",\"name\":\"Localize\",\"args\":[\"loc_menu\"]}"
+            }
+          },
+          "return/duration": {
+            "en": {
+              "$sym": "{\"kind\":\"concat\",\"parts\":[{\"kind\":\"call\",\"name\":\"Localize\",\"args\":[\"loc_duration\"]},\": %s today\"]}"
+            },
+            "zh-tw": {
+              "$sym": "{\"kind\":\"concat\",\"parts\":[{\"kind\":\"call\",\"name\":\"Localize\",\"args\":[\"loc_duration\"]},\"：%s 天\"]}"
+            }
+          }
+        },
+        "globalStrings": {
+          "global/heading": {
+            "en": "Heading",
+            "zh-tw": "saved"
+          }
+        },
+        "calls": [
+          "get_mod(fixture)",
+          "require(scripts/utilities/ui/text)",
+          "mod:add_global_localize_strings()",
+          "Localize(loc_menu)",
+          "Localize(loc_duration)",
+          "Localize(loc_duration)"
+        ],
+        "symbolCount": 5,
+        "loadedSideloads": []
+      },
+      "sha256": "48972838476d41c5fddc40b2b5d2279d0e4c4463cb79a44412a61e33c358702d"
+    },
+    "ba9970255d8484bbd231c32f6b29cec60fb78b2d94659a5e5e15974c3a054464/37d4a70d6207063fcbe178c6ba510bf0bf6a035943f92c02a47263fcfaf7c83f": {
+      "data": {
+        "units": {
+          "return/entry": {
+            "en": {
+              "$sym": "{\"kind\":\"call\",\"name\":\"Localize\",\"args\":[\"loc_x\"]}"
+            },
+            "zh-tw": "saved"
+          }
+        },
+        "globalStrings": {},
+        "calls": [
+          "Localize(loc_x)"
+        ],
+        "symbolCount": 1,
+        "loadedSideloads": []
+      },
+      "sha256": "90a7acb36b8d9d22dc9f2abeef190d4bb50236c1760a76e1d7a46dc41132ae0e"
+    },
+    "ba9970255d8484bbd231c32f6b29cec60fb78b2d94659a5e5e15974c3a054464/8491f56655cdf29326416da04604eacdc1695adfc397c0640aebb26d3cbc49bc": {
+      "data": {
+        "units": {
+          "return/entry": {
+            "en": {
+              "$sym": "{\"kind\":\"call\",\"name\":\"Localize\",\"args\":[\"loc_x\"]}"
+            },
+            "zh-tw": "saved"
+          }
+        },
+        "globalStrings": {},
+        "calls": [
+          "Localize(loc_x)"
+        ],
+        "symbolCount": 1,
+        "loadedSideloads": []
+      },
+      "sha256": "90a7acb36b8d9d22dc9f2abeef190d4bb50236c1760a76e1d7a46dc41132ae0e"
+    },
+    "bee952b3fbf8ed9420899ff72fbc93e9ce50b1b5b3cd0a3bd6c77fce8b55f3cb/946b87dfc6ea0ea7118aa34bef838938e9971c511b9951f4f0bfec8f4a423c1e": {
+      "data": {
+        "units": {
+          "return/entry": {
+            "en": "x",
+            "zh-tw": "saved"
+          }
+        },
+        "globalStrings": {},
+        "calls": [],
+        "symbolCount": 0,
+        "loadedSideloads": []
+      },
+      "sha256": "eb86dfc78b91ff0c6f112b0cd471ce47607634e5a660357b8b165a814555abb7"
+    },
+    "bee952b3fbf8ed9420899ff72fbc93e9ce50b1b5b3cd0a3bd6c77fce8b55f3cb/d8d39b333e7dc6d2f1a1d4edd5063dbbbdb3c20fac401c335b1c4c77576dce03": {
+      "data": {
+        "units": {
+          "return/entry": {
+            "en": "x",
+            "zh-tw": "saved"
+          }
+        },
+        "globalStrings": {},
+        "calls": [],
+        "symbolCount": 0,
+        "loadedSideloads": []
+      },
+      "sha256": "eb86dfc78b91ff0c6f112b0cd471ce47607634e5a660357b8b165a814555abb7"
+    },
+    "c2a858f0ada53758c6114f55ae202a4419c848d15011e2bac22631e6deab6200/063d3d9c6e14f921772771a49ba82c9f1960a8334a82feb4fd1dc5485c9a71b3": {
+      "data": {
+        "units": {
+          "return/entry": {
+            "en": "New"
+          }
+        },
+        "globalStrings": {},
+        "calls": [
+          "require(scripts/utilities/ui/text)"
+        ],
+        "symbolCount": 0,
+        "loadedSideloads": []
+      },
+      "sha256": "2be392bc90a12de35f508186c54ac39709987ea362c1a70c9d11e4dc3ba9d825"
+    },
+    "c2a858f0ada53758c6114f55ae202a4419c848d15011e2bac22631e6deab6200/22720697a86da31e820536830aaaa910a6655ce5380add529ccfda9c2b711b29": {
+      "data": {
+        "units": {
+          "return/entry": {
+            "en": "New"
+          }
+        },
+        "globalStrings": {},
+        "calls": [
+          "require(scripts/utilities/ui/text)"
+        ],
+        "symbolCount": 0,
+        "loadedSideloads": []
+      },
+      "sha256": "2be392bc90a12de35f508186c54ac39709987ea362c1a70c9d11e4dc3ba9d825"
+    },
+    "c45c6dbfe97a0ba33d40635283622b7dad608d1389e4bb076a1446ae1ed0a18d/5b4c8145bccb22d609bbe51467a0354b29e4a83b7f940fb1ab9b2e8360448089": {
+      "data": {
+        "units": {
+          "return/entry": {
+            "en": {
+              "$sym": "{\"kind\":\"call\",\"name\":\"Localize\",\"args\":[\"loc_entry\"]}"
+            }
+          }
+        },
+        "globalStrings": {},
+        "calls": [
+          "Localize(loc_entry)"
+        ],
+        "symbolCount": 1,
+        "loadedSideloads": []
+      },
+      "sha256": "7d0bcebf4beedbc083369fd6db1a9137e7121031f698c6d19862e67dfcf6cf30"
+    },
+    "c45c6dbfe97a0ba33d40635283622b7dad608d1389e4bb076a1446ae1ed0a18d/795a1b989d1cdaf6ed03bf7d161b3ad1ade4a9d48b7a206f28b2ab9aca9403cd": {
+      "data": {
+        "units": {
+          "return/entry": {
+            "en": {
+              "$sym": "{\"kind\":\"call\",\"name\":\"Localize\",\"args\":[\"loc_entry\"]}"
+            }
+          }
+        },
+        "globalStrings": {},
+        "calls": [
+          "Localize(loc_entry)"
+        ],
+        "symbolCount": 1,
+        "loadedSideloads": []
+      },
+      "sha256": "7d0bcebf4beedbc083369fd6db1a9137e7121031f698c6d19862e67dfcf6cf30"
+    },
+    "ccfea0ad2baba64794ffbca6ab8142d30f073b8e858331d206c8959530b231aa/3e795008ceaf61d5cc007bfc3e636206846670f3335d892cdb0dfe5ab7b3b218": {
+      "failure": "execution_unsupported_call:get_mod:optional"
+    },
+    "cd092dbaa2bb053a4e70dddb376193a706bb43153f4dd5f6fe5d540b5ed7bb49/a96b57fc9fe753c4b744b469c609cc1f60cdba776c8870b8ceeaba69877f54f7": {
+      "data": {
+        "units": {
+          "return/entry": {
+            "en": "Same",
+            "zh-tw": "saved"
+          }
+        },
+        "globalStrings": {},
+        "calls": [
+          "require(scripts/utilities/ui/text)"
+        ],
+        "symbolCount": 0,
+        "loadedSideloads": []
+      },
+      "sha256": "ed8dfe68c236470816d95169be3035388e0ba26c6814f55e46f047793aaf531c"
+    },
+    "cd092dbaa2bb053a4e70dddb376193a706bb43153f4dd5f6fe5d540b5ed7bb49/f167021005cd0878fc2c3bd2c86691e015ed9eb809ff4a7c2fe62b11dad8e4f2": {
+      "data": {
+        "units": {
+          "return/entry": {
+            "en": "Same",
+            "zh-tw": "saved"
+          }
+        },
+        "globalStrings": {},
+        "calls": [
+          "require(scripts/utilities/ui/text)"
+        ],
+        "symbolCount": 0,
+        "loadedSideloads": []
+      },
+      "sha256": "ed8dfe68c236470816d95169be3035388e0ba26c6814f55e46f047793aaf531c"
+    },
+    "cd8ea0e914a63aaf605ce6f92386e50175f4b2a4af038054b93dd0e6e75ba940/26d83bbc95acb40b6d09e0993fe2f2d748da3abdbd920ec1a33ebda2db90fd6d": {
+      "data": {
+        "units": {
+          "return/entry": {
+            "en": "Same",
+            "zh-tw": "saved"
+          }
+        },
+        "globalStrings": {},
+        "calls": [
+          "Localize(loc_dynamic)",
+          "require(scripts/utilities/ui/text)"
+        ],
+        "symbolCount": 1,
+        "loadedSideloads": []
+      },
+      "sha256": "cbf5e92eb385d12192e70469bd3502d0677eeff29662a7944092ff8eca50009f"
+    },
+    "cd8ea0e914a63aaf605ce6f92386e50175f4b2a4af038054b93dd0e6e75ba940/6d669f57111c304bb93bba51ecbe261666d2eb6e9032e83757f47ede3ed57bca": {
+      "data": {
+        "units": {
+          "return/entry": {
+            "en": "Same",
+            "zh-tw": "saved"
+          }
+        },
+        "globalStrings": {},
+        "calls": [
+          "Localize(loc_dynamic)",
+          "require(scripts/utilities/ui/text)"
+        ],
+        "symbolCount": 1,
+        "loadedSideloads": []
+      },
+      "sha256": "cbf5e92eb385d12192e70469bd3502d0677eeff29662a7944092ff8eca50009f"
+    },
+    "cf805adffdbb0af3af5bbbe8985ea0a8a3bea410db0cae22c8df2c6a9a68148b/cb1c2b8c2b8ce6c75540e2ecf58ede3b31c2028a184de425639cc61a09963360": {
+      "data": {
+        "units": {
+          "return/direct": {
+            "en": {
+              "$sym": "{\"kind\":\"call\",\"name\":\"Localize\",\"args\":[\"loc_menu\"]}"
+            }
+          },
+          "return/duration": {
+            "en": {
+              "$sym": "{\"kind\":\"concat\",\"parts\":[{\"kind\":\"call\",\"name\":\"Localize\",\"args\":[\"loc_duration\"]},\": %s today\"]}"
+            }
+          }
+        },
+        "globalStrings": {
+          "global/heading": {
+            "en": "Heading",
+            "zh-tw": "saved"
+          }
+        },
+        "calls": [
+          "get_mod(fixture)",
+          "mod:add_global_localize_strings()",
+          "Localize(loc_menu)",
+          "Localize(loc_duration)"
+        ],
+        "symbolCount": 3,
+        "loadedSideloads": []
+      },
+      "sha256": "f719cba95022f4f9d88afb2bd5f0b3b865959de0f682ac6810f8c8e82181a029"
+    },
+    "cf805adffdbb0af3af5bbbe8985ea0a8a3bea410db0cae22c8df2c6a9a68148b/f6e16966f2716aa1630396e12c7e673fd711eb5f3441b4127b9644fce3456152": {
+      "data": {
+        "units": {
+          "return/direct": {
+            "en": {
+              "$sym": "{\"kind\":\"call\",\"name\":\"Localize\",\"args\":[\"loc_menu\"]}"
+            }
+          },
+          "return/duration": {
+            "en": {
+              "$sym": "{\"kind\":\"concat\",\"parts\":[{\"kind\":\"call\",\"name\":\"Localize\",\"args\":[\"loc_duration\"]},\": %s today\"]}"
+            }
+          }
+        },
+        "globalStrings": {
+          "global/heading": {
+            "en": "Heading",
+            "zh-tw": "saved"
+          }
+        },
+        "calls": [
+          "get_mod(fixture)",
+          "mod:add_global_localize_strings()",
+          "Localize(loc_menu)",
+          "Localize(loc_duration)"
+        ],
+        "symbolCount": 3,
+        "loadedSideloads": []
+      },
+      "sha256": "f719cba95022f4f9d88afb2bd5f0b3b865959de0f682ac6810f8c8e82181a029"
+    },
+    "d00cc1e88b3c9ba5321967493f0dc09c9c065db5303ac3ab1704d29a8389674d/159d303a91d72360d63b16da0bf388d14d8f2fcf50f25c5a82bf9673d1c94ffd": {
+      "data": {
+        "units": {
+          "return/entry": {
+            "en": "Old"
+          }
+        },
+        "globalStrings": {},
+        "calls": [],
+        "symbolCount": 0,
+        "loadedSideloads": []
+      },
+      "sha256": "78913999328eaa5a123f9685c997f5d1a8b016fbc11d63267fb7d95b2b4643d9"
+    },
+    "d00cc1e88b3c9ba5321967493f0dc09c9c065db5303ac3ab1704d29a8389674d/cb57f4d147cc8927aede9cf2446917bd733fe09fb55d335bd9a63b3f0fa588f5": {
+      "data": {
+        "units": {
+          "return/entry": {
+            "en": "Old"
+          }
+        },
+        "globalStrings": {},
+        "calls": [],
+        "symbolCount": 0,
+        "loadedSideloads": []
+      },
+      "sha256": "78913999328eaa5a123f9685c997f5d1a8b016fbc11d63267fb7d95b2b4643d9"
+    },
+    "d1fe76ff3bce78f209d58195e0ab79587f47240d7b8d1894afec7f557845f336/129fb4785fe8cdaa2f36c5c2a1485d86979210deb9428d6824e86ab7e2d8b96d": {
+      "failure": "execution_unsupported_call:get_mod:optional"
+    },
+    "d26eb858e41afba646b966f610c6ad160553d723bd107f2b4a18dddb00958d09/ad57d759a859d5fd6570ec64a9815891f5e63257fe11f112d22579d67126fd06": {
+      "failure": "execution_unsupported_call:get_mod:m"
+    },
+    "d40e19ab3c2ac6ef80b64f98b1e072e90b65d5c91bdd688721e735aad168aa50/15a40560801aee2ddfdcb57384e5d9fbf28f05602e5852caf8dc296413bf1aa4": {
+      "data": {
+        "units": {
+          "return/entry": {
+            "en": {
+              "$sym": "{\"kind\":\"call\",\"name\":\"Localize\",\"args\":[\"loc_entry\"]}"
+            }
+          }
+        },
+        "globalStrings": {},
+        "calls": [
+          "Localize(loc_entry)"
+        ],
+        "symbolCount": 1,
+        "loadedSideloads": []
+      },
+      "sha256": "7d0bcebf4beedbc083369fd6db1a9137e7121031f698c6d19862e67dfcf6cf30"
+    },
+    "d40e19ab3c2ac6ef80b64f98b1e072e90b65d5c91bdd688721e735aad168aa50/c75418809489620e45f736de6df461be34f680ee68a5aa2f2295a3d66708a5cc": {
+      "data": {
+        "units": {
+          "return/entry": {
+            "en": {
+              "$sym": "{\"kind\":\"call\",\"name\":\"Localize\",\"args\":[\"loc_entry\"]}"
+            }
+          }
+        },
+        "globalStrings": {},
+        "calls": [
+          "Localize(loc_entry)"
+        ],
+        "symbolCount": 1,
+        "loadedSideloads": []
+      },
+      "sha256": "7d0bcebf4beedbc083369fd6db1a9137e7121031f698c6d19862e67dfcf6cf30"
+    },
+    "d6a87045e0b44570a4e4de93cccc65f9079228152eff3deb6f26bf408f9665ef/8b0ea96359891b6942c1b0ad5b67b03f5ecdd9a5f88399799340555379f406e8": {
+      "data": {
+        "units": {
+          "return/entry": {
+            "en": "fallback"
+          }
+        },
+        "globalStrings": {},
+        "calls": [
+          "Localize(a)"
+        ],
+        "symbolCount": 1,
+        "loadedSideloads": []
+      },
+      "sha256": "194f13accdd38d211ec3f67a3bcb91615568d111a6e21cabd40583cd928c53bc"
+    },
+    "d6a87045e0b44570a4e4de93cccc65f9079228152eff3deb6f26bf408f9665ef/d127d8b0713294cafd69c76c02c15354619e1bfc6d00e7898efd1c68e9dd461f": {
+      "data": {
+        "units": {
+          "return/entry": {
+            "en": "fallback"
+          }
+        },
+        "globalStrings": {},
+        "calls": [
+          "Localize(a)"
+        ],
+        "symbolCount": 1,
+        "loadedSideloads": []
+      },
+      "sha256": "194f13accdd38d211ec3f67a3bcb91615568d111a6e21cabd40583cd928c53bc"
+    },
+    "d70e8a908de787194adb5207670c2977a70d4b86ece805e9de334b1cf38b6a3e/0f0eb5eee29c4906c6e0ca2c5d7d3eab003a23ef7782ebd1942a8e1b24a5d4df": {
+      "data": {
+        "units": {
+          "return/pending": {
+            "en": "Same"
+          }
+        },
+        "globalStrings": {},
+        "calls": [
+          "require(scripts/utilities/ui/text)"
+        ],
+        "symbolCount": 0,
+        "loadedSideloads": []
+      },
+      "sha256": "62aca5ad66298cf5d189146f6ab13dc75de53c67a65558833a9bfe66409bbadf"
+    },
+    "d70e8a908de787194adb5207670c2977a70d4b86ece805e9de334b1cf38b6a3e/1b3dec96fdb579ce4a807281a35824c360c640660d423dd0ba3b34a41c7a5eaf": {
+      "data": {
+        "units": {
+          "return/pending": {
+            "en": "Same"
+          }
+        },
+        "globalStrings": {},
+        "calls": [
+          "require(scripts/utilities/ui/text)"
+        ],
+        "symbolCount": 0,
+        "loadedSideloads": []
+      },
+      "sha256": "62aca5ad66298cf5d189146f6ab13dc75de53c67a65558833a9bfe66409bbadf"
+    },
+    "d884389b47ebe8591be0da109e492b0a97904dea02155df566b32b8ca6a615f8/1241dd4b95f741ffe962d088fceacc95760de8b3cdd139f3b1e4631e987eb9a0": {
+      "failure": "execution_unsupported_value:pcall_error"
+    },
+    "da98a6c993196fca7d123eb181d398695133a07dcc89303f87ca3074c77e4bbd/7b03c70dd611c85ce3d1ffd9669d8f23163a0264b1da1d740b1b1ae9bd57fe0f": {
+      "data": {
+        "units": {
+          "return/entry": {
+            "en": "x"
+          }
+        },
+        "globalStrings": {},
+        "calls": [],
+        "symbolCount": 0,
+        "loadedSideloads": []
+      },
+      "sha256": "8bfdd6d1442993a6ab9787de72b810cde047c6930fde7aa6e288bb3639d61461"
+    },
+    "da98a6c993196fca7d123eb181d398695133a07dcc89303f87ca3074c77e4bbd/ad9c460adeb0a29c3d40dbcfae669d7941ea51853987afd2560a78380ea70a9a": {
+      "data": {
+        "units": {
+          "return/entry": {
+            "en": "x"
+          }
+        },
+        "globalStrings": {},
+        "calls": [],
+        "symbolCount": 0,
+        "loadedSideloads": []
+      },
+      "sha256": "8bfdd6d1442993a6ab9787de72b810cde047c6930fde7aa6e288bb3639d61461"
+    },
+    "dc42a739841266bcfad34f88e3eb0f6792bf63a3488b796798c0d02ec680dbbd/b3b594ca8d533e4d3d807a27243b2dbc76e4f2216ad7d3236443e777e2d0c590": {
+      "failure": "execution_unsupported_call:get_mod:m"
+    },
+    "dcc6ba9f71d6c42fb005a6104afb61326fb7c864859135733d796be3496ca8b2/58016982947941a1808a435abcb1684361cd58f8aead856c840e30bffdae0970": {
+      "data": {
+        "units": {
+          "return/direct": {
+            "en": {
+              "$sym": "{\"kind\":\"call\",\"name\":\"Localize\",\"args\":[\"loc_menu\"]}"
+            }
+          },
+          "return/duration": {
+            "en": {
+              "$sym": "{\"kind\":\"concat\",\"parts\":[{\"kind\":\"call\",\"name\":\"Localize\",\"args\":[\"loc_duration\"]},\": %s today\"]}"
+            }
+          }
+        },
+        "globalStrings": {
+          "global/heading": {
+            "en": "Heading"
+          }
+        },
+        "calls": [
+          "get_mod(fixture)",
+          "require(scripts/utilities/ui/text)",
+          "mod:add_global_localize_strings()",
+          "Localize(loc_menu)",
+          "Localize(loc_duration)"
+        ],
+        "symbolCount": 3,
+        "loadedSideloads": []
+      },
+      "sha256": "64232af5b240902ef76c4ec3d7c1c30ed08bb145868e181f635089311160f0d3"
+    },
+    "dcc6ba9f71d6c42fb005a6104afb61326fb7c864859135733d796be3496ca8b2/9fc1feb692e96b27e86983f7a0aaba7be0ac38e860479fc529897a321c66db65": {
+      "data": {
+        "units": {
+          "return/direct": {
+            "en": {
+              "$sym": "{\"kind\":\"call\",\"name\":\"Localize\",\"args\":[\"loc_menu\"]}"
+            }
+          },
+          "return/duration": {
+            "en": {
+              "$sym": "{\"kind\":\"concat\",\"parts\":[{\"kind\":\"call\",\"name\":\"Localize\",\"args\":[\"loc_duration\"]},\": %s today\"]}"
+            }
+          }
+        },
+        "globalStrings": {
+          "global/heading": {
+            "en": "Heading"
+          }
+        },
+        "calls": [
+          "get_mod(fixture)",
+          "require(scripts/utilities/ui/text)",
+          "mod:add_global_localize_strings()",
+          "Localize(loc_menu)",
+          "Localize(loc_duration)"
+        ],
+        "symbolCount": 3,
+        "loadedSideloads": []
+      },
+      "sha256": "64232af5b240902ef76c4ec3d7c1c30ed08bb145868e181f635089311160f0d3"
+    },
+    "df58779cfdda345c821ce7b41fba688782ea8dc916e8708b057993795ae4f579/42aaa39c843880dba96f9e19d4950f2d5ac5b0c22dc4bfbcbd5a1411e2402813": {
+      "data": {
+        "units": {
+          "return/age": {
+            "en": "Week"
+          },
+          "return/button": {
+            "en": {
+              "$sym": "{\"kind\":\"concat\",\"parts\":[\"Go \",{\"kind\":\"call\",\"name\":\"Localize\",\"args\":[\"loc_near\"]}]}"
+            },
+            "zh-tw": "前往"
+          },
+          "return/extra": {
+            "en": {
+              "$sym": "{\"kind\":\"concat\",\"parts\":[{\"kind\":\"call\",\"name\":\"TextUtils.localize_to_upper\",\"args\":[\"orbit\"]},{\"kind\":\"call\",\"name\":\"Localize\",\"args\":[\"loc_far\"]}]}"
+            }
+          }
+        },
+        "globalStrings": {
+          "global/planet": {
+            "en": "Planet"
+          }
+        },
+        "calls": [
+          "get_mod(example)",
+          "require(scripts/utilities/ui/text)",
+          "mod:add_global_localize_strings()",
+          "Localize(loc_near)",
+          "TextUtils.localize_to_upper(orbit)",
+          "Localize(loc_far)"
+        ],
+        "symbolCount": 5,
+        "loadedSideloads": []
+      },
+      "sha256": "b3fb77cc6a055a8a6f85c32ac71d43b425d8bb6a14548cb6c376b460e17a53c5"
+    },
+    "df58779cfdda345c821ce7b41fba688782ea8dc916e8708b057993795ae4f579/ad29d2fe1a0a3ea621a456e5f9db72a5390df341f289ca98b3acae5203c09e3b": {
+      "data": {
+        "units": {
+          "return/age": {
+            "en": "Week"
+          },
+          "return/button": {
+            "en": {
+              "$sym": "{\"kind\":\"concat\",\"parts\":[\"Go \",{\"kind\":\"call\",\"name\":\"Localize\",\"args\":[\"loc_near\"]}]}"
+            },
+            "zh-tw": "前往"
+          },
+          "return/extra": {
+            "en": {
+              "$sym": "{\"kind\":\"concat\",\"parts\":[{\"kind\":\"call\",\"name\":\"TextUtils.localize_to_upper\",\"args\":[\"orbit\"]},{\"kind\":\"call\",\"name\":\"Localize\",\"args\":[\"loc_far\"]}]}"
+            }
+          }
+        },
+        "globalStrings": {
+          "global/planet": {
+            "en": "Planet"
+          }
+        },
+        "calls": [
+          "get_mod(example)",
+          "require(scripts/utilities/ui/text)",
+          "mod:add_global_localize_strings()",
+          "Localize(loc_near)",
+          "TextUtils.localize_to_upper(orbit)",
+          "Localize(loc_far)"
+        ],
+        "symbolCount": 5,
+        "loadedSideloads": []
+      },
+      "sha256": "b3fb77cc6a055a8a6f85c32ac71d43b425d8bb6a14548cb6c376b460e17a53c5"
+    },
+    "e267c83bab6224f97d8a1576f68fc4d242b10ad95823dd93ab2f97c560c15633/278877bb1833fdb948d6cf98765d261e807d54da04b3c7623edeca24a0c97f0d": {
+      "failure": "execution_unsupported_call:pairs"
+    },
+    "e3db037247e979747d17bae8326afcfc90b8cf3ab965243b7c91d8a870649013/3e1982eb98176b02759d71b38d4bac7bb9b1cc85e94fef676b2754e56501f818": {
+      "data": {
+        "units": {
+          "return/entry": {
+            "en": "fallback",
+            "zh-tw": "saved"
+          }
+        },
+        "globalStrings": {},
+        "calls": [
+          "Localize(loc_dynamic)"
+        ],
+        "symbolCount": 1,
+        "loadedSideloads": []
+      },
+      "sha256": "85b931dcfe21332e6fb3cf9fcb32841c1790d34b492144933b6605bbaaefa792"
+    },
+    "e3db037247e979747d17bae8326afcfc90b8cf3ab965243b7c91d8a870649013/d45dd34a15765b6e336bb43b50980e6cafd65381f66275b5deb12dd9ea7eb8ce": {
+      "data": {
+        "units": {
+          "return/entry": {
+            "en": "fallback",
+            "zh-tw": "saved"
+          }
+        },
+        "globalStrings": {},
+        "calls": [
+          "Localize(loc_dynamic)"
+        ],
+        "symbolCount": 1,
+        "loadedSideloads": []
+      },
+      "sha256": "85b931dcfe21332e6fb3cf9fcb32841c1790d34b492144933b6605bbaaefa792"
+    },
+    "e45187c050a2e4292aa4f8f9a997cd6f1475d850f3cb66dc87f300bd19aec6f2/1af725143b9eaf26aaa1edc58cba816a541669e02e3d8cd5eb1db1d611f3ee8e": {
+      "failure": "execution_unsupported_call:get_mod:m"
+    },
+    "ec904dd9fce8a5356f06c6403f92dbaa3b692c538edd3f8a2d0ed185aeda4772/267deb663340238942cfaade890d16050c5dccdedf773627eaf0764af868b15f": {
+      "failure": "execution_unsupported_call:pairs"
+    },
+    "f35d4d02411083de1d44e14a6f266c09f2e0b2a1a590a987820bd784db68c8fa/6544bd612980205b9805ad77ed57a6fe245208a491a6608cba00569d7e002013": {
+      "data": {
+        "units": {
+          "return/entry": {
+            "en": "fallback"
+          }
+        },
+        "globalStrings": {},
+        "calls": [
+          "Localize(loc_dynamic)"
+        ],
+        "symbolCount": 1,
+        "loadedSideloads": []
+      },
+      "sha256": "2f371d0890b8bc7fb1a60bc8b235ca6d7e5e95a5e633c8596dd9c5f252b8cfcd"
+    },
+    "f35d4d02411083de1d44e14a6f266c09f2e0b2a1a590a987820bd784db68c8fa/e0ceb778eb4c689e63757a93b41fd4b220ad6681bbfb0649622c3793548ac417": {
+      "data": {
+        "units": {
+          "return/entry": {
+            "en": "fallback"
+          }
+        },
+        "globalStrings": {},
+        "calls": [
+          "Localize(loc_dynamic)"
+        ],
+        "symbolCount": 1,
+        "loadedSideloads": []
+      },
+      "sha256": "2f371d0890b8bc7fb1a60bc8b235ca6d7e5e95a5e633c8596dd9c5f252b8cfcd"
+    },
+    "fdc19e60a1227618b87a0c4d52086c0b84ccf78d4f29dc1535efa5768ae3e472/443017a8256c654ff0af7f0360d83bdf280fe65217cd3a7cd18232b422ac1072": {
+      "data": {
+        "units": {
+          "return/entry": {
+            "en": {
+              "$sym": "{\"kind\":\"concat\",\"parts\":[{\"kind\":\"call\",\"name\":\"Localize\",\"args\":[\"loc_a\"]},{\"kind\":\"concat\",\"parts\":[\" x \",{\"kind\":\"call\",\"name\":\"Localize\",\"args\":[\"loc_b\"]}]}]}"
+            },
+            "zh-tw": "saved"
+          }
+        },
+        "globalStrings": {},
+        "calls": [
+          "Localize(loc_a)",
+          "Localize(loc_b)"
+        ],
+        "symbolCount": 4,
+        "loadedSideloads": []
+      },
+      "sha256": "af2df4a69300af14360fdb20f03e7cfde21a88141cc70ef6fc1e822fcbe493b9"
+    },
+    "fdc19e60a1227618b87a0c4d52086c0b84ccf78d4f29dc1535efa5768ae3e472/bc58d817c6a477093104d047fd977a922d88e2b9bb9936461e2c5ac2329cb85c": {
+      "data": {
+        "units": {
+          "return/entry": {
+            "en": {
+              "$sym": "{\"kind\":\"concat\",\"parts\":[{\"kind\":\"call\",\"name\":\"Localize\",\"args\":[\"loc_a\"]},{\"kind\":\"concat\",\"parts\":[\" x \",{\"kind\":\"call\",\"name\":\"Localize\",\"args\":[\"loc_b\"]}]}]}"
+            },
+            "zh-tw": "saved"
+          }
+        },
+        "globalStrings": {},
+        "calls": [
+          "Localize(loc_a)",
+          "Localize(loc_b)"
+        ],
+        "symbolCount": 4,
+        "loadedSideloads": []
+      },
+      "sha256": "af2df4a69300af14360fdb20f03e7cfde21a88141cc70ef6fc1e822fcbe493b9"
+    }
+  }
+}
