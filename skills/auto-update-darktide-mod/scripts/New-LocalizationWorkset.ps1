@@ -242,7 +242,6 @@ function New-UnitRecord {
         $changeType = $decision.changeType; $action = $decision.action; $blockedReason = $decision.blockedReason
     }
     elseif ($decision = Get-LocalizationExecutionDecision $OldUnit $NewUnit) { $changeType = $decision.changeType; $action = $decision.action }
-    elseif ([bool]$NewUnit.sourceExpression.isFullyLocaleResolvedExpression -and $null -eq $oldZhTw -and $null -eq $newZhTw) { $changeType = 'localized_source'; $action = 'NONE' }
     elseif ($null -eq $OldUnit) { $changeType = 'new_key'; $action = 'AI_REQUIRED' }
     elseif ($null -eq $oldZhTw -and $null -eq $newZhTw) { $changeType = 'missing_zh_tw'; $action = 'AI_REQUIRED' }
     elseif ([string]::Equals($oldSource, $newSource) -and [string]::Equals($oldZhTw, $newZhTw)) { $changeType = 'unchanged'; $action = 'NONE' }

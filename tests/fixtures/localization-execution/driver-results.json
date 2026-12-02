@@ -450,6 +450,118 @@
       },
       "sha256": "7ed883231977695ec6d1754bef44608656305d28cc6dd9a532eee2e367dbc695"
     },
+    "57cb5388026706487b6f55a2fd045a0a30f8c269c92d51b3044ea38e81984956/c048f8c79a31456aa99c6c4a67ba8ae807037c575af86be553c8ecbe6b68671f": {
+      "data": {
+        "units": {
+          "return/direct": {
+            "en": {
+              "$sym": "{\"kind\":\"call\",\"name\":\"Localize\",\"args\":[\"loc_menu\"]}"
+            }
+          },
+          "return/duration": {
+            "en": {
+              "$sym": "{\"kind\":\"concat\",\"parts\":[{\"kind\":\"call\",\"name\":\"Localize\",\"args\":[\"loc_duration\"]},\": %s today\"]}"
+            }
+          },
+          "return/loading_overlay_hotkey": {
+            "en": {
+              "$sym": "{\"kind\":\"concat\",\"parts\":[{\"kind\":\"call\",\"name\":\"Localize\",\"args\":[\"loc_ingame_tactical_overlay\"]},{\"kind\":\"concat\",\"parts\":[\": \",{\"kind\":\"call\",\"name\":\"Localize\",\"args\":[\"loc_wait_reason_other_player\"]}]}]}"
+            }
+          },
+          "return/loc_loading_circumstances": {
+            "en": {
+              "$sym": "{\"kind\":\"call\",\"name\":\"TextUtils.localize_to_upper\",\"args\":[\"loc_eor_card_circumstance_xp\"]}"
+            }
+          },
+          "return/loc_loading_difficulty": {
+            "en": {
+              "$sym": "{\"kind\":\"concat\",\"parts\":[{\"kind\":\"call\",\"name\":\"TextUtils.localize_to_upper\",\"args\":[\"loc_group_finder_category_option_difficulty\"]},\":\"]}"
+            }
+          },
+          "return/loc_loading_mission": {
+            "en": {
+              "$sym": "{\"kind\":\"call\",\"name\":\"TextUtils.localize_to_upper\",\"args\":[\"loc_eor_card_base_xp\"]}"
+            }
+          }
+        },
+        "globalStrings": {
+          "global/heading": {
+            "en": "Heading"
+          }
+        },
+        "calls": [
+          "get_mod(fixture)",
+          "require(scripts/utilities/ui/text)",
+          "mod:add_global_localize_strings()",
+          "Localize(loc_menu)",
+          "Localize(loc_duration)",
+          "Localize(loc_ingame_tactical_overlay)",
+          "Localize(loc_wait_reason_other_player)",
+          "TextUtils.localize_to_upper(loc_eor_card_base_xp)",
+          "TextUtils.localize_to_upper(loc_group_finder_category_option_difficulty)",
+          "TextUtils.localize_to_upper(loc_eor_card_circumstance_xp)"
+        ],
+        "symbolCount": 11,
+        "loadedSideloads": []
+      },
+      "sha256": "58f6054b80ab7a0bd3286109f091fe893b898711df644db2a9253f1c898c4c4c"
+    },
+    "57cb5388026706487b6f55a2fd045a0a30f8c269c92d51b3044ea38e81984956/d65cca9109f992c8be90ac26c3478ab6db4cbc9356c3c221c9bbf877dbf63dfb": {
+      "data": {
+        "units": {
+          "return/direct": {
+            "en": {
+              "$sym": "{\"kind\":\"call\",\"name\":\"Localize\",\"args\":[\"loc_menu\"]}"
+            }
+          },
+          "return/duration": {
+            "en": {
+              "$sym": "{\"kind\":\"concat\",\"parts\":[{\"kind\":\"call\",\"name\":\"Localize\",\"args\":[\"loc_duration\"]},\": %s today\"]}"
+            }
+          },
+          "return/loading_overlay_hotkey": {
+            "en": {
+              "$sym": "{\"kind\":\"concat\",\"parts\":[{\"kind\":\"call\",\"name\":\"Localize\",\"args\":[\"loc_ingame_tactical_overlay\"]},{\"kind\":\"concat\",\"parts\":[\": \",{\"kind\":\"call\",\"name\":\"Localize\",\"args\":[\"loc_wait_reason_other_player\"]}]}]}"
+            }
+          },
+          "return/loc_loading_circumstances": {
+            "en": {
+              "$sym": "{\"kind\":\"call\",\"name\":\"TextUtils.localize_to_upper\",\"args\":[\"loc_eor_card_circumstance_xp\"]}"
+            }
+          },
+          "return/loc_loading_difficulty": {
+            "en": {
+              "$sym": "{\"kind\":\"concat\",\"parts\":[{\"kind\":\"call\",\"name\":\"TextUtils.localize_to_upper\",\"args\":[\"loc_group_finder_category_option_difficulty\"]},\":\"]}"
+            }
+          },
+          "return/loc_loading_mission": {
+            "en": {
+              "$sym": "{\"kind\":\"call\",\"name\":\"TextUtils.localize_to_upper\",\"args\":[\"loc_eor_card_base_xp\"]}"
+            }
+          }
+        },
+        "globalStrings": {
+          "global/heading": {
+            "en": "Heading"
+          }
+        },
+        "calls": [
+          "get_mod(fixture)",
+          "require(scripts/utilities/ui/text)",
+          "mod:add_global_localize_strings()",
+          "Localize(loc_menu)",
+          "Localize(loc_duration)",
+          "Localize(loc_ingame_tactical_overlay)",
+          "Localize(loc_wait_reason_other_player)",
+          "TextUtils.localize_to_upper(loc_eor_card_base_xp)",
+          "TextUtils.localize_to_upper(loc_group_finder_category_option_difficulty)",
+          "TextUtils.localize_to_upper(loc_eor_card_circumstance_xp)"
+        ],
+        "symbolCount": 11,
+        "loadedSideloads": []
+      },
+      "sha256": "58f6054b80ab7a0bd3286109f091fe893b898711df644db2a9253f1c898c4c4c"
+    },
     "5fbf9a22bc59d7f4256d13ed46d9b4a83f6c744cf5912449a0ec77ea12ec2366/8e9c5533c761de67f1d175e15caffead7f4d72a0566fa4a5354e36e2badace81": {
       "data": {
         "units": {
@@ -927,78 +1039,6 @@
     "b5df904e29b95b4d013d69f2102de7b8f957090e1c8792124a40de496e6f5938/a6da8eced944ff18ed1ebf9064ac52627140977c44a37dfcb258a4f5791d860e": {
       "failure": "execution_unsupported_value:pcall_error"
     },
-    "b78cff33bbba3b69acbd2e76fae7b7cd9e516337e99a842f30cfe286cdf5fa44/a2f888ece4f98f5b9cd6e479f4f647763801847f8a8a7a0869fdb6795ef90cb7": {
-      "data": {
-        "units": {
-          "return/direct": {
-            "en": {
-              "$sym": "{\"kind\":\"call\",\"name\":\"Localize\",\"args\":[\"loc_menu\"]}"
-            }
-          },
-          "return/duration": {
-            "en": {
-              "$sym": "{\"kind\":\"concat\",\"parts\":[{\"kind\":\"call\",\"name\":\"Localize\",\"args\":[\"loc_duration\"]},\": %s today\"]}"
-            },
-            "zh-tw": {
-              "$sym": "{\"kind\":\"concat\",\"parts\":[{\"kind\":\"call\",\"name\":\"Localize\",\"args\":[\"loc_duration\"]},\"：%s 天\"]}"
-            }
-          }
-        },
-        "globalStrings": {
-          "global/heading": {
-            "en": "Heading",
-            "zh-tw": "saved"
-          }
-        },
-        "calls": [
-          "get_mod(fixture)",
-          "require(scripts/utilities/ui/text)",
-          "mod:add_global_localize_strings()",
-          "Localize(loc_menu)",
-          "Localize(loc_duration)",
-          "Localize(loc_duration)"
-        ],
-        "symbolCount": 5,
-        "loadedSideloads": []
-      },
-      "sha256": "48972838476d41c5fddc40b2b5d2279d0e4c4463cb79a44412a61e33c358702d"
-    },
-    "b78cff33bbba3b69acbd2e76fae7b7cd9e516337e99a842f30cfe286cdf5fa44/ac92a7494e0386f87cfcad4a90ab9846ff5c52a45608a34b59cb5e8f89e5db8b": {
-      "data": {
-        "units": {
-          "return/direct": {
-            "en": {
-              "$sym": "{\"kind\":\"call\",\"name\":\"Localize\",\"args\":[\"loc_menu\"]}"
-            }
-          },
-          "return/duration": {
-            "en": {
-              "$sym": "{\"kind\":\"concat\",\"parts\":[{\"kind\":\"call\",\"name\":\"Localize\",\"args\":[\"loc_duration\"]},\": %s today\"]}"
-            },
-            "zh-tw": {
-              "$sym": "{\"kind\":\"concat\",\"parts\":[{\"kind\":\"call\",\"name\":\"Localize\",\"args\":[\"loc_duration\"]},\"：%s 天\"]}"
-            }
-          }
-        },
-        "globalStrings": {
-          "global/heading": {
-            "en": "Heading",
-            "zh-tw": "saved"
-          }
-        },
-        "calls": [
-          "get_mod(fixture)",
-          "require(scripts/utilities/ui/text)",
-          "mod:add_global_localize_strings()",
-          "Localize(loc_menu)",
-          "Localize(loc_duration)",
-          "Localize(loc_duration)"
-        ],
-        "symbolCount": 5,
-        "loadedSideloads": []
-      },
-      "sha256": "48972838476d41c5fddc40b2b5d2279d0e4c4463cb79a44412a61e33c358702d"
-    },
     "ba9970255d8484bbd231c32f6b29cec60fb78b2d94659a5e5e15974c3a054464/37d4a70d6207063fcbe178c6ba510bf0bf6a035943f92c02a47263fcfaf7c83f": {
       "data": {
         "units": {
@@ -1134,6 +1174,128 @@
         "loadedSideloads": []
       },
       "sha256": "7d0bcebf4beedbc083369fd6db1a9137e7121031f698c6d19862e67dfcf6cf30"
+    },
+    "c7b29092644b7fc349aa67f43c3699fb4ac9ec6c2f7e3dcfedf5d7a6000240dc/1f070550912b99910a90ec7f574300767f6d80256cdbaa8d6a5bd3f152786ad6": {
+      "data": {
+        "units": {
+          "return/direct": {
+            "en": {
+              "$sym": "{\"kind\":\"call\",\"name\":\"Localize\",\"args\":[\"loc_menu\"]}"
+            }
+          },
+          "return/duration": {
+            "en": {
+              "$sym": "{\"kind\":\"concat\",\"parts\":[{\"kind\":\"call\",\"name\":\"Localize\",\"args\":[\"loc_duration\"]},\": %s today\"]}"
+            },
+            "zh-tw": {
+              "$sym": "{\"kind\":\"concat\",\"parts\":[{\"kind\":\"call\",\"name\":\"Localize\",\"args\":[\"loc_duration\"]},\"：%s 天\"]}"
+            }
+          },
+          "return/loading_overlay_hotkey": {
+            "en": {
+              "$sym": "{\"kind\":\"concat\",\"parts\":[{\"kind\":\"call\",\"name\":\"Localize\",\"args\":[\"loc_ingame_tactical_overlay\"]},{\"kind\":\"concat\",\"parts\":[\": \",{\"kind\":\"call\",\"name\":\"Localize\",\"args\":[\"loc_wait_reason_other_player\"]}]}]}"
+            }
+          },
+          "return/loc_loading_circumstances": {
+            "en": {
+              "$sym": "{\"kind\":\"call\",\"name\":\"TextUtils.localize_to_upper\",\"args\":[\"loc_eor_card_circumstance_xp\"]}"
+            }
+          },
+          "return/loc_loading_difficulty": {
+            "en": {
+              "$sym": "{\"kind\":\"concat\",\"parts\":[{\"kind\":\"call\",\"name\":\"TextUtils.localize_to_upper\",\"args\":[\"loc_group_finder_category_option_difficulty\"]},\":\"]}"
+            }
+          },
+          "return/loc_loading_mission": {
+            "en": {
+              "$sym": "{\"kind\":\"call\",\"name\":\"TextUtils.localize_to_upper\",\"args\":[\"loc_eor_card_base_xp\"]}"
+            }
+          }
+        },
+        "globalStrings": {
+          "global/heading": {
+            "en": "Heading",
+            "zh-tw": "saved"
+          }
+        },
+        "calls": [
+          "get_mod(fixture)",
+          "require(scripts/utilities/ui/text)",
+          "mod:add_global_localize_strings()",
+          "Localize(loc_menu)",
+          "Localize(loc_duration)",
+          "Localize(loc_duration)",
+          "Localize(loc_ingame_tactical_overlay)",
+          "Localize(loc_wait_reason_other_player)",
+          "TextUtils.localize_to_upper(loc_eor_card_base_xp)",
+          "TextUtils.localize_to_upper(loc_group_finder_category_option_difficulty)",
+          "TextUtils.localize_to_upper(loc_eor_card_circumstance_xp)"
+        ],
+        "symbolCount": 13,
+        "loadedSideloads": []
+      },
+      "sha256": "8594e140c5dd03379682883d305c6cbfab61d0ad6e594ccbde934ba4a7394797"
+    },
+    "c7b29092644b7fc349aa67f43c3699fb4ac9ec6c2f7e3dcfedf5d7a6000240dc/9e373ab2e6d032ad6146a46b249129d55d5951a903261a609ee1d1e68177e4d0": {
+      "data": {
+        "units": {
+          "return/direct": {
+            "en": {
+              "$sym": "{\"kind\":\"call\",\"name\":\"Localize\",\"args\":[\"loc_menu\"]}"
+            }
+          },
+          "return/duration": {
+            "en": {
+              "$sym": "{\"kind\":\"concat\",\"parts\":[{\"kind\":\"call\",\"name\":\"Localize\",\"args\":[\"loc_duration\"]},\": %s today\"]}"
+            },
+            "zh-tw": {
+              "$sym": "{\"kind\":\"concat\",\"parts\":[{\"kind\":\"call\",\"name\":\"Localize\",\"args\":[\"loc_duration\"]},\"：%s 天\"]}"
+            }
+          },
+          "return/loading_overlay_hotkey": {
+            "en": {
+              "$sym": "{\"kind\":\"concat\",\"parts\":[{\"kind\":\"call\",\"name\":\"Localize\",\"args\":[\"loc_ingame_tactical_overlay\"]},{\"kind\":\"concat\",\"parts\":[\": \",{\"kind\":\"call\",\"name\":\"Localize\",\"args\":[\"loc_wait_reason_other_player\"]}]}]}"
+            }
+          },
+          "return/loc_loading_circumstances": {
+            "en": {
+              "$sym": "{\"kind\":\"call\",\"name\":\"TextUtils.localize_to_upper\",\"args\":[\"loc_eor_card_circumstance_xp\"]}"
+            }
+          },
+          "return/loc_loading_difficulty": {
+            "en": {
+              "$sym": "{\"kind\":\"concat\",\"parts\":[{\"kind\":\"call\",\"name\":\"TextUtils.localize_to_upper\",\"args\":[\"loc_group_finder_category_option_difficulty\"]},\":\"]}"
+            }
+          },
+          "return/loc_loading_mission": {
+            "en": {
+              "$sym": "{\"kind\":\"call\",\"name\":\"TextUtils.localize_to_upper\",\"args\":[\"loc_eor_card_base_xp\"]}"
+            }
+          }
+        },
+        "globalStrings": {
+          "global/heading": {
+            "en": "Heading",
+            "zh-tw": "saved"
+          }
+        },
+        "calls": [
+          "get_mod(fixture)",
+          "require(scripts/utilities/ui/text)",
+          "mod:add_global_localize_strings()",
+          "Localize(loc_menu)",
+          "Localize(loc_duration)",
+          "Localize(loc_duration)",
+          "Localize(loc_ingame_tactical_overlay)",
+          "Localize(loc_wait_reason_other_player)",
+          "TextUtils.localize_to_upper(loc_eor_card_base_xp)",
+          "TextUtils.localize_to_upper(loc_group_finder_category_option_difficulty)",
+          "TextUtils.localize_to_upper(loc_eor_card_circumstance_xp)"
+        ],
+        "symbolCount": 13,
+        "loadedSideloads": []
+      },
+      "sha256": "8594e140c5dd03379682883d305c6cbfab61d0ad6e594ccbde934ba4a7394797"
     },
     "ccfea0ad2baba64794ffbca6ab8142d30f073b8e858331d206c8959530b231aa/3e795008ceaf61d5cc007bfc3e636206846670f3335d892cdb0dfe5ab7b3b218": {
       "failure": "execution_unsupported_call:get_mod:optional"
@@ -1437,68 +1599,6 @@
     },
     "dc42a739841266bcfad34f88e3eb0f6792bf63a3488b796798c0d02ec680dbbd/b3b594ca8d533e4d3d807a27243b2dbc76e4f2216ad7d3236443e777e2d0c590": {
       "failure": "execution_unsupported_call:get_mod:m"
-    },
-    "dcc6ba9f71d6c42fb005a6104afb61326fb7c864859135733d796be3496ca8b2/58016982947941a1808a435abcb1684361cd58f8aead856c840e30bffdae0970": {
-      "data": {
-        "units": {
-          "return/direct": {
-            "en": {
-              "$sym": "{\"kind\":\"call\",\"name\":\"Localize\",\"args\":[\"loc_menu\"]}"
-            }
-          },
-          "return/duration": {
-            "en": {
-              "$sym": "{\"kind\":\"concat\",\"parts\":[{\"kind\":\"call\",\"name\":\"Localize\",\"args\":[\"loc_duration\"]},\": %s today\"]}"
-            }
-          }
-        },
-        "globalStrings": {
-          "global/heading": {
-            "en": "Heading"
-          }
-        },
-        "calls": [
-          "get_mod(fixture)",
-          "require(scripts/utilities/ui/text)",
-          "mod:add_global_localize_strings()",
-          "Localize(loc_menu)",
-          "Localize(loc_duration)"
-        ],
-        "symbolCount": 3,
-        "loadedSideloads": []
-      },
-      "sha256": "64232af5b240902ef76c4ec3d7c1c30ed08bb145868e181f635089311160f0d3"
-    },
-    "dcc6ba9f71d6c42fb005a6104afb61326fb7c864859135733d796be3496ca8b2/9fc1feb692e96b27e86983f7a0aaba7be0ac38e860479fc529897a321c66db65": {
-      "data": {
-        "units": {
-          "return/direct": {
-            "en": {
-              "$sym": "{\"kind\":\"call\",\"name\":\"Localize\",\"args\":[\"loc_menu\"]}"
-            }
-          },
-          "return/duration": {
-            "en": {
-              "$sym": "{\"kind\":\"concat\",\"parts\":[{\"kind\":\"call\",\"name\":\"Localize\",\"args\":[\"loc_duration\"]},\": %s today\"]}"
-            }
-          }
-        },
-        "globalStrings": {
-          "global/heading": {
-            "en": "Heading"
-          }
-        },
-        "calls": [
-          "get_mod(fixture)",
-          "require(scripts/utilities/ui/text)",
-          "mod:add_global_localize_strings()",
-          "Localize(loc_menu)",
-          "Localize(loc_duration)"
-        ],
-        "symbolCount": 3,
-        "loadedSideloads": []
-      },
-      "sha256": "64232af5b240902ef76c4ec3d7c1c30ed08bb145868e181f635089311160f0d3"
     },
     "df58779cfdda345c821ce7b41fba688782ea8dc916e8708b057993795ae4f579/42aaa39c843880dba96f9e19d4950f2d5ac5b0c22dc4bfbcbd5a1411e2402813": {
       "data": {
