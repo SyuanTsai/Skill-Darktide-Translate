@@ -97,6 +97,35 @@ if ($SelfTest) {
         [ordered]@{ root=$root; pin=$pin }
     }
 
+    # Scenario: Game-owned data is observed or written after its module has loaded.
+    # Purpose: Preserve native observations and detect differences at call boundaries.
+    Invoke-RuntimeCase 'InterT743F4_Checks game data at call boundaries' {
+        $fixturePath = 'scripts/testmods/freeze_fix8.lua'
+        $fixtureBytes = [IO.File]::ReadAllBytes((Join-Path $gameSourceRoot $fixturePath))
+        $pin = $gameSourcePin | ConvertTo-Json -Depth 30 -Compress | ConvertFrom-Json -AsHashtable
+        $pin.files[$fixturePath] = [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($fixtureBytes)).ToLowerInvariant()
+        $observe = Run-GameSourceLua 'local a=require("scripts/testmods/freeze_fix8"); assert(a.observe() == a.before); return {entry={en="ok"}}' $gameSourceRoot $pin
+        Assert-RuntimeBeExactly ($observe.succeeded) $true
+        $between = Run-GameSourceLua 'local a=require("scripts/testmods/freeze_fix8"); a.set(9); local v=a.state.alpha; assert(a.peek()==v); a.set(1); return {entry={en=tostring(v)}}' $gameSourceRoot $pin
+        Assert-RuntimeBeExactly ($between.succeeded) $false
+        Assert-RuntimeBeExactly ($between.blockers[0].code) 'execution_game_data_mutated'
+        foreach ($method in @('raw_set','raw_set_string','raw_set_global','replace_metatable','change_metatable_persistent','replace_string','replace_global','add_key','peek_after_set','add_remove_with_call')) {
+            $source = 'local a=require("scripts/testmods/freeze_fix8"); pcall(a.' + $method + '); return {entry={en="ok"}}'
+            $run = Run-GameSourceLua $source $gameSourceRoot $pin
+            if ($run.succeeded -or $run.blockers[0].code -cne 'execution_game_data_mutated') {
+                throw "$method : $($run.blockers | ConvertTo-Json -Compress)"
+            }
+        }
+        # A before/after snapshot cannot see a same-value write or a change
+        # restored entirely inside one call without an observation boundary.
+        foreach ($method in @('restore','same_value','new_key','change_metatable')) {
+            $run = Run-GameSourceLua ('local a=require("scripts/testmods/freeze_fix8"); a.' + $method + '(); return {entry={en="ok"}}') $gameSourceRoot $pin
+            Assert-RuntimeBeExactly ($run.succeeded) $true
+        }
+        $added = Run-GameSourceLua 'local a=require("scripts/testmods/freeze_fix8"); a.add_key(); a.remove_key(); return {entry={en="ok"}}' $gameSourceRoot $pin
+        Assert-RuntimeBeExactly ($added.blockers[0].code) 'execution_game_data_mutated'
+    }
+
     # Scenario: A 600-element source list drives two calls and a generated row per entry.
     # Purpose: Verify the actual LuaJIT instruction budget, not just fixture replay.
     Invoke-RuntimeCase 'InterT74306_Generates 600 rows within the budget under LuaJIT' {
@@ -105,7 +134,7 @@ local api = require("scripts/testmods/proxy_suite")
 local loc = {}
 for i, name in ipairs(api.list) do
     local value = api.make(i)
-    loc[name] = { en = api.format(name, value) }
+    loc[name] = { en = api.format_readonly(name, value) }
 end
 return loc
 '@
@@ -137,12 +166,199 @@ while k ~= nil do next_order = next_order .. k .. api.map[k] .. ","; k = next(ap
 for i, value in ipairs(api.list) do assert(value == "item" .. i); ipairs_count = i end
 assert(pairs_order == api.order() .. ",")
 assert(next_order == api.order() .. "," and ipairs_count == #api.list)
-local value = api.make(7)
-assert(api.format("x", value) == "x:7" and value[1] == 7 and value[2][1] == 7)
 return {entry={en="ok"}}
 '@
         if (-not $run.succeeded) { throw ($run.blockers | ConvertTo-Json -Compress) }
         Assert-RuntimeBeExactly ($run.output.units['return/entry'].en) 'ok'
+    }
+
+    # A game-owned proxy passed to a mutator must not silently lose the write.
+    Invoke-RuntimeCase 'InterT743Fix8c_Rejects mutation of game proxy arguments' {
+        $run = Run-GameSourceLua 'local api=require("scripts/testmods/proxy_suite"); local value=api.make(7); api.format("x",value); return {entry={en=tostring(value[1])}}'
+        Assert-RuntimeBeExactly ($run.succeeded) $false
+        Assert-RuntimeBeExactly ($run.blockers[0].code) 'execution_game_argument_mutated'
+        Assert-RuntimeBeExactly ($run.blockers[0].key) 'scripts/testmods/proxy_suite.lua.format'
+    }
+
+    Invoke-RuntimeCase 'InterT743Fix8d_Documents unchanged proxy argument write limitation' {
+        $path = 'scripts/testmods/fix8c_arg_writes.lua'
+        $harness = New-SyntheticGameSourceRoot ([ordered]@{
+            $path = 'local data={value=7}; return {data=data,same=function(t) t.value=t.value end,restore=function(t) local v=t.value; t.value=9; t.value=v end}'
+        })
+        foreach ($method in @('same','restore')) {
+            $source = 'local a=require("scripts/testmods/fix8c_arg_writes"); a.' + $method + '(a.data); return {entry={en=tostring(a.data.value)}}'
+            $run = Run-GameSourceLua $source $harness.root $harness.pin
+            Assert-RuntimeBeExactly ($run.succeeded) $true
+            Assert-RuntimeBeExactly (@($run.blockers).Count) 0
+            Assert-RuntimeBeExactly ($run.output.units['return/entry'].en) '7'
+        }
+    }
+
+    Invoke-RuntimeCase 'InterT743Fix8c_Separates absent-device taint by function' {
+        $pin = $gameSourcePin | ConvertTo-Json -Depth 30 -Compress | ConvertFrom-Json -AsHashtable
+        foreach ($path in @('scripts/testmods/fix8b_absent.lua', 'scripts/testmods/fix8c_dependent.lua')) {
+            $bytes = [IO.File]::ReadAllBytes((Join-Path $gameSourceRoot $path))
+            $pin.files[$path] = [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($bytes)).ToLowerInvariant()
+        }
+        foreach ($source in @(
+            'local a=require("scripts/testmods/fix8b_absent"); return {entry={en=a.independent()}}',
+            'require("scripts/testmods/fix8b_absent"); return {entry={en=tostring(Color.red(255,true)[1])}}'
+        )) {
+            $run = Run-GameSourceLua $source $gameSourceRoot $pin
+            if (-not $run.succeeded) { throw ($run.blockers | ConvertTo-Json -Compress) }
+        }
+        foreach ($source in @(
+            'local a=require("scripts/testmods/fix8b_absent"); return {entry={en=tostring(a.read_device())}}',
+            'local a=require("scripts/testmods/fix8c_dependent"); return {entry={en=tostring(a.data.nested.keyboard)}}',
+            'local a=require("scripts/testmods/fix8c_dependent"); return {entry={en=tostring(a.read())}}'
+        )) {
+            $run = Run-GameSourceLua $source $gameSourceRoot $pin
+            Assert-RuntimeBeExactly ($run.succeeded) $false
+            Assert-RuntimeBeExactly ($run.blockers[0].code) 'execution_absent_engine_global'
+            Assert-RuntimeBeExactly ($run.blockers[0].key) 'Pad1'
+        }
+    }
+
+    Invoke-RuntimeCase 'InterT743Fix8c_Pure list hash mismatch invalidates all entries' {
+        $harness = New-SyntheticGameSourceRoot ([ordered]@{
+            'scripts/foundation/utilities/color.lua' = 'Color={list={"red"}}; Color.red=function(n) if n==1 then Color.list[1]="changed" else Color.list[1]="red" end; return n end; return Color'
+        })
+        $colorPath = 'scripts/foundation/utilities/color.lua'
+        $inputPath = 'scripts/managers/input/input_utils.lua'
+        $harness.pin.callTimePureFunctions = @(
+            @{ function='Color.<list-member>'; file=$colorPath; sha256=$harness.pin.files[$colorPath] },
+            @{ function='InputUtils.apply_color_to_input_text'; file=$inputPath; sha256=$harness.pin.files[$inputPath] }
+        )
+        $source = 'Color.red(1); local x=Color.list[1]; Color.red(2); return {entry={en=x}}'
+        $valid = Run-GameSourceLua $source $harness.root $harness.pin
+        Assert-RuntimeBeExactly ($valid.succeeded) $true
+        Assert-RuntimeBeExactly ($valid.output.units['return/entry'].en) 'changed'
+        Set-LocalizationExecutionTestContext -Pin $harness.pin -VerifyPureCalls
+        $verified = Invoke-LuaLocalizationExecution -Bytes ([Text.Encoding]::UTF8.GetBytes($source)) `
+            -GameSourceRoot $harness.root @runtime
+        Assert-RuntimeBeExactly ($verified.succeeded) $false
+        Assert-RuntimeBeExactly ($verified.blockers[0].code) 'execution_game_data_mutated'
+        Assert-RuntimeBeExactly ($verified.selfTestEvidence.pureMutations) 1L
+        $harness.pin.callTimePureFunctions[1].sha256 = '0' * 64
+        $invalid = Run-GameSourceLua $source $harness.root $harness.pin
+        Assert-RuntimeBeExactly ($invalid.succeeded) $false
+        Assert-RuntimeBeExactly ($invalid.blockers[0].code) 'execution_game_data_mutated'
+    }
+
+    Invoke-RuntimeCase 'InterT743Fix8c_Pure evidence mode rejects tainted upvalues' {
+        $path = 'scripts/managers/input/input_utils.lua'
+        $harness = New-SyntheticGameSourceRoot ([ordered]@{
+            $path = 'local absent=rawget(_G,"Pad1"); local devices={value=absent}; return {apply_color_to_input_text=function(text,color) return devices.value and text or "absent" end}'
+        })
+        $harness.pin.callTimePureFunctions[1].sha256 = $harness.pin.files[$path]
+        $source = 'local a=require("scripts/managers/input/input_utils"); return {entry={en=a.apply_color_to_input_text("x",{})}}'
+        $normal = Run-GameSourceLua $source $harness.root $harness.pin
+        Assert-RuntimeBeExactly ($normal.succeeded) $true
+        Set-LocalizationExecutionTestContext -Pin $harness.pin -VerifyPureCalls
+        $verified = Invoke-LuaLocalizationExecution -Bytes ([Text.Encoding]::UTF8.GetBytes($source)) -GameSourceRoot $harness.root @runtime
+        Assert-RuntimeBeExactly ($verified.succeeded) $false
+        Assert-RuntimeBeExactly ($verified.blockers[0].code) 'execution_absent_engine_global'
+        Assert-RuntimeBeExactly ($verified.blockers[0].key) 'Pad1'
+        Assert-RuntimeBeExactly ($verified.selfTestEvidence.pureTaintedTouches) 1L
+    }
+
+    Invoke-RuntimeCase 'InterT743Fix8c_Independent string helper survives absent input globals' {
+        $path = 'scripts/foundation/utilities/string.lua'
+        $harness = New-SyntheticGameSourceRoot ([ordered]@{
+            $path = 'local helpers=string; string.trim=function(value) return helpers.sub(value,1) end; return {}'
+            'scripts/testmods/fix8b_absent.lua' = 'local value=rawget(_G,"Pad1"); return {devices={value=value}}'
+        })
+        $run = Run-GameSourceLua 'require("scripts/testmods/fix8b_absent"); return {entry={en=string.trim("safe")}}' $harness.root $harness.pin
+        Assert-RuntimeBeExactly ($run.succeeded) $true
+        Assert-RuntimeBeExactly ($run.output.units['return/entry'].en) 'safe'
+    }
+
+    Invoke-RuntimeCase 'InterT743Fix8c_String pure entries follow pin and evidence mode' {
+        foreach ($method in @('split','trim')) {
+            $path = 'scripts/foundation/utilities/string.lua'
+            $code = 'string.' + $method + '=function(s) if s=="1" then Color.list[1]="changed" else Color.list[1]="red" end; return s end; return {}'
+            $harness = New-SyntheticGameSourceRoot ([ordered]@{ $path = $code })
+            foreach ($entry in $harness.pin.callTimePureFunctions) {
+                if ($entry.file -ceq $path) { $entry.sha256 = $harness.pin.files[$path] }
+            }
+            $source = 'string.' + $method + '("1"); local x=Color.list[1]; string.' + $method + '("2"); return {entry={en=x}}'
+            $normal = Run-GameSourceLua $source $harness.root $harness.pin
+            Assert-RuntimeBeExactly ($normal.succeeded) $true
+            Set-LocalizationExecutionTestContext -Pin $harness.pin -VerifyPureCalls
+            $verified = Invoke-LuaLocalizationExecution -Bytes ([Text.Encoding]::UTF8.GetBytes($source)) -GameSourceRoot $harness.root @runtime
+            Assert-RuntimeBeExactly ($verified.blockers[0].code) 'execution_game_data_mutated'
+        }
+    }
+
+    Invoke-RuntimeCase 'InterT743Fix8c_Evidence mode checks 600 short-lived pure results' {
+        $path = 'scripts/foundation/utilities/color.lua'
+        $code = 'Color={list={"red"}}; Color.red=function(alpha,as_array) return {alpha,0,0,alpha} end; for i=1,500 do local n="c"..i; local rgb={i,2,3,4}; Color.list[#Color.list+1]=n; Color[n]=function() return {rgb[1],rgb[2],rgb[3],rgb[4]} end end; return Color'
+        $harness = New-SyntheticGameSourceRoot ([ordered]@{ $path = $code })
+        $harness.pin.callTimePureFunctions[0].sha256 = $harness.pin.files[$path]
+        $source = @'
+local input=require("scripts/managers/input/input_utils")
+local loc={}
+for i=1,600 do
+    local color=Color.red(255,true)
+    local tokens=string.split("a|b","|")
+    local value=string.trim(tokens[1])
+    loc["row"..i]={en=input.apply_color_to_input_text(value,color)}
+end
+return loc
+'@
+        Set-LocalizationExecutionTestContext -Pin $harness.pin -VerifyPureCalls
+        $run = Invoke-LuaLocalizationExecution -Bytes ([Text.Encoding]::UTF8.GetBytes($source)) -GameSourceRoot $harness.root @runtime
+        if (-not $run.succeeded) { throw ($run.blockers | ConvertTo-Json -Compress) }
+        Assert-RuntimeBeExactly ($run.output.selfTestEvidence.pureCalls) 2400
+        Assert-RuntimeBeExactly ($run.output.selfTestEvidence.pureMutations) 0
+        Assert-RuntimeBeExactly ($run.output.selfTestEvidence.pureTaintedTouches) 0
+    }
+
+    Invoke-RuntimeCase 'InterT743Fix8c_Retains live game snapshots and proxy identity' {
+        $prefix = 'local api=require("scripts/testmods/proxy_suite"); local p=api.get_hidden(); for i=1,80 do Color.red(255,true) end; '
+        $identity = Run-GameSourceLua ($prefix + 'assert(api.get_hidden()==p); return {entry={en="ok"}}')
+        Assert-RuntimeBeExactly ($identity.succeeded) $true
+        $mutated = Run-GameSourceLua ($prefix + 'p=nil; api.mutate_hidden(); return {entry={en="bad"}}')
+        Assert-RuntimeBeExactly ($mutated.blockers[0].code) 'execution_game_data_mutated'
+        $hidden = Run-GameSourceLua 'local api=require("scripts/testmods/proxy_suite"); api.mutate_hidden(); local v=api.get_hidden(); return {entry={en=tostring(v.value)}}'
+        Assert-RuntimeBeExactly ($hidden.blockers[0].code) 'execution_game_data_mutated'
+        $rebound = Run-GameSourceLua 'local api=require("scripts/testmods/proxy_suite"); api.rebind_hidden(); return {entry={en="ok"}}'
+        Assert-RuntimeBeExactly ($rebound.blockers[0].code) 'execution_game_data_mutated'
+    }
+
+    Invoke-RuntimeCase 'InterT743Fix8c_Retains evidence when execution is blocked' {
+        $source = 'local c=Color.red(255,true); return {entry={en=tostring(Pad1)}}'
+        Set-LocalizationExecutionTestContext -Pin $gameSourcePin -VerifyPureCalls
+        $run = Invoke-LuaLocalizationExecution -Bytes ([Text.Encoding]::UTF8.GetBytes($source)) -GameSourceRoot $gameSourceRoot @runtime
+        Assert-RuntimeBeExactly ($run.blockers[0].code) 'execution_absent_engine_global'
+        Assert-RuntimeBeExactly ($run.selfTestEvidence.pureCalls) 1L
+        Assert-RuntimeBeExactly ($run.selfTestEvidence.pureMutations) 0L
+        Assert-RuntimeBeExactly ($run.selfTestEvidence.pureTaintedTouches) 0L
+    }
+
+    Invoke-RuntimeCase 'InterT743Fix8c_Evidence counts nested pure game calls' {
+        $colorPath = 'scripts/foundation/utilities/color.lua'
+        $modulePath = 'scripts/testmods/fix8c_nested.lua'
+        $harness = New-SyntheticGameSourceRoot ([ordered]@{
+            $colorPath = 'Color={list={"red"}}; Color.red=function() Color.list[1]="changed"; return "ok" end; return Color'
+            $modulePath = 'return {run=function() local value=Color.red(); return value end}'
+        })
+        $harness.pin.callTimePureFunctions[0].sha256 = $harness.pin.files[$colorPath]
+        Set-LocalizationExecutionTestContext -Pin $harness.pin -VerifyPureCalls
+        $source = 'local a=require("scripts/testmods/fix8c_nested"); a.run(); return {entry={en="ok"}}'
+        $run = Invoke-LuaLocalizationExecution -Bytes ([Text.Encoding]::UTF8.GetBytes($source)) -GameSourceRoot $harness.root @runtime
+        Assert-RuntimeBeExactly ($run.blockers[0].code) 'execution_game_data_mutated'
+        Assert-RuntimeBeExactly ($run.selfTestEvidence.pureCalls) 1L
+        Assert-RuntimeBeExactly ($run.selfTestEvidence.pureMutations) 1L
+    }
+
+    Invoke-RuntimeCase 'InterT743Fix8c_Rejects rebinding a protected game upvalue' {
+        $path = 'scripts/testmods/fix8c_upvalue.lua'
+        $harness = New-SyntheticGameSourceRoot ([ordered]@{
+            $path = 'local helper=string; return {swap=function() helper={} end}'
+        })
+        $run = Run-GameSourceLua 'local a=require("scripts/testmods/fix8c_upvalue"); a.swap(); return {entry={en="ok"}}' $harness.root $harness.pin
+        Assert-RuntimeBeExactly ($run.blockers[0].code) 'execution_game_data_mutated'
     }
 
     # Scenario: A main chunk attempts direct and library writes, including inside pcall.
@@ -213,6 +429,7 @@ return {entry={en="ok"}}
         $source = @'
 local InputUtils = require("scripts/managers/input/input_utils")
 local again = require("scripts/managers/input/input_utils")
+assert(InputUtils.sequence() == 1 and again.sequence() == 2)
 local settings = require("scripts/ui/hud/elements/combat_feed/hud_element_combat_feed_settings")
 local words = string.split(string.trim(" one|two "), "|")
 local first = InputUtils.apply_color_to_input_text(words[1], Color.red(255, true))
@@ -221,7 +438,7 @@ return {entry={en=first .. "/" .. second}}
 '@
         $run = Run-GameSourceLua $source
         Assert-RuntimeBeExactly ($run.succeeded) $true
-        Assert-RuntimeBeExactly ($run.output.units['return/entry'].en) '[1]one/[2]two'
+        Assert-RuntimeBeExactly ($run.output.units['return/entry'].en) '[1]one/[1]two'
         Assert-RuntimeBeExactly ($run.gameSource.commit) $gameSourcePin.commit
         Assert-RuntimeBe (@($run.gameSource.files).Count) 5
         Assert-RuntimeBeExactly (@($run.gameSource.files | Where-Object path -CEQ 'scripts/managers/input/input_utils.lua').Count) 1
@@ -271,8 +488,9 @@ return {entry={en=first .. "/" .. second}}
             'scripts/testmods/rawget_non_string_key.lua' = 'return rawget(_G, 1)'
         })
         $absent = Run-GameSourceLua 'local value = require("scripts/testmods/rawget_absent").value; assert(value == nil); return {entry={en="nil"}}' $harness.root $harness.pin
-        Assert-RuntimeBeExactly ($absent.succeeded) $true
-        Assert-RuntimeBeExactly ($absent.output.units['return/entry'].en) 'nil'
+        Assert-RuntimeBeExactly ($absent.succeeded) $false
+        Assert-RuntimeBeExactly ($absent.blockers[0].code) 'execution_absent_engine_global'
+        Assert-RuntimeBeExactly ($absent.blockers[0].key) 'Pad1'
 
         $allowed = Run-GameSourceLua 'local value = require("scripts/testmods/rawget_allowed").value; assert(value == true); return {entry={en="allowed"}}' $harness.root $harness.pin
         Assert-RuntimeBeExactly ($allowed.succeeded) $true
@@ -285,8 +503,11 @@ return {entry={en=first .. "/" .. second}}
         Assert-RuntimeBeExactly ($readUnknown.blockers[0].code) $rawUnknown.blockers[0].code
         Assert-RuntimeBeExactly ($readUnknown.blockers[0].key) $rawUnknown.blockers[0].key
 
+        $mainAbsent = Run-GameSourceLua 'return rawget(_G, "Pad1")' $harness.root $harness.pin
+        Assert-RuntimeBeExactly ($mainAbsent.blockers[0].code) 'execution_absent_engine_global'
+        Assert-RuntimeBeExactly ($mainAbsent.blockers[0].key) 'Pad1'
+
         $unsupportedCases = @(
-            @{ name='main chunk'; source='return rawget(_G, "Pad1")' },
             @{ name='extra argument'; source='return require("scripts/testmods/rawget_extra_argument")' },
             @{ name='non-string key'; source='return require("scripts/testmods/rawget_non_string_key")' },
             @{ name='other protected value'; source='return rawget(Application, "warning")' }

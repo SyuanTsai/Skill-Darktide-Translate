@@ -109,6 +109,33 @@ Describe 'Lua localization execution host checks' {
         }
     }
 
+    It 'UnitT12009_Rejects malformed call-time pure declarations' {
+        foreach ($case in @('missing','not-array','duplicate','unknown','wrong-file','bad-hash','extra-field')) {
+            $pin = Get-Content -LiteralPath "$PSScriptRoot/fixtures/game-source-pin.json" -Raw | ConvertFrom-Json -AsHashtable
+            switch ($case) {
+                'missing' { $null = $pin.Remove('callTimePureFunctions') }
+                'not-array' { $pin.callTimePureFunctions = @{} }
+                'duplicate' { $pin.callTimePureFunctions += $pin.callTimePureFunctions[0] }
+                'unknown' { $pin.callTimePureFunctions[0]['function'] = 'Color.anything' }
+                'wrong-file' { $pin.callTimePureFunctions[0].file = 'scripts/foundation/utilities/string.lua' }
+                'bad-hash' { $pin.callTimePureFunctions[0].sha256 = 'not-a-sha256' }
+                'extra-field' { $pin.callTimePureFunctions[0]['unexpected'] = $true }
+            }
+            InModuleScope LuaLocalizationExecution -Parameters @{ Pin = $pin; Case = $case } {
+                { Get-LuaExecutionGameSourceBindings $Pin $null } | Should -Throw '*execution_invalid_binding*' -Because $Case
+            }
+        }
+    }
+
+    It 'UnitT12010_Disables all pure declarations when one pinned hash differs' {
+        $pin = Get-Content -LiteralPath "$PSScriptRoot/fixtures/game-source-pin.json" -Raw | ConvertFrom-Json -AsHashtable
+        $pin.callTimePureFunctions[1].sha256 = '0' * 64
+        InModuleScope LuaLocalizationExecution -Parameters @{ Pin = $pin } {
+            $bindings = Get-LuaExecutionGameSourceBindings $Pin $null
+            @($bindings.pureFunctions).Count | Should -Be 0
+        }
+    }
+
     # Scenario: A CRLF checkout matches the LF pinned digest after normalization.
     # Purpose: Pass the verified normalized buffer to Lua, not the original checkout bytes.
     It 'UnitT12001_Loads the exact CRLF-normalized buffer that passed SHA-256' {

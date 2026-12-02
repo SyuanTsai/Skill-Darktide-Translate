@@ -12,9 +12,13 @@ suite.format = function(name, value)
     value[2][1] = -1
     return name .. ":" .. tostring(original)
 end
+suite.format_readonly = function(name, value)
+    return name .. ":" .. tostring(value[2][1])
+end
 suite.mutate = function() suite.state.value = 2 end
 suite.get_hidden = function() return hidden end
 suite.mutate_hidden = function() hidden.value = 2 end
+suite.rebind_hidden = function() hidden = { value = 1 } end
 suite.replace_state = function() suite.state = { value = 1 } end
 suite.replace_color = function() Color = { list = { "red", "blue" } } end
 suite.order = function()

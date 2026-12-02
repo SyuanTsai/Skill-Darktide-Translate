@@ -3016,6 +3016,386 @@ return loc
         }
     }
     BeforeEach { Set-LocalizationExecutionTestContext -Engine $fixtureEngine -Pin $gameSourcePin }
+
+    # Each expression is tokenized independently of symbolic reconstruction.
+    It 'InterT743Fix8bF1_Requires execution for nested mod localize calls' {
+        $expressions = @(
+            'string.upper(mod:localize("k"))',
+            'mod:localize("k") .. string.upper("x")',
+            'helper(mod : localize("k"))',
+            'helper(mod : localize "k")',
+            ('mod:localize("k")' + (' .. "x"' * 30))
+        )
+        foreach ($expression in $expressions) {
+            $source = 'local mod=get_mod("m"); if not mod then return end; return {entry={en=' + $expression + ',["zh-tw"]="saved"}}'
+            $parsed = Read-ExecutionSource $source
+            $coverage = Get-LocalizationSourceCoverage $parsed.doc $null
+            $coverage.keyPathsProven | Should -BeFalse -Because $expression
+            if ($parsed.doc.units.Count) { $coverage.blockedReasons | Should -Contain 'document_prelude_unproven' }
+            else { ($coverage.blockedReasons -join ';') | Should -Match 'unproven_source_fields' }
+        }
+        $literal = Read-ExecutionSource 'return {entry={en="literal mod:localize(''k'')"}}'
+        (Get-LocalizationSourceCoverage $literal.doc $null).blockedReasons | Should -Not -Contain 'document_prelude_unproven'
+    }
+
+    # The fixture is wholly synthetic and pinned only for this test.
+    It 'InterT743Fix8bF2_Preserves internal game calls and argument mutations' {
+        $pin = $gameSourcePin | ConvertTo-Json -Depth 30 -Compress | ConvertFrom-Json -AsHashtable
+        $path = 'scripts/testmods/fix8b.lua'
+        $bytes = [IO.File]::ReadAllBytes((Join-Path $gameSourceRoot $path))
+        $pin.files[$path] = [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($bytes)).ToLowerInvariant()
+        $cases = @(
+            @{ source='local a=require("scripts/testmods/fix8b"); return {entry={en=a.split()}}'; expected='2:a:changed' },
+            @{ source='local a=require("scripts/testmods/fix8b"); return {entry={en=a.split_table()[1]}}'; expected='a' },
+            @{ source='local a=require("scripts/testmods/fix8b"); return {entry={en=a.callback()}}'; expected='function' }
+        )
+        foreach ($case in $cases) {
+            $run = Invoke-GameSourceExecution $case.source $gameSourceRoot $pin
+            $run.succeeded | Should -BeTrue -Because ($run.blockers | ConvertTo-Json -Compress)
+            $run.output.units['return/entry'].en | Should -BeExactly $case.expected
+        }
+    }
+
+    It 'InterT743Fix8bF3_Rejects truth and length observations of main stub globals' {
+        foreach ($source in @('return {entry={en=Application and "leaked" or "absent"}}',
+                              'return {entry={en=tostring(#Application)}}')) {
+            $run = Invoke-GameSourceExecution $source
+            $run.succeeded | Should -BeFalse
+            $run.blockers[0].code | Should -BeExactly 'execution_unbound_global'
+            $run.blockers[0].key | Should -BeExactly 'Application'
+        }
+    }
+
+    It 'InterT743Fix8bF5_Rejects changed final translation in locale-resolved rows' {
+        $oldSource = 'local InputUtils=require("scripts/managers/input/input_utils"); local loc={entry={en=Localize("loc_a")}}; loc.entry["zh-tw"]="saved"; return loc'
+        $newSource = 'local InputUtils=require("scripts/managers/input/input_utils"); local loc={entry={en=Localize("loc_a")}}; return loc'
+        $old = Read-ExecutionSource $oldSource
+        $new = Read-ExecutionSource $newSource
+        Set-LocalizationExecutionPair $old.doc $new.doc $old.bytes $new.bytes $null @gameSourceRuntime
+        $decision = Get-LocalizationExecutionDecision $old.doc.units[0] $new.doc.units[0]
+        $decision.changeType | Should -BeExactly 'localized_source'
+        $decision.action | Should -BeExactly 'BLOCKED'
+        $decision.blockedReason | Should -BeExactly 'execution_translation_postprocess_changed:entry'
+        $newWithTranslation = Read-ExecutionSource $oldSource
+        Set-LocalizationExecutionPair $newWithTranslation.doc $newWithTranslation.doc $newWithTranslation.bytes $newWithTranslation.bytes $null @gameSourceRuntime
+        $newDecision = Get-LocalizationExecutionDecision $null $newWithTranslation.doc.units[0]
+        $newDecision.action | Should -Not -BeExactly 'NONE'
+    }
+
+    It 'InterT743Fix8bF6_Rejects reading missing game stub members' {
+        $pin = $gameSourcePin | ConvertTo-Json -Depth 30 -Compress | ConvertFrom-Json -AsHashtable
+        $path = 'scripts/testmods/fix8b.lua'
+        $bytes = [IO.File]::ReadAllBytes((Join-Path $gameSourceRoot $path))
+        $pin.files[$path] = [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($bytes)).ToLowerInvariant()
+        foreach ($method in @('read_missing_stub','call_missing_stub')) {
+            $run = Invoke-GameSourceExecution ('local a=require("scripts/testmods/fix8b"); return {entry={en=a.' + $method + '()}}') $gameSourceRoot $pin
+            $run.succeeded | Should -BeFalse
+            $run.blockers[0].code | Should -BeExactly 'execution_unsupported_call'
+            $run.blockers[0].key | Should -BeExactly 'Application.user_setting'
+        }
+    }
+
+    It 'InterT743Fix8bF7_Rejects a tampered generated row on idempotent New' {
+        $source = New-GeneratedGameSource
+        $fixture = New-ExecutionCoverageFixture $source $source
+        $null = & (Join-Path $scripts 'New-LocalizationWorkset.ps1') @fixture @gameSourceWorksetRuntime -PassThru
+        $null = & (Join-Path $scripts 'Apply-LocalizationWorkset.ps1') -WorksetPath $fixture.OutputPath @gameSourceWorksetRuntime -PassThru
+        $workset = Get-Content -LiteralPath $fixture.OutputPath -Raw | ConvertFrom-Json -AsHashtable
+        $generated = $workset.units | Where-Object changeType -CEQ 'generated_unchanged_untranslated' | Select-Object -First 1
+        $generated.new.executionEn = 'Tampered generated value'
+        $workset.immutableContractSha256 = Get-ImmutableWorksetContractSha256 $workset
+        Save-ExecutionCoverageWorkset $workset $fixture.OutputPath
+        { & (Join-Path $scripts 'New-LocalizationWorkset.ps1') @fixture @gameSourceWorksetRuntime -PassThru } | Should -Throw '*execution_unit_without_static_location*'
+        $workset.status = 'applying'
+        $workset.apply.status = 'pending'
+        $workset.immutableContractSha256 = Get-ImmutableWorksetContractSha256 $workset
+        Save-ExecutionCoverageWorkset $workset $fixture.OutputPath
+        { & (Join-Path $scripts 'New-LocalizationWorkset.ps1') @fixture @gameSourceWorksetRuntime -PassThru } | Should -Throw '*execution_unit_without_static_location*'
+    }
+
+    It 'InterT743Fix8bArguments_Preserves a game function mutation or blocks it' {
+        $pin = $gameSourcePin | ConvertTo-Json -Depth 30 -Compress | ConvertFrom-Json -AsHashtable
+        $path = 'scripts/testmods/fix8b.lua'
+        $bytes = [IO.File]::ReadAllBytes((Join-Path $gameSourceRoot $path))
+        $pin.files[$path] = [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($bytes)).ToLowerInvariant()
+        $source = 'local a=require("scripts/testmods/fix8b"); local info={}; a.fill(info); return {entry={en=info.main or "missing"}}'
+        $run = Invoke-GameSourceExecution $source $gameSourceRoot $pin
+        if ($run.succeeded) { $run.output.units['return/entry'].en | Should -BeExactly 'keyboard_a' }
+        else { $run.blockers[0].code | Should -BeExactly 'execution_game_argument_mutated' }
+        $generatedSource = 'local a=require("scripts/testmods/fix8b"); local info={}; a.fill(info); local loc={}; loc[info.main]={en="created"}; return loc'
+        $old = Read-ExecutionSource $generatedSource
+        $new = Read-ExecutionSource $generatedSource
+        Set-LocalizationExecutionTestContext -Engine $fixtureEngine -Pin $pin
+        Set-LocalizationExecutionPair $old.doc $new.doc $old.bytes $new.bytes $null @gameSourceRuntime
+        $new.doc.Contains('executionProof') | Should -BeFalse
+        $new.doc.executionFailure | Should -Match '^execution_game_argument_mutated:'
+        (Get-LocalizationSourceCoverage $new.doc $null $old.doc).keyPathsProven | Should -BeFalse
+    }
+
+    It 'InterT743Fix8bAbsent_Rejects late access and tainted device tables' {
+        $pin = $gameSourcePin | ConvertTo-Json -Depth 30 -Compress | ConvertFrom-Json -AsHashtable
+        $path = 'scripts/testmods/fix8b_absent.lua'
+        $bytes = [IO.File]::ReadAllBytes((Join-Path $gameSourceRoot $path))
+        $pin.files[$path] = [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($bytes)).ToLowerInvariant()
+        $preloadPin = $pin | ConvertTo-Json -Depth 30 -Compress | ConvertFrom-Json -AsHashtable
+        $preloadPin.preload += $path
+        $loadOnly = Invoke-GameSourceExecution 'return {entry={en="loaded"}}' $gameSourceRoot $preloadPin
+        $loadOnly.succeeded | Should -BeTrue -Because 'the listed global is allowed to be absent during loading'
+        foreach ($suffix in @('a.late_absent()', 'a.devices.keyboard', 'a.read_device()')) {
+            $run = Invoke-GameSourceExecution ('local a=require("scripts/testmods/fix8b_absent"); local v=' + $suffix + '; return {entry={en=tostring(v)}}') $gameSourceRoot $pin
+            $run.succeeded | Should -BeFalse -Because $suffix
+            $run.blockers[0].code | Should -BeExactly 'execution_absent_engine_global'
+            $run.blockers[0].key | Should -BeExactly 'Pad1'
+        }
+        $latePath = 'scripts/testmods/fix8b_late_absent.lua'
+        $lateBytes = [IO.File]::ReadAllBytes((Join-Path $gameSourceRoot $latePath))
+        $pin.files[$latePath] = [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($lateBytes)).ToLowerInvariant()
+        foreach ($source in @('return {entry={en=tostring(rawget(_G,"Pad1"))}}',
+                             'return {entry={en=tostring(_G.Pad1)}}',
+                             'return {entry={en=tostring(Pad1)}}',
+                             'local a=require("scripts/testmods/fix8b_late_absent"); return {entry={en=tostring(a.read())}}')) {
+            $run = Invoke-GameSourceExecution $source $gameSourceRoot $pin
+            $run.succeeded | Should -BeFalse -Because $source
+            $run.blockers[0].code | Should -BeExactly 'execution_absent_engine_global'
+            $run.blockers[0].key | Should -BeExactly 'Pad1'
+        }
+    }
+
+    It 'InterT743Fix8cAbsent_Allows independent functions while retaining taint propagation' {
+        $pin = $gameSourcePin | ConvertTo-Json -Depth 30 -Compress | ConvertFrom-Json -AsHashtable
+        foreach ($path in @('scripts/testmods/fix8b_absent.lua', 'scripts/testmods/fix8c_dependent.lua')) {
+            $bytes = [IO.File]::ReadAllBytes((Join-Path $gameSourceRoot $path))
+            $pin.files[$path] = [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($bytes)).ToLowerInvariant()
+        }
+        foreach ($source in @(
+            'local a=require("scripts/testmods/fix8b_absent"); return {entry={en=a.independent()}}',
+            'require("scripts/testmods/fix8b_absent"); return {entry={en=tostring(Color.red(255,true)[1])}}'
+        )) {
+            $run = Invoke-GameSourceExecution $source $gameSourceRoot $pin
+            $run.succeeded | Should -BeTrue -Because ($run.blockers | ConvertTo-Json -Compress)
+        }
+        foreach ($source in @(
+            'local a=require("scripts/testmods/fix8b_absent"); return {entry={en=tostring(a.read_device())}}',
+            'local a=require("scripts/testmods/fix8c_dependent"); return {entry={en=tostring(a.data.nested.keyboard)}}',
+            'local a=require("scripts/testmods/fix8c_dependent"); return {entry={en=tostring(a.read())}}'
+        )) {
+            $run = Invoke-GameSourceExecution $source $gameSourceRoot $pin
+            $run.succeeded | Should -BeFalse
+            $run.blockers[0].code | Should -BeExactly 'execution_absent_engine_global'
+            $run.blockers[0].key | Should -BeExactly 'Pad1'
+        }
+    }
+
+    It 'InterT743Fix8cPure_Hash mismatch invalidates the entire function list' {
+        $root = New-GameSourceFixtureRoot
+        $pin = $gameSourcePin | ConvertTo-Json -Depth 30 -Compress | ConvertFrom-Json -AsHashtable
+        $colorPath = 'scripts/foundation/utilities/color.lua'
+        $inputPath = 'scripts/managers/input/input_utils.lua'
+        $bytes = [Text.UTF8Encoding]::new($false).GetBytes('Color={list={"red"}}; Color.red=function(n) if n==1 then Color.list[1]="changed" else Color.list[1]="red" end; return n end; return Color')
+        [IO.File]::WriteAllBytes((Join-Path $root $colorPath), $bytes)
+        $pin.files[$colorPath] = [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($bytes)).ToLowerInvariant()
+        $pin.callTimePureFunctions = @(
+            @{ function='Color.<list-member>'; file=$colorPath; sha256=$pin.files[$colorPath] },
+            @{ function='InputUtils.apply_color_to_input_text'; file=$inputPath; sha256=$pin.files[$inputPath] }
+        )
+        $source = 'Color.red(1); local x=Color.list[1]; Color.red(2); return {entry={en=x}}'
+        $valid = Invoke-GameSourceExecution $source $root $pin
+        $valid.succeeded | Should -BeTrue -Because ($valid.blockers | ConvertTo-Json -Compress)
+        $valid.output.units['return/entry'].en | Should -BeExactly 'changed'
+        Set-LocalizationExecutionTestContext -Engine $fixtureEngine -Pin $pin -VerifyPureCalls
+        $verified = Invoke-LuaLocalizationExecution -Bytes ([Text.Encoding]::UTF8.GetBytes($source)) -GameSourceRoot $root @runtime
+        $verified.succeeded | Should -BeFalse
+        $verified.blockers[0].code | Should -BeExactly 'execution_game_data_mutated'
+        $verified.selfTestEvidence.pureMutations | Should -Be 1
+        $pin.callTimePureFunctions[1].sha256 = '0' * 64
+        $invalid = Invoke-GameSourceExecution $source $root $pin
+        $invalid.succeeded | Should -BeFalse
+        $invalid.blockers[0].code | Should -BeExactly 'execution_game_data_mutated'
+    }
+
+    It 'InterT743Fix8cPure_Evidence mode rejects a tainted upvalue' {
+        $root = New-GameSourceFixtureRoot
+        $pin = $gameSourcePin | ConvertTo-Json -Depth 30 -Compress | ConvertFrom-Json -AsHashtable
+        $path = 'scripts/managers/input/input_utils.lua'
+        $bytes = [Text.UTF8Encoding]::new($false).GetBytes('local absent=rawget(_G,"Pad1"); local devices={value=absent}; return {apply_color_to_input_text=function(text,color) return devices.value and text or "absent" end}')
+        [IO.File]::WriteAllBytes((Join-Path $root $path), $bytes)
+        $pin.files[$path] = [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($bytes)).ToLowerInvariant()
+        $pin.callTimePureFunctions[1].sha256 = $pin.files[$path]
+        $source = 'local a=require("scripts/managers/input/input_utils"); return {entry={en=a.apply_color_to_input_text("x",{})}}'
+        $normal = Invoke-GameSourceExecution $source $root $pin
+        $normal.succeeded | Should -BeTrue -Because ($normal.blockers | ConvertTo-Json -Compress)
+        Set-LocalizationExecutionTestContext -Engine $fixtureEngine -Pin $pin -VerifyPureCalls
+        $verified = Invoke-LuaLocalizationExecution -Bytes ([Text.Encoding]::UTF8.GetBytes($source)) -GameSourceRoot $root @runtime
+        $verified.succeeded | Should -BeFalse
+        $verified.blockers[0].code | Should -BeExactly 'execution_absent_engine_global'
+        $verified.blockers[0].key | Should -BeExactly 'Pad1'
+        $verified.selfTestEvidence.pureTaintedTouches | Should -Be 1
+    }
+
+    It 'InterT743Fix8cAbsent_Independent string helper does not inherit driver state taint' {
+        $root = New-GameSourceFixtureRoot
+        $pin = $gameSourcePin | ConvertTo-Json -Depth 30 -Compress | ConvertFrom-Json -AsHashtable
+        foreach ($entry in @(
+            @{ path='scripts/foundation/utilities/string.lua'; code='local helpers=string; string.trim=function(value) return helpers.sub(value,1) end; return {}' },
+            @{ path='scripts/testmods/fix8b_absent.lua'; code='local value=rawget(_G,"Pad1"); return {devices={value=value}}' }
+        )) {
+            $bytes = [Text.UTF8Encoding]::new($false).GetBytes($entry.code)
+            [IO.File]::WriteAllBytes((Join-Path $root $entry.path), $bytes)
+            $pin.files[$entry.path] = [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($bytes)).ToLowerInvariant()
+        }
+        $run = Invoke-GameSourceExecution 'require("scripts/testmods/fix8b_absent"); return {entry={en=string.trim("safe")}}' $root $pin
+        $run.succeeded | Should -BeTrue -Because ($run.blockers | ConvertTo-Json -Compress)
+        $run.output.units['return/entry'].en | Should -BeExactly 'safe'
+    }
+
+    It 'InterT743Fix8cPure_String entry is hash-bound and checked in evidence mode: <Method>' -TestCases @(
+        @{ Method='split' }
+        @{ Method='trim' }
+    ) {
+        param($Method)
+        $root = New-GameSourceFixtureRoot
+        $pin = $gameSourcePin | ConvertTo-Json -Depth 30 -Compress | ConvertFrom-Json -AsHashtable
+        $path = 'scripts/foundation/utilities/string.lua'
+        $code = 'string.' + $Method + '=function(s) if s=="1" then Color.list[1]="changed" else Color.list[1]="red" end; return s end; return {}'
+        $bytes = [Text.UTF8Encoding]::new($false).GetBytes($code)
+        [IO.File]::WriteAllBytes((Join-Path $root $path), $bytes)
+        $pin.files[$path] = [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($bytes)).ToLowerInvariant()
+        foreach ($entry in $pin.callTimePureFunctions) {
+            if ($entry.file -ceq $path) { $entry.sha256 = $pin.files[$path] }
+        }
+        $source = 'string.' + $Method + '("1"); local x=Color.list[1]; string.' + $Method + '("2"); return {entry={en=x}}'
+        $normal = Invoke-GameSourceExecution $source $root $pin
+        $normal.succeeded | Should -BeTrue -Because ($normal.blockers | ConvertTo-Json -Compress)
+        Set-LocalizationExecutionTestContext -Engine $fixtureEngine -Pin $pin -VerifyPureCalls
+        $verified = Invoke-LuaLocalizationExecution -Bytes ([Text.Encoding]::UTF8.GetBytes($source)) -GameSourceRoot $root @runtime
+        $verified.blockers[0].code | Should -BeExactly 'execution_game_data_mutated'
+    }
+
+    It 'InterT743Fix8cPure_Evidence mode checks 600 short-lived pure results within budget' {
+        $root = New-GameSourceFixtureRoot
+        $pin = $gameSourcePin | ConvertTo-Json -Depth 30 -Compress | ConvertFrom-Json -AsHashtable
+        $path = 'scripts/foundation/utilities/color.lua'
+        $code = 'Color={list={"red"}}; Color.red=function(alpha,as_array) return {alpha,0,0,alpha} end; for i=1,500 do local n="c"..i; local rgb={i,2,3,4}; Color.list[#Color.list+1]=n; Color[n]=function() return {rgb[1],rgb[2],rgb[3],rgb[4]} end end; return Color'
+        $bytes = [Text.UTF8Encoding]::new($false).GetBytes($code)
+        [IO.File]::WriteAllBytes((Join-Path $root $path), $bytes)
+        $pin.files[$path] = [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($bytes)).ToLowerInvariant()
+        $pin.callTimePureFunctions[0].sha256 = $pin.files[$path]
+        $source = @'
+local input=require("scripts/managers/input/input_utils")
+local loc={}
+for i=1,600 do
+    local color=Color.red(255,true)
+    local tokens=string.split("a|b","|")
+    local value=string.trim(tokens[1])
+    loc["row"..i]={en=input.apply_color_to_input_text(value,color)}
+end
+return loc
+'@
+        Set-LocalizationExecutionTestContext -Engine $fixtureEngine -Pin $pin -VerifyPureCalls
+        $run = Invoke-LuaLocalizationExecution -Bytes ([Text.Encoding]::UTF8.GetBytes($source)) -GameSourceRoot $root @runtime
+        $run.succeeded | Should -BeTrue -Because ($run.blockers | ConvertTo-Json -Compress)
+        $run.output.selfTestEvidence.pureCalls | Should -Be 2400
+        $run.output.selfTestEvidence.pureMutations | Should -Be 0
+        $run.output.selfTestEvidence.pureTaintedTouches | Should -Be 0
+    }
+
+    It 'InterT743Fix8cPure_Keeps live snapshots and proxy identity through collection' {
+        $prefix = 'local api=require("scripts/testmods/proxy_suite"); local p=api.get_hidden(); for i=1,80 do Color.red(255,true) end; '
+        $identity = Invoke-GameSourceExecution ($prefix + 'assert(api.get_hidden()==p); return {entry={en="ok"}}')
+        $identity.succeeded | Should -BeTrue -Because ($identity.blockers | ConvertTo-Json -Compress)
+        $mutated = Invoke-GameSourceExecution ($prefix + 'p=nil; api.mutate_hidden(); return {entry={en="bad"}}')
+        $mutated.blockers[0].code | Should -BeExactly 'execution_game_data_mutated'
+    }
+
+    It 'InterT743Fix8cF4_Rejects mutation or rebinding of a game closure table: <Body>' -TestCases @(
+        @{Body='api.mutate_hidden(); local v=api.get_hidden(); local ignored=v.value'}
+        @{Body='api.rebind_hidden()'}
+    ) {
+        param($Body)
+        $source = 'local api=require("scripts/testmods/proxy_suite"); ' + $Body + '; return {entry={en="ok"}}'
+        $run = Invoke-GameSourceExecution $source
+        $run.succeeded | Should -BeFalse
+        $run.blockers[0].code | Should -BeExactly 'execution_game_data_mutated'
+    }
+
+    It 'InterT743Fix8cPure_Retains partial evidence when execution is blocked' {
+        $source = 'local c=Color.red(255,true); return {entry={en=tostring(Pad1)}}'
+        Set-LocalizationExecutionTestContext -Engine $fixtureEngine -Pin $gameSourcePin -VerifyPureCalls
+        $run = Invoke-LuaLocalizationExecution -Bytes ([Text.Encoding]::UTF8.GetBytes($source)) -GameSourceRoot $gameSourceRoot @runtime
+        $run.blockers[0].code | Should -BeExactly 'execution_absent_engine_global'
+        $run.selfTestEvidence.pureCalls | Should -Be 1
+        $run.selfTestEvidence.pureMutations | Should -Be 0
+        $run.selfTestEvidence.pureTaintedTouches | Should -Be 0
+    }
+
+    It 'InterT743Fix8cPure_Evidence counts nested pure game calls' {
+        $root = New-GameSourceFixtureRoot
+        $pin = $gameSourcePin | ConvertTo-Json -Depth 30 -Compress | ConvertFrom-Json -AsHashtable
+        $colorPath = 'scripts/foundation/utilities/color.lua'
+        $modulePath = 'scripts/testmods/fix8c_nested.lua'
+        foreach ($entry in @(
+            @{ path=$colorPath; code='Color={list={"red"}}; Color.red=function() Color.list[1]="changed"; return "ok" end; return Color' },
+            @{ path=$modulePath; code='return {run=function() local value=Color.red(); return value end}' }
+        )) {
+            $bytes = [Text.UTF8Encoding]::new($false).GetBytes($entry.code)
+            [IO.File]::WriteAllBytes((Join-Path $root $entry.path), $bytes)
+            $pin.files[$entry.path] = [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($bytes)).ToLowerInvariant()
+        }
+        $pin.callTimePureFunctions[0].sha256 = $pin.files[$colorPath]
+        Set-LocalizationExecutionTestContext -Engine $fixtureEngine -Pin $pin -VerifyPureCalls
+        $source = 'local a=require("scripts/testmods/fix8c_nested"); a.run(); return {entry={en="ok"}}'
+        $run = Invoke-LuaLocalizationExecution -Bytes ([Text.Encoding]::UTF8.GetBytes($source)) -GameSourceRoot $root @runtime
+        $run.blockers[0].code | Should -BeExactly 'execution_game_data_mutated'
+        $run.selfTestEvidence.pureCalls | Should -Be 1
+        $run.selfTestEvidence.pureMutations | Should -Be 1
+    }
+
+    It 'InterT743Fix8cPure_Evidence mode cannot authorize a workset proof' {
+        $old = Read-ExecutionSource 'return {entry={en=Localize("loc_x"),["zh-tw"]="saved"}}'
+        $new = Read-ExecutionSource 'local t=require("scripts/utilities/ui/text"); return {entry={en=Localize("loc_x")}}'
+        Set-LocalizationExecutionTestContext -Engine $fixtureEngine -Pin $gameSourcePin -VerifyPureCalls
+        Set-LocalizationExecutionPair $old.doc $new.doc $old.bytes $new.bytes $null @gameSourceRuntime
+        $new.doc.Contains('executionProof') | Should -BeFalse
+        $new.doc.executionFailure | Should -BeExactly 'execution_invalid_binding'
+    }
+
+    It 'InterT743Fix8cF4_Rejects rebinding a protected game upvalue' {
+        $root = New-GameSourceFixtureRoot
+        $pin = $gameSourcePin | ConvertTo-Json -Depth 30 -Compress | ConvertFrom-Json -AsHashtable
+        $path = 'scripts/testmods/fix8c_upvalue.lua'
+        $bytes = [Text.UTF8Encoding]::new($false).GetBytes('local helper=string; return {swap=function() helper={} end}')
+        [IO.File]::WriteAllBytes((Join-Path $root $path), $bytes)
+        $pin.files[$path] = [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($bytes)).ToLowerInvariant()
+        $run = Invoke-GameSourceExecution 'local a=require("scripts/testmods/fix8c_upvalue"); a.swap(); return {entry={en="ok"}}' $root $pin
+        $run.succeeded | Should -BeFalse
+        $run.blockers[0].code | Should -BeExactly 'execution_game_data_mutated'
+    }
+
+    It 'InterT743Fix8bF8_Rejects indirect writes to nested proxy values' {
+        $prefix = 'local api=require("scripts/testmods/proxy_suite"); local a=api.make(3); '
+        foreach ($extract in @(
+            'local v=select(2,next(a,1)); v[1]=9',
+            'for k,v in pairs(a) do if k==2 then v[1]=9 end end',
+            'for k,v in ipairs(a) do if k==2 then v[1]=9 end end',
+            'local v=unpack(a,2,2); v[1]=9',
+            'local v=rawget(a,2); v[1]=9',
+            'local function write(v) v[1]=9 end; write(a[2])'
+        )) {
+            $run = Invoke-GameSourceExecution ($prefix + $extract + '; return {entry={en="bad"}}')
+            $run.succeeded | Should -BeFalse -Because $extract
+            $run.blockers[0].code | Should -BeExactly 'execution_game_data_mutated'
+        }
+        $meta = Invoke-GameSourceExecution ($prefix + 'setmetatable({},a); return {entry={en="bad"}}')
+        $meta.succeeded | Should -BeFalse
+        $meta.blockers[0].code | Should -BeExactly 'execution_unsupported_call'
+        foreach ($call in @('table.move(a,1,1,1)', 'table.clear(a)', 'table.foreach(a,function() end)',
+                            'table.foreachi(a,function() end)', 'table.getn(a)', 'table.maxn(a)')) {
+            $run = Invoke-GameSourceExecution ($prefix + $call + '; return {entry={en="bad"}}')
+            $run.succeeded | Should -BeFalse -Because $call
+            $run.blockers[0].code | Should -BeIn @('execution_unsupported_call','execution_game_data_mutated')
+        }
+    }
+
     # Scenario: NEW inspects a proxy or constructs the old symbolic marker as guest text.
     # Purpose: Neither side may gain proof or lose document blockers from this pair.
     It 'InterT00_Preserves blockers on protected observations and forged English' {
@@ -3396,6 +3776,78 @@ return {entry={en=Localize("loc_entry")}}
             Should -Not -Throw
     }
 
+    # Scenario: A loaded game's state changes across an external call boundary.
+    # Purpose: Replay actual LuaJIT checks of identities, metatables and data.
+    It 'InterT743F4_Rejects observable game mutations: <Method>' -TestCases @(
+        @{ Method='raw_set' }
+        @{ Method='raw_set_string' }
+        @{ Method='raw_set_global' }
+        @{ Method='replace_metatable' }
+        @{ Method='change_metatable_persistent' }
+        @{ Method='replace_string' }
+        @{ Method='replace_global' }
+        @{ Method='add_key' }
+        @{ Method='peek_after_set' }
+        @{ Method='add_remove_with_call' }
+    ) {
+        param($Method)
+        $fixturePath = 'scripts/testmods/freeze_fix8.lua'
+        $bytes = [IO.File]::ReadAllBytes((Join-Path $gameSourceRoot $fixturePath))
+        $pin = $gameSourcePin | ConvertTo-Json -Depth 30 -Compress | ConvertFrom-Json -AsHashtable
+        $pin.files[$fixturePath] = [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($bytes)).ToLowerInvariant()
+        $source = 'local a=require("scripts/testmods/freeze_fix8"); pcall(a.' + $Method + '); return {entry={en="ok"}}'
+        $run = Invoke-GameSourceExecution $source $gameSourceRoot $pin
+        $run.succeeded | Should -BeFalse -Because $Method
+        $run.blockers[0].code | Should -BeExactly 'execution_game_data_mutated' -Because $Method
+    }
+
+    # These writes leave an identical snapshot at both call boundaries.
+    It 'InterT743F4_Documents the A4 snapshot limitation: <Method>' -TestCases @(
+        @{ Method='restore' }
+        @{ Method='same_value' }
+        @{ Method='new_key' }
+        @{ Method='change_metatable' }
+    ) {
+        param($Method)
+        $fixturePath = 'scripts/testmods/freeze_fix8.lua'
+        $bytes = [IO.File]::ReadAllBytes((Join-Path $gameSourceRoot $fixturePath))
+        $pin = $gameSourcePin | ConvertTo-Json -Depth 30 -Compress | ConvertFrom-Json -AsHashtable
+        $pin.files[$fixturePath] = [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($bytes)).ToLowerInvariant()
+        $run = Invoke-GameSourceExecution ('local a=require("scripts/testmods/freeze_fix8"); a.' + $Method + '(); return {entry={en="ok"}}') $gameSourceRoot $pin
+        $run.succeeded | Should -BeTrue -Because ($run.blockers | ConvertTo-Json -Compress)
+    }
+
+    It 'InterT743F4_Rejects a key added before a later call removes it' {
+        $fixturePath = 'scripts/testmods/freeze_fix8.lua'
+        $bytes = [IO.File]::ReadAllBytes((Join-Path $gameSourceRoot $fixturePath))
+        $pin = $gameSourcePin | ConvertTo-Json -Depth 30 -Compress | ConvertFrom-Json -AsHashtable
+        $pin.files[$fixturePath] = [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($bytes)).ToLowerInvariant()
+        $run = Invoke-GameSourceExecution 'local a=require("scripts/testmods/freeze_fix8"); a.add_key(); a.remove_key(); return {entry={en="ok"}}' $gameSourceRoot $pin
+        $run.succeeded | Should -BeFalse
+        $run.blockers[0].code | Should -BeExactly 'execution_game_data_mutated'
+    }
+
+    It 'InterT743F4_Preserves native game table observations across freezing' {
+        $fixturePath = 'scripts/testmods/freeze_fix8.lua'
+        $bytes = [IO.File]::ReadAllBytes((Join-Path $gameSourceRoot $fixturePath))
+        $pin = $gameSourcePin | ConvertTo-Json -Depth 30 -Compress | ConvertFrom-Json -AsHashtable
+        $pin.files[$fixturePath] = [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($bytes)).ToLowerInvariant()
+        $run = Invoke-GameSourceExecution 'local a=require("scripts/testmods/freeze_fix8"); assert(a.observe() == a.before); return {entry={en="ok"}}' $gameSourceRoot $pin
+        $run.succeeded | Should -BeTrue -Because ($run.blockers | ConvertTo-Json -Compress)
+        $run.output.units['return/entry'].en | Should -BeExactly 'ok'
+    }
+
+    It 'InterT743F4_Rejects temporary game writes before main reads and further game calls' {
+        $fixturePath = 'scripts/testmods/freeze_fix8.lua'
+        $bytes = [IO.File]::ReadAllBytes((Join-Path $gameSourceRoot $fixturePath))
+        $pin = $gameSourcePin | ConvertTo-Json -Depth 30 -Compress | ConvertFrom-Json -AsHashtable
+        $pin.files[$fixturePath] = [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($bytes)).ToLowerInvariant()
+        $source = 'local a=require("scripts/testmods/freeze_fix8"); a.set(9); local v=a.state.alpha; assert(a.peek()==v); a.set(1); return {entry={en=tostring(v)}}'
+        $run = Invoke-GameSourceExecution $source $gameSourceRoot $pin
+        $run.succeeded | Should -BeFalse
+        $run.blockers[0].code | Should -BeExactly 'execution_game_data_mutated'
+    }
+
     # Scenario: A large game list drives two function calls for every generated row.
     # Purpose: Record and replay all 600 rows within the existing interpreter budget.
     It 'InterT74306_Generates 600 game-derived rows within the execution budget' {
@@ -3404,7 +3856,7 @@ local api = require("scripts/testmods/proxy_suite")
 local loc = {}
 for i, name in ipairs(api.list) do
     local value = api.make(i)
-    loc[name] = { en = api.format(name, value) }
+    loc[name] = { en = api.format_readonly(name, value) }
 end
 return loc
 '@
@@ -3433,12 +3885,103 @@ for k, v in pairs(api.map) do p = p .. k .. v .. "," end
 local k = next(api.map)
 while k do n = n .. k .. api.map[k] .. ","; k = next(api.map, k) end
 assert(p == api.order() .. "," and n == api.order() .. ",")
-local value = api.make(7)
-assert(api.format("x", value) == "x:7" and value[1] == 7 and value[2][1] == 7)
 return {entry={en="ok"}}
 '@
         $run.succeeded | Should -BeTrue -Because ($run.blockers | ConvertTo-Json -Compress)
         $run.output.units['return/entry'].en | Should -BeExactly 'ok'
+    }
+
+    It 'InterT743Fix8c_Rejects mutation of game proxy arguments' {
+        $run = Invoke-GameSourceExecution 'local api=require("scripts/testmods/proxy_suite"); local value=api.make(7); api.format("x",value); return {entry={en=tostring(value[1])}}'
+        $run.succeeded | Should -BeFalse
+        $run.blockers[0].code | Should -BeExactly 'execution_game_argument_mutated'
+        $run.blockers[0].key | Should -BeExactly 'scripts/testmods/proxy_suite.lua.format'
+    }
+
+    # Snapshot comparisons cannot observe writes whose final argument value is unchanged.
+    It 'InterT743Fix8d_Documents unchanged proxy argument write limitation: <Method>' -TestCases @(
+        @{ Method='same' }
+        @{ Method='restore' }
+    ) {
+        param($Method)
+        $root = New-GameSourceFixtureRoot
+        $pin = $gameSourcePin | ConvertTo-Json -Depth 30 -Compress | ConvertFrom-Json -AsHashtable
+        $path = 'scripts/testmods/fix8c_arg_writes.lua'
+        $bytes = [Text.UTF8Encoding]::new($false).GetBytes('local data={value=7}; return {data=data,same=function(t) t.value=t.value end,restore=function(t) local v=t.value; t.value=9; t.value=v end}')
+        [IO.File]::WriteAllBytes((Join-Path $root $path), $bytes)
+        $pin.files[$path] = [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($bytes)).ToLowerInvariant()
+        $source = 'local a=require("scripts/testmods/fix8c_arg_writes"); a.' + $Method + '(a.data); return {entry={en=tostring(a.data.value)}}'
+        $run = Invoke-GameSourceExecution $source $root $pin
+        $run.succeeded | Should -BeTrue -Because ($run.blockers | ConvertTo-Json -Compress)
+        $run.blockers | Should -BeNullOrEmpty
+        $run.output.units['return/entry'].en | Should -BeExactly '7'
+    }
+
+    # Each argument copy, including nested copies, must match its pre-call snapshot.
+    It 'InterT743Fix8d_Rejects changed <Kind> argument copy: <Method>' -TestCases @(
+        foreach ($kind in @('proxy', 'mod')) {
+            foreach ($method in @('add', 'remove', 'change', 'nested', 'metatable', 'nested_metatable')) {
+                @{ Kind=$kind; Method=$method }
+            }
+        }
+    ) {
+        param($Kind, $Method)
+        $root = New-GameSourceFixtureRoot
+        $pin = $gameSourcePin | ConvertTo-Json -Depth 30 -Compress | ConvertFrom-Json -AsHashtable
+        $path = 'scripts/testmods/fix8d_arg_mutations.lua'
+        $code = 'local data={value=7,nested={value=7}}; return {data=data,add=function(t) t.added=1 end,remove=function(t) t.value=nil end,change=function(t) t.value=8 end,nested=function(t) t.nested.value=8 end,metatable=function(t) setmetatable(t,{}) end,nested_metatable=function(t) setmetatable(t.nested,{}) end}'
+        $bytes = [Text.UTF8Encoding]::new($false).GetBytes($code)
+        [IO.File]::WriteAllBytes((Join-Path $root $path), $bytes)
+        $pin.files[$path] = [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($bytes)).ToLowerInvariant()
+        $argument = if ($Kind -ceq 'proxy') { 'a.data' } else { '{value=7,nested={value=7}}' }
+        $source = 'local a=require("scripts/testmods/fix8d_arg_mutations"); a.' + $Method + '(' + $argument + '); return {entry={en="unreachable"}}'
+        $run = Invoke-GameSourceExecution $source $root $pin
+        $run.succeeded | Should -BeFalse
+        $run.blockers[0].code | Should -BeExactly 'execution_game_argument_mutated'
+        $run.blockers[0].key | Should -BeExactly ('scripts/testmods/fix8d_arg_mutations.lua.' + $Method)
+        $run.output | Should -BeNullOrEmpty
+    }
+
+    # A partial diagnostic run cannot prove later definitions or uncalled functions.
+    It 'InterT743Fix8d_Blocked execution never proves unexecuted localization paths' {
+        $source = @'
+local loc={}
+loc.before={en="before"}
+local function never_called()
+    local key="never_called"
+    loc[key]={en="inside uncalled function"}
+end
+local stopped=Localize("key", "unsupported extra argument")
+local after="after_stop"
+loc[after]={en="after blocker"}
+return loc
+'@
+        $control = $source.Replace('Localize("key", "unsupported extra argument")', '"allowed"')
+        $complete = Invoke-GameSourceExecution $control
+        $complete.succeeded | Should -BeTrue -Because ($complete.blockers | ConvertTo-Json -Compress)
+        @($complete.output.units.Keys) | Should -Contain 'return/before'
+        @($complete.output.units.Keys) | Should -Contain 'return/after_stop'
+        @($complete.output.units.Keys) | Should -Not -Contain 'return/never_called'
+
+        $run = Invoke-GameSourceExecution $source
+        $run.succeeded | Should -BeFalse
+        $run.blockers[0].code | Should -BeExactly 'execution_unsupported_call'
+        $run.blockers[0].key | Should -BeExactly 'Localize'
+        $run.output | Should -BeNullOrEmpty
+        $old = Read-ExecutionSource $source
+        $new = Read-ExecutionSource $source
+        Set-LocalizationExecutionPair $old.doc $new.doc $old.bytes $new.bytes $null @gameSourceRuntime
+        foreach ($doc in @($old.doc, $new.doc)) {
+            $doc.executionFailure | Should -BeExactly 'execution_unsupported_call:Localize'
+            $doc.Contains('executionProof') | Should -BeFalse
+            $doc.Contains('executionRows') | Should -BeFalse
+            $doc.Contains('executionGeneratedRows') | Should -BeFalse
+            @($doc.units | ForEach-Object key) | Should -Not -Contain 'after_stop'
+            @($doc.units | ForEach-Object key) | Should -Not -Contain 'never_called'
+        }
+        $coverage = Get-LocalizationSourceCoverage $new.doc $null $old.doc
+        $coverage.keyPathsProven | Should -BeFalse
+        $coverage.Contains('executionProof') | Should -BeFalse
     }
 
     # Scenario: A write is caught and then reverted by guest code.
@@ -3495,6 +4038,7 @@ return {entry={en="ok"}}
         $run = Invoke-GameSourceExecution @'
 local InputUtils = require("scripts/managers/input/input_utils")
 local again = require("scripts/managers/input/input_utils")
+assert(InputUtils.sequence() == 1 and again.sequence() == 2)
 local settings = require("scripts/ui/hud/elements/combat_feed/hud_element_combat_feed_settings")
 local words = string.split(string.trim(" one|two "), "|")
 local first = InputUtils.apply_color_to_input_text(words[1], Color.red(255, true))
@@ -3502,7 +4046,7 @@ local second = again.apply_color_to_input_text(words[2], Color.red(255, true))
 return { entry={en=first .. "/" .. second} }
 '@
         $run.succeeded | Should -BeTrue
-        $run.output.units['return/entry'].en | Should -BeExactly '[1]one/[2]two'
+        $run.output.units['return/entry'].en | Should -BeExactly '[1]one/[1]two'
         @($run.gameSource.files | ForEach-Object path) | Should -Be @(
             'scripts/foundation/utilities/string.lua',
             'scripts/foundation/utilities/color.lua',

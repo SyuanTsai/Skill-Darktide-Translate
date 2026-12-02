@@ -1000,7 +1000,23 @@ function Get-LocalizationExecutionDecision {
     $sourceExpression = if ($NewUnit.Contains('sourceExpression')) { $NewUnit.sourceExpression } else { $null }
     if (-not $oldHasZhTw -and -not $newHasZhTw -and
         $null -ne $sourceExpression -and [bool]$sourceExpression.isFullyLocaleResolvedExpression) {
-        return [ordered]@{ changeType = 'localized_source'; action = 'NONE'; blockedReason = $null }
+        if ($null -ne $OldUnit -and $OldUnit.Contains('executionValues') -and $NewUnit.Contains('executionValues')) {
+            if (-not (Test-LocalizationExecutionFinalRowsEqual $OldUnit.executionValues $NewUnit.executionValues 'zh-tw')) {
+                return [ordered]@{ changeType = 'localized_source'; action = 'BLOCKED';
+                    blockedReason = 'execution_translation_postprocess_changed:' + [string]$NewUnit.key }
+            }
+            return [ordered]@{ changeType = 'localized_source'; action = 'NONE'; blockedReason = $null }
+        }
+        $newHasFinalZhTw = $false
+        if ($NewUnit.Contains('executionValues') -and $null -ne $NewUnit.executionValues.final) {
+            $finalRow = $NewUnit.executionValues.final
+            $newHasFinalZhTw = if ($null -ne $finalRow.PSObject.Methods['ContainsKey']) {
+                $finalRow.ContainsKey('zh-tw')
+            } else { $finalRow.Contains('zh-tw') }
+        }
+        if (-not $newHasFinalZhTw) {
+            return [ordered]@{ changeType = 'localized_source'; action = 'NONE'; blockedReason = $null }
+        }
     }
     if (-not $NewUnit.Contains('executionEn')) { return }
     if ($null -eq $OldUnit) { $change = 'new_key'; $action = 'AI_REQUIRED' }

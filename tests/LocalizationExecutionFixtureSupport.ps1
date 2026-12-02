@@ -2,16 +2,16 @@
 # SPDX-License-Identifier: Apache-2.0
 
 function Set-LocalizationExecutionTestContext {
-    param([AllowNull()][object] $Engine, [AllowNull()][Collections.IDictionary] $Pin)
+    param([AllowNull()][object] $Engine, [AllowNull()][Collections.IDictionary] $Pin, [switch] $VerifyPureCalls)
     $module = Get-Module -Name LuaLocalizationExecution | Select-Object -First 1
     if ($null -eq $module) {
         Import-Module (Join-Path $PSScriptRoot '../skills/auto-update-darktide-mod/scripts/LuaLocalizationExecution.psm1') -Force
         $module = Get-Module -Name LuaLocalizationExecution | Select-Object -First 1
     }
     & $module {
-        param($Engine, $Pin)
-        Set-LuaExecutionTestSettings -Engine $Engine -Pin $Pin
-    } $Engine $Pin
+        param($Engine, $Pin, $VerifyPureCalls)
+        Set-LuaExecutionTestSettings -Engine $Engine -Pin $Pin -VerifyPureCalls:$VerifyPureCalls
+    } $Engine $Pin $VerifyPureCalls
 }
 
 function New-LocalizationExecutionFixtureEngine {
@@ -46,6 +46,7 @@ function New-LocalizationExecutionFixtureEngine {
         catch {
             if ($_.Exception.Message -cnotmatch '^execution_[a-z_]+:') { throw }
             $result = [ordered]@{ failure = $_.Exception.Message }
+            if ($_.Exception.Data['selfTestEvidence']) { $result.selfTestEvidence = $_.Exception.Data['selfTestEvidence'] }
         }
         if ($Records.Contains($key) -and
             ($Records[$key] | ConvertTo-Json -Depth 40 -Compress) -cne ($result | ConvertTo-Json -Depth 40 -Compress)) {

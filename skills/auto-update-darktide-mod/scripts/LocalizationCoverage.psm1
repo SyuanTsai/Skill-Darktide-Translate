@@ -617,8 +617,7 @@ function Get-LocalizationSourceCoverage {
     foreach ($unit in $Document.units) {
         foreach ($expression in @($unit.sourceExpression, $unit.zhTwExpression)) {
             if ($null -eq $expression -or -not ([string]$expression.raw).Contains('localize', [StringComparison]::Ordinal)) { continue }
-            $value = Get-LuaExecutionProvenValue $expression.raw
-            if ($value -is [Collections.IDictionary] -and $value['$sym'].Contains('"name":"mod:localize"', [StringComparison]::Ordinal)) {
+            if (Test-LuaModLocalizeCall ([string]$expression.raw)) {
                 if (-not $reasons.Contains('document_prelude_unproven')) { $reasons.Add('document_prelude_unproven') }
             }
         }

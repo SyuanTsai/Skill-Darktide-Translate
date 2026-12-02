@@ -394,6 +394,7 @@ if ($existingWorkset -and @('applying', 'applied').Contains([string]$existingWor
         if ($failure = Get-ScanIntegrityFailure @($proofOld, $proofNew, $proofOutput)) { Write-Result $failure; return }
         Set-LocalizationExecutionPair $proofOld $proofNew $proofOldBytes $proofNewBytes $dynamicList $LuaJitPath $LuaJitReceiptPath `
             -GameSourceRoot $GameSourceRoot
+        Assert-LocalizationExecutionGeneratedWorkset $existingWorkset $proofOld $proofNew
         Assert-LocalizationSourceCoverage $existingWorkset.old.coverage $proofOld 'OLD' -DynamicList $dynamicList
         Assert-LocalizationSourceCoverage $existingWorkset.new.coverage $proofNew 'NEW' $proofOld -DynamicList $dynamicList
         $hasOutput = [string]::Equals($existingNewSha, [string]$existingWorkset.apply.outputSha256)

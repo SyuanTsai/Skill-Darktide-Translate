@@ -38,6 +38,28 @@
     "string.split": "scripts/foundation/utilities/string.lua",
     "string.trim": "scripts/foundation/utilities/string.lua"
   },
+  "callTimePureFunctions": [
+    {
+      "function": "Color.<list-member>",
+      "file": "scripts/foundation/utilities/color.lua",
+      "sha256": "eeba47100bfa5919f2e062a49a02bdcedd910c698a570f1941513b8f96c011f6"
+    },
+    {
+      "function": "InputUtils.apply_color_to_input_text",
+      "file": "scripts/managers/input/input_utils.lua",
+      "sha256": "37875f0d9298b7e33eed04b45e818b159371a3c8ef4a9a3b55e4eccf6262245b"
+    },
+    {
+      "function": "string.split",
+      "file": "scripts/foundation/utilities/string.lua",
+      "sha256": "1c52360ee497aa2c8153947a7a7b71689455fdacab67da6de028d13ac8a9cf74"
+    },
+    {
+      "function": "string.trim",
+      "file": "scripts/foundation/utilities/string.lua",
+      "sha256": "1c52360ee497aa2c8153947a7a7b71689455fdacab67da6de028d13ac8a9cf74"
+    }
+  ],
   "stubGlobals": ["Application"],
   "stubMemberWrites": ["Application.error", "Application.warning"],
   "absentEngineGlobals": [

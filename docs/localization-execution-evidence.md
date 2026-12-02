@@ -47,14 +47,24 @@ has one defined purpose:
 - `exportSources` maps each exported name (`global.Name` or `string.member`)
   to the pinned file that owns it. It supplies the path used by
   `execution_game_source_unavailable:<path>` when an export cannot be loaded.
+- `callTimePureFunctions` declares audited call-time functions by function
+  path, pinned source path, and SHA-256. The PowerShell host validates the
+  format. If any declared digest differs from its `files` entry, the entire
+  list is disabled and all functions use the unlisted-function path.
 - `stubGlobals` lists empty engine stand-ins visible only to pinned modules.
 - `stubMemberWrites` lists stub members a pinned module may initialize once with
   a function. Each entry is `<stubGlobals name>.<member>`.
 - `absentEngineGlobals` is a sorted, unique list of engine-device global names
-  that are absent in the controlled execution environment. Reads of these names
-  through `rawget(_G, name)` in pinned game modules always return `nil`. Any MOD
-  path that depends on their values will stop with the existing execution
-  blocker and will not produce evidence.
+  that are absent in the controlled execution environment. A pinned module may
+  use `rawget(_G, name)` and obtain `nil` while it is loading. A later read
+  fails with `execution_absent_engine_global:<name>`. Since `nil` cannot carry
+  provenance, the loader conservatively taints tables reachable from a module
+  that read an absent name, including closure data and tables obtained from
+  other modules. Dependent loads propagate the taint. Main-chunk access to
+  tainted data and unlisted calls whose dependencies reach it are blocked;
+  independent functions do not inherit a global blocker. Listed functions are
+  admitted by the audit below; the private evidence mode also checks their
+  dependencies and blocks a potential tainted access.
 - `strictMissingMembers` lists exported tables whose unknown keys must fail;
   entries use names such as `global.Color`.
 
@@ -85,10 +95,16 @@ write only `globals` and `stringExtensions`. The main chunk can read only
 visible even if a game module wrote it. `_G` exists only while pinned game code
 runs as a read-only view whose reads use the same whitelist; writes fail. The
 guest environment exposes no usable `rawset`: a fail-only sentinel diagnoses an
-attempt on a game-data proxy, while all other uses remain unavailable. Stub members are writable only
+attempt on a game-data proxy, while all other uses remain unavailable. After
+loading, game-side `rawset` attempts against game data, the global environment,
+or the string-extension layer report `execution_game_data_mutated:<path>`.
+Game-side writes to declared globals and string extensions after loading are
+blocked with the same code. Stub members are writable only
 during pinned-module execution, only when listed in `stubMemberWrites`, only
 with a function, and only once per run. A previously written member resolves to
 that game function only for pinned modules; other member reads fail closed.
+An uninitialized member read or call fails as
+`execution_unsupported_call:<stub>.<member>`.
 The main chunk cannot read the stub, and writes from outside pinned-module
 execution fail as `execution_global_write:<stub>.<member>`. In particular, no
 native `Color(...)` constructor is provided.
@@ -105,17 +121,40 @@ source data, with the source's iteration order. Writes, including assignment,
 unsupported, and a proxy anywhere in localization output is rejected as
 `execution_unsupported_value`.
 
-The driver records each loaded module root and exported global's table contents
-and nested table identities once. A distinct table returned by a game function
-is recorded on first exposure as well, so game-owned data outside the module
-roots is covered without rescanning the full game state for every call. At the
-end of execution it compares those records with the game-owned data, including
-the current global binding, and rejects game-side changes or equal-content
-table replacements. Main-chunk
+The A4 model records loaded module roots, exported globals, reachable table
+upvalues and their bindings, nested tables, metatable identities and contents,
+and newly exposed function results. Before and after each main-chunk call to an
+unlisted game function, it compares the live records for identity and content.
+Nested unlisted game calls are also observation boundaries. Every run compares
+the complete remaining records again at the end, including runs that called only
+listed functions. Snapshots do not keep an otherwise unreachable returned table
+alive; tables still reachable by the guest or game functions remain checked.
+Any detected difference is sticky as `execution_game_data_mutated:<path>`.
+Listed call-time pure functions skip per-call comparison in ordinary runs.
+
+This is a snapshot comparison, not a write trap. A same-value overwrite cannot
+be detected. A change restored entirely within one call, with no checked
+observation boundary in between, is also invisible. An unlisted call that
+changes data and returns, or calls another checked unlisted game function
+before restoring it, is detected.
+
+Main-chunk
 arguments, including proxy sources, are independently copied after validation:
 nil, booleans, numbers, strings, and pure data tables are accepted. Functions in
 the argument tree are rejected as `execution_game_callback_rejected`; symbolic
 localization nodes are rejected as `execution_symbol_to_game_function`.
+If a game call leaves a changed argument copy, including a copied game proxy, it fails as
+`execution_game_argument_mutated:<function>`: general writeback cannot yet
+preserve aliases, returned arguments and newly inserted nested tables safely.
+This includes added or removed keys, changed values, changes to nested tables,
+and a changed metatable on a copied table.
+A same-value write, or a write restored within the call, leaves the copy
+identical and is not detected. This is the same snapshot limitation described
+for F4 above. The game function writes the argument copy, and when that copy
+matches the original table on return, the main chunk observes the same result
+as with the real game function. No write interception is performed for these
+temporary or same-value writes.
+Calls made within game code keep their original arguments and return values.
 Function-returned tables use the same proxy mechanism. Since
 the main chunk cannot enter a game function with a callback, main-chunk code
 does not run while game-module privileges are active. A game function or module
@@ -126,6 +165,34 @@ game-module code fails as `execution_symbol_in_game_module:<source-path>`.
 For exports declared in `strictMissingMembers`, a missing indexed key fails as
 `execution_game_missing_member:<export-path>.<key>` without calling source
 metamethods. The pin currently applies this rule to `global.Color`.
+
+#### Call-time pure-function audit
+
+The following audit applies only to the exact file hashes in the formal pin.
+The paths and line ranges identify the source; no game source is reproduced.
+
+| Declared function | Pinned file and source lines | Audit |
+| --- | --- | --- |
+| `Color.<list-member>` | `scripts/foundation/utilities/color.lua:23–2634, 2635–2664` | The rule selects functions indexed by names in the pinned `Color.list`. Their generated bodies read captured color values and construct a result; they do not write existing game data or read absent engine globals. The non-array branch delegates to the Color constructor, which is not provided as a native capability in this sandbox. |
+| `InputUtils.apply_color_to_input_text` | `scripts/managers/input/input_utils.lua:220–222` | Reads its text and color arguments and composes a string. It does not write game data or read absent engine globals or the device list. |
+| `string.split` | `scripts/foundation/utilities/string.lua:14–23` | Builds and returns a fresh local array using string operations. It does not write existing game data or read absent engine globals. |
+| `string.trim` | `scripts/foundation/utilities/string.lua:59–64` | Finds string boundaries and returns a substring. It does not write game data or read absent engine globals. |
+
+Numeric UI's localization source calls all four entries: it iterates
+`Color.list`, calls the selected color function, uses `string.split` and
+`string.trim` in its readable-name helper, and then calls
+`InputUtils.apply_color_to_input_text`. The private SelfTest mode adds the full
+before-and-after comparison and dependency check to each listed call and records
+call, mutation, and taint-observation counts, including partial counts if a run
+blocks. Its evidence applies only to paths actually executed: when a blocker
+stops a run, it says nothing about subsequent statements or uncalled functions.
+For example, Markers 2.17.4 and Loadout 1.9.7 stop at their first line with the
+existing `execution_unsupported_call:get_mod` blocker; their unexecuted paths
+are outside the observed scope. A blocked run cannot supply localization units
+or an execution proof for those paths. It has a separate 500-million-instruction allowance for this extra
+diagnostic work and retains the 20-second process deadline. The host rejects
+this mode when producing or revalidating workset proofs; ordinary worksets keep
+the original 50-million-instruction limit and receive no weaker checks.
 
 Loaded dependency paths and pinned hashes, along with the pin's commit, are
 recorded as `gameSource` in each execution proof. Workset creation, Apply,
@@ -199,7 +266,9 @@ The scanner reconstructs the approved constructor value and compares the
 normalized result with execution evidence; arbitrary calls and other value
 types are not accepted as symbolic translations. Symbolic final values are
 compared and recorded through the same postprocessing and receipt checks as
-strings. The `localized_source/NONE` exception may have no `zh-tw` on both sides.
+strings. The `localized_source/NONE` exception may have no final `zh-tw` on both
+sides, but it cannot bypass the final-value comparison when execution values
+are available.
 Every remaining runtime unit must be a generated write observed by the audit
 recorder, with no collision against a static unit. Raw NEW and OUTPUT use the
 same generated-row validator. OLD and NEW must both contain each generated
@@ -260,6 +329,8 @@ Execution blockers use stage `execution-proof` and a null human decision.
 | `execution_unavailable`, `execution_invalid_binding` | Verified executable and matching bound input bytes |
 | `execution_game_source_unavailable` | Supplied root with every pinned file matching its raw-blob SHA-256 |
 | `execution_game_error`, `execution_symbol_in_game_module`, `execution_game_data_mutated`, `execution_game_missing_member` | Successful pinned module loading, symbol-free game code, and unchanged pinned data |
+| `execution_game_argument_mutated` | A game function left a copied MOD or game-proxy argument changed at return; same-value and restored writes are outside this snapshot check |
+| `execution_absent_engine_global` | No runtime read of an absent engine global or conservatively tainted game data |
 | `execution_bytecode`, `execution_invalid_source` | Valid text chunk |
 | `execution_unbound_global`, `execution_global_write`, `execution_unsupported_call`, `execution_unsupported_require`, `execution_unbound_sideload` | Supported dependencies and operations |
 | `execution_budget_exceeded`, `execution_nondeterministic` | Bounded repeatable output |

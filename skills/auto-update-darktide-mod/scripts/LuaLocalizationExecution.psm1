@@ -43,8 +43,8 @@ function Get-VerifiedExecutionSourceBuffer([byte[]] $Bytes, [string] $Expected) 
 }
 
 function Set-LuaExecutionTestSettings {
-    param([AllowNull()][scriptblock] $Engine, [AllowNull()][Collections.IDictionary] $Pin)
-    $settings = [pscustomobject]@{ engine=$Engine; pin=$Pin }
+    param([AllowNull()][scriptblock] $Engine, [AllowNull()][Collections.IDictionary] $Pin, [switch] $VerifyPureCalls)
+    $settings = [pscustomobject]@{ engine=$Engine; pin=$Pin; verifyPureCalls=[bool]$VerifyPureCalls }
     $registry = 'LuaLocalizationExecutionTestSettingsRegistry' -as [type]
     $method = $registry.GetMethod('Set', [Reflection.BindingFlags]::Static -bor [Reflection.BindingFlags]::NonPublic)
     $null = $method.Invoke($null, [object[]]@($settings))
@@ -54,8 +54,8 @@ function Get-LuaExecutionTestSettings {
     $registry = 'LuaLocalizationExecutionTestSettingsRegistry' -as [type]
     $method = $registry.GetMethod('Get', [Reflection.BindingFlags]::Static -bor [Reflection.BindingFlags]::NonPublic)
     $settings = $method.Invoke($null, [object[]]::new(0))
-    if ($null -eq $settings) { return [ordered]@{ engine=$null; pin=$null } }
-    [ordered]@{ engine=$settings.engine; pin=$settings.pin }
+    if ($null -eq $settings) { return [ordered]@{ engine=$null; pin=$null; verifyPureCalls=$false } }
+    [ordered]@{ engine=$settings.engine; pin=$settings.pin; verifyPureCalls=$settings.verifyPureCalls }
 }
 
 function Get-LuaExecutionGameSourcePin {
@@ -86,6 +86,7 @@ function Get-LuaExecutionGameSourceBindings([Collections.IDictionary] $Pin, [str
         $Pin['exportStringExtensions'] -isnot [array] -or $Pin['exportSources'] -isnot [Collections.IDictionary] -or
         $Pin['stubGlobals'] -isnot [array] -or $Pin['stubMemberWrites'] -isnot [array] -or
         $Pin['absentEngineGlobals'] -isnot [array] -or $Pin['strictMissingMembers'] -isnot [array] -or
+        $Pin['callTimePureFunctions'] -isnot [array] -or
         $Pin.Contains('globalTables') -or $Pin.Contains('dataFunctions')) {
         throw 'execution_invalid_binding'
     }
@@ -158,6 +159,31 @@ function Get-LuaExecutionGameSourceBindings([Collections.IDictionary] $Pin, [str
     }
     if ($expectedExports.Count -ne 0) { throw 'execution_invalid_binding' }
 
+    $pureFunctions = [Collections.Generic.List[object]]::new()
+    $pureNames = [Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
+    $pureHashesMatch = $true
+    foreach ($entry in $Pin.callTimePureFunctions) {
+        if ($entry -isnot [Collections.IDictionary] -or $entry.Count -ne 3 -or
+            $entry['function'] -isnot [string] -or $entry['file'] -isnot [string] -or
+            $entry['sha256'] -isnot [string]) { throw 'execution_invalid_binding' }
+        $name = [string]$entry['function']
+        $path = [string]$entry['file']
+        $digest = [string]$entry['sha256']
+        if (-not $pureNames.Add($name) -or -not (Test-LuaExecutionGameSourcePath $path) -or
+            $digest -cnotmatch '\A[0-9a-f]{64}\z' -or -not $files.ContainsKey($path)) {
+            throw 'execution_invalid_binding'
+        }
+        if (($name -ceq 'Color.<list-member>' -and $path -cne [string]$Pin.exportSources['global.Color']) -or
+            ($name -ceq 'InputUtils.apply_color_to_input_text' -and $path -cne 'scripts/managers/input/input_utils.lua') -or
+            ($name -cin @('string.split','string.trim') -and $path -cne [string]$Pin.exportSources[$name]) -or
+            $name -cnotin @('Color.<list-member>', 'InputUtils.apply_color_to_input_text', 'string.split', 'string.trim')) {
+            throw 'execution_invalid_binding'
+        }
+        if ($files[$path] -cne $digest) { $pureHashesMatch = $false }
+        $pureFunctions.Add([ordered]@{ name=$name; file=$path; sha256=$digest })
+    }
+    if (-not $pureHashesMatch) { $pureFunctions.Clear() }
+
     $sources = [Collections.Generic.List[object]]::new()
     $enabled = -not [string]::IsNullOrWhiteSpace($Root)
     if ($enabled) {
@@ -188,7 +214,7 @@ function Get-LuaExecutionGameSourceBindings([Collections.IDictionary] $Pin, [str
             $sources.Add([ordered]@{ path=$name; sha256=$files[$name]; bytes=$verifiedBytes })
         }
     }
-    [ordered]@{ enabled=$enabled; pin=$Pin; sources=@($sources) }
+    [ordered]@{ enabled=$enabled; pin=$Pin; sources=@($sources); pureFunctions=@($pureFunctions); verifyPureCalls=$false }
 }
 
 function Add-LuaExecutionPacketLine([Text.StringBuilder] $Builder, [string] $Value) {
@@ -223,6 +249,13 @@ function New-LuaExecutionPacket([string] $Mode, [string] $SelfMod, [Collections.
         $values = @($pin[$field])
         Add-LuaExecutionPacketLine $packet ([string]$values.Count)
         foreach ($value in $values) { Add-LuaExecutionPacketHexLine $packet ([string]$value) }
+    }
+    Add-LuaExecutionPacketLine $packet ([string][int][bool]$GameSourceBindings.verifyPureCalls)
+    Add-LuaExecutionPacketLine $packet ([string]@($GameSourceBindings.pureFunctions).Count)
+    foreach ($entry in $GameSourceBindings.pureFunctions) {
+        Add-LuaExecutionPacketHexLine $packet ([string]$entry.name)
+        Add-LuaExecutionPacketHexLine $packet ([string]$entry.file)
+        Add-LuaExecutionPacketLine $packet ([string]$entry.sha256)
     }
     $exportSourceNames = @($pin.exportSources.Keys | Sort-Object -CaseSensitive)
     Add-LuaExecutionPacketLine $packet ([string]$exportSourceNames.Count)
@@ -287,7 +320,9 @@ function Invoke-ExecutionProcess($Executable, $Driver, [byte[]] $Packet) {
         if ($process.ExitCode -ne 0) {
             if ($process.ExitCode -eq 2) {
                 $failure = ConvertFrom-Json -AsHashtable -InputObject $json
-                throw ($failure.code + ':' + $failure.key)
+                $exception = [Exception]::new($failure.code + ':' + $failure.key)
+                if ($failure.ContainsKey('selfTestEvidence')) { $exception.Data['selfTestEvidence'] = $failure.selfTestEvidence }
+                throw $exception
             }
             throw 'execution_unavailable'
         }
@@ -338,6 +373,14 @@ function Invoke-ExecutionProcess($Executable, $Driver, [byte[]] $Packet) {
                 [ordered]@{ path=$_.GetProperty('path').GetString(); sha256=$_.GetProperty('sha256').GetString() }
             })
         }
+        $selfTestEvidence = [System.Text.Json.JsonElement]::new()
+        if ($document.RootElement.TryGetProperty('selfTestEvidence', [ref]$selfTestEvidence)) {
+            $output.selfTestEvidence = [ordered]@{
+                pureCalls = $selfTestEvidence.GetProperty('pureCalls').GetInt32()
+                pureMutations = $selfTestEvidence.GetProperty('pureMutations').GetInt32()
+                pureTaintedTouches = $selfTestEvidence.GetProperty('pureTaintedTouches').GetInt32()
+            }
+        }
             [ordered]@{ data = $output; sha256 = Get-ExecutionHash ([Text.Encoding]::UTF8.GetBytes($json)) }
         } finally { $document.Dispose() }
     } finally {
@@ -363,9 +406,15 @@ function Invoke-LuaLocalizationExecution {
         luajitIntegrity = $integrity.evidence }
     $callingTestEngine = $false
     try {
+        # Extra empirical checks are an isolated test facility. They must not
+        # authorize a workset proof or be accepted as output revalidation.
+        if ($testBinding.verifyPureCalls -and @(
+            Get-PSCallStack | Where-Object { $_.Command -cin @('Set-LocalizationExecutionPair','Assert-LocalizationExecutionOutput') }
+        ).Count -gt 0) { throw 'execution_invalid_binding' }
         if ($null -eq $testEngine -and ($integrity.reason -or -not $integrity.executable)) { throw 'execution_unavailable' }
         $gameSourcePin = Get-LuaExecutionGameSourcePin
         $gameSourceBindings = Get-LuaExecutionGameSourceBindings $gameSourcePin $GameSourceRoot
+        $gameSourceBindings.verifyPureCalls = [bool]$testBinding.verifyPureCalls
         $utf8 = [Text.UTF8Encoding]::new($false, $true)
         $sources = [Collections.Generic.Dictionary[string,byte[]]]::new([StringComparer]::Ordinal)
         $sources.Add('', $Bytes)
@@ -401,7 +450,10 @@ function Invoke-LuaLocalizationExecution {
                 $callingTestEngine = $true
                 $run = & $testEngine $driver $inputSha $packets[$mode] ${function:Invoke-ExecutionProcess}
                 $callingTestEngine = $false
-                if ($run['failure']) { throw $run.failure }
+                if ($run['failure']) {
+                    if ($testBinding.verifyPureCalls -and $run['selfTestEvidence']) { $result.selfTestEvidence = $run.selfTestEvidence }
+                    throw $run.failure
+                }
             }
             if ($null -eq $first) { $first = $run }
             elseif ($mode -ceq 'raw' -and $first.sha256 -cne $run.sha256) { throw 'execution_nondeterministic' }
@@ -453,6 +505,9 @@ function Invoke-LuaLocalizationExecution {
         $result.succeeded = $true
     } catch {
         if ($callingTestEngine) { throw }
+        if ($testBinding.verifyPureCalls -and $_.Exception.Data['selfTestEvidence']) {
+            $result.selfTestEvidence = $_.Exception.Data['selfTestEvidence']
+        }
         $reason = $_.Exception.Message
         if ($reason -cnotmatch '^execution_[a-z_]+(:|$)') { $reason = 'execution_unsupported_value' }
         $result.blockers = @(ConvertTo-LocalizationBlockers -Scope document -Reason $reason)
