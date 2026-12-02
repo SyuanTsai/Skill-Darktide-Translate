@@ -77,7 +77,22 @@ SHA-256, integrity evidence and resolved reasons under `old.coverage.executionPr
 and `new.coverage.executionProof`. Other coverage blockers, including
 `unproven_source_fields`, prevent resolution.
 Equivalent English preserves OLD Traditional Chinese, including a restoration
-edit when raw NEW omits or replaces it. Changed English and new keys enter review.
+edit when raw NEW omits or replaces it. Changed English and new keys enter review,
+except fully locale-resolved units with no Traditional Chinese on either side,
+which are classified as `localized_source` and need no translation.
+The fully locale-resolved expression rule also accepts the UI text module's
+uppercase-localization operation when it comes from a top-level local binding to
+scripts/utilities/ui/text and that alias stays unshadowed and unmodified
+throughout the main file. The binding must end at a statement boundary, and
+the decoded module path must occur exactly once among the file's string literals.
+Each call must receive one string-literal key; neutral
+string concatenation follows the same rule as global game-localization calls.
+The binding declaration must precede every use, every `require` call must take
+exactly one string literal, and the file must not use package-table or
+environment-escape identifiers.
+The game implementation resolves the key in the active language before
+uppercasing it ([source at commit
+e46b8926](https://github.com/Aussiemon/Darktide-Source-Code/blob/e46b8926cfa3fa35503e4b80b15aab7a804314e4/scripts/utilities/ui/text.lua#L12-L16)).
 
 Apply, idempotent workset generation and the receipt verifier reconstruct this
 proof from OLD and raw NEW. The same symbolic observation check applies to

@@ -917,7 +917,15 @@ function Test-LocalizationExecutionValueEqual($Left, $Right) {
 
 function Get-LocalizationExecutionDecision {
     param($OldUnit, $NewUnit)
-    if ($null -eq $NewUnit -or -not $NewUnit.Contains('executionEn')) { return }
+    if ($null -eq $NewUnit) { return }
+    $oldHasZhTw = if ($null -ne $OldUnit) { $null -ne $OldUnit.zhTwExpression } else { $false }
+    $newHasZhTw = $null -ne $NewUnit.zhTwExpression
+    $sourceExpression = if ($NewUnit.Contains('sourceExpression')) { $NewUnit.sourceExpression } else { $null }
+    if (-not $oldHasZhTw -and -not $newHasZhTw -and
+        $null -ne $sourceExpression -and [bool]$sourceExpression.isFullyLocaleResolvedExpression) {
+        return [ordered]@{ changeType = 'localized_source'; action = 'NONE'; blockedReason = $null }
+    }
+    if (-not $NewUnit.Contains('executionEn')) { return }
     if ($null -eq $OldUnit) { $change = 'new_key'; $action = 'AI_REQUIRED' }
     elseif (-not (Test-LocalizationExecutionValueEqual $OldUnit.executionEn $NewUnit.executionEn)) {
         $change = 'source_changed_translation_unchanged'; $action = 'AI_REQUIRED'
@@ -928,13 +936,8 @@ function Get-LocalizationExecutionDecision {
         }
     }
     else {
-        $oldHasZhTw = $null -ne $OldUnit.zhTwExpression
-        $newHasZhTw = $null -ne $NewUnit.zhTwExpression
         if (-not $oldHasZhTw -and -not $newHasZhTw) {
-            if ([bool]$NewUnit.sourceExpression.isFullyLocaleResolvedExpression) {
-                $change = 'localized_source'; $action = 'NONE'
-            }
-            else { $change = 'missing_zh_tw'; $action = 'AI_REQUIRED' }
+            $change = 'missing_zh_tw'; $action = 'AI_REQUIRED'
         }
         elseif ($oldHasZhTw -and $newHasZhTw -and
             [string]::Equals($OldUnit.zhTwExpression.canonical, $NewUnit.zhTwExpression.canonical)) {
