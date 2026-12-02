@@ -246,7 +246,6 @@ function New-UnitRecord {
         $action = $decision.action
         if ($decision.blockedReason) { $blockedReason = [string]$decision.blockedReason }
     }
-    elseif ([bool]$NewUnit.sourceExpression.isFullyLocaleResolvedExpression -and $null -eq $oldZhTw -and $null -eq $newZhTw) { $changeType = 'localized_source'; $action = 'NONE' }
     elseif ($null -eq $OldUnit) { $changeType = 'new_key'; $action = 'AI_REQUIRED' }
     elseif ($null -eq $oldZhTw -and $null -eq $newZhTw) { $changeType = 'missing_zh_tw'; $action = 'AI_REQUIRED' }
     elseif ([string]::Equals($oldSource, $newSource) -and [string]::Equals($oldZhTw, $newZhTw)) { $changeType = 'unchanged'; $action = 'NONE' }
@@ -580,7 +579,7 @@ foreach ($newUnit in @($newDocument.units)) {
     $record = New-UnitRecord -OldUnit $oldUnit -NewUnit $newUnit -SharedNewTable:$shared -Sidecar $sidecar -ReviewSimplifiedChanges:$reviewSimplified
     if ($newUnit.Contains('executionZhTwPostprocessed') -and [bool]$newUnit.executionZhTwPostprocessed) {
         $record.zhTwPostprocessed = $true
-        if ($newUnit.Contains('executionFinalZhTw')) { $record.executionFinalZhTw = [string]$newUnit.executionFinalZhTw }
+        if ($newUnit.Contains('executionFinalZhTw')) { $record.executionFinalZhTw = $newUnit.executionFinalZhTw }
     }
     $records.Add($record)
 }

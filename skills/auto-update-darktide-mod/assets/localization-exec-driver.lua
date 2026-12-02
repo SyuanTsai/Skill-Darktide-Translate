@@ -830,7 +830,8 @@ local function run()
                 fail("execution_unsupported_value", "assignment_target")
             end
             local seen = recorded[t]
-            if not constructor and type(v) == "table" and initialValues[t] and initialValues[t][k] ~= nil then
+            if not constructor and type(v) == "table" and not (k == "zh-tw" and nodes[v]) and
+                initialValues[t] and initialValues[t][k] ~= nil then
                 fail("execution_unit_without_static_location", tostring(k))
             end
             if seen[k] and not same(rawget(t, k), v) then
@@ -838,8 +839,10 @@ local function run()
                 local constructorValues = initialValues[t]
                 local isLocalizationRow = constructorValues and
                     (constructorValues.en ~= nil or constructorValues["zh-tw"] ~= nil)
+                local previousValue = rawget(t, k)
                 local isLocaleRewrite = not constructor and isLocalizationRow and original ~= nil and
-                    type(rawget(t, k)) == "string" and type(v) == "string"
+                    (type(previousValue) == "string" or (k == "zh-tw" and nodes[previousValue])) and
+                    (type(v) == "string" or (k == "zh-tw" and nodes[v]))
                 if isLocaleRewrite and not (rewrittenLocaleValues[t] and rewrittenLocaleValues[t][k]) then
                     rewrittenLocaleValues[t] = rewrittenLocaleValues[t] or {}
                     rewrittenLocaleValues[t][k] = true

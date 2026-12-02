@@ -192,9 +192,14 @@ OLD and NEW final `zh-tw` must also match exactly (both absent counts as equal);
 a difference keeps the classification and adds the blocker
 `execution_translation_postprocess_changed:<key>` at `execution-proof` with a
 null human decision. OUTPUT `NONE` units must retain NEW's final `zh-tw`, while
-`AI_REQUIRED` output construction `zh-tw` must equal its approved value. Other
-categories that require Traditional Chinese need a final string; the
-`localized_source/NONE` exception may have no `zh-tw` on both sides.
+`AI_REQUIRED` output construction `zh-tw` must equal its approved value. A
+final translation may be a string or a proven symbolic combination of literal
+strings with `Localize`, `mod:localize`, or `TextUtils.localize_to_upper` calls.
+The scanner reconstructs the approved constructor value and compares the
+normalized result with execution evidence; arbitrary calls and other value
+types are not accepted as symbolic translations. Symbolic final values are
+compared and recorded through the same postprocessing and receipt checks as
+strings. The `localized_source/NONE` exception may have no `zh-tw` on both sides.
 Every remaining runtime unit must be a generated write observed by the audit
 recorder, with no collision against a static unit. Raw NEW and OUTPUT use the
 same generated-row validator. OLD and NEW must both contain each generated
@@ -225,7 +230,22 @@ records each side's driver SHA-256, output SHA-256, integrity evidence,
 `gameSource` dependency record, and resolved reasons under
 `old.coverage.executionProof` and `new.coverage.executionProof`.
 Equivalent English preserves OLD Traditional Chinese, including a restoration
-edit when raw NEW omits or replaces it. Changed English and new keys enter review.
+edit when raw NEW omits or replaces it. Changed English and new keys enter review,
+except fully locale-resolved units with no Traditional Chinese on either side,
+which are classified as `localized_source` and need no translation.
+The fully locale-resolved expression rule also accepts the UI text module's
+uppercase-localization operation when it comes from a top-level local binding to
+scripts/utilities/ui/text and that alias stays unshadowed and unmodified
+throughout the main file. The binding must end at a statement boundary, and
+the decoded module path must occur exactly once among the file's string literals.
+Each call must receive one string-literal key; neutral
+string concatenation follows the same rule as global game-localization calls.
+The binding declaration must precede every use, every `require` call must take
+exactly one string literal, and the file must not use package-table or
+environment-escape identifiers.
+The game implementation resolves the key in the active language before
+uppercasing it ([source at commit
+e46b8926](https://github.com/Aussiemon/Darktide-Source-Code/blob/e46b8926cfa3fa35503e4b80b15aab7a804314e4/scripts/utilities/ui/text.lua#L12-L16)).
 
 Apply, idempotent workset generation and the receipt verifier reconstruct this
 proof from OLD and raw NEW. The same symbolic observation check applies to

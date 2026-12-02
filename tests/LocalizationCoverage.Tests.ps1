@@ -3040,6 +3040,149 @@ return loc
             Get-LocalizationExecutionDecision $old.doc.units[0] $new.doc.units[0] | Should -BeNullOrEmpty
         }
     }
+    # Scenario: Approved locale expressions use each supported lookup with literal text.
+    # Purpose: Reconstruct exactly the symbolic value emitted by LuaJIT and reject other expression shapes.
+    It 'InterT74322_Reconstructs only supported locale-resolved values' {
+        $prefix = 'local mod=get_mod("fixture"); if not mod then return end; local text=require("scripts/utilities/ui/text"); '
+        foreach ($expression in @(
+            'Localize("loc_x") .. "字面"',
+            'mod:localize("mod_key") .. "字面"',
+            'text.localize_to_upper("loc_x") .. "字面"',
+            '"prefix" .. (Localize("loc_x") .. "字面")',
+            'Localize("loc_x") .. "a" .. "b"',
+            '(Localize("loc_x") .. "a") .. "b"'
+        )) {
+            $source = $prefix + 'return { entry={en=' + $expression + '} }'
+            $run = Invoke-LuaLocalizationExecution -Bytes ([Text.Encoding]::UTF8.GetBytes($source)) @runtime
+            $run.succeeded | Should -BeTrue -Because ($run.blockers | ConvertTo-Json -Compress)
+            $actual = $run.output.units['return/entry'].en
+            $expected = Get-LuaExecutionProvenValue $expression
+            (Test-LocalizationExecutionSupportedValue $actual) | Should -BeTrue
+            (Test-LocalizationExecutionValueEqual $expected $actual) | Should -BeTrue -Because $expression
+        }
+        foreach ($expression in @('lookup("loc_x") .. "字面"', 'other:localize("loc_x") .. "字面"',
+                'Localize("loc_x") .. 7', 'Localize(key) .. "字面"')) {
+            Get-LuaExecutionProvenValue $expression | Should -BeNullOrEmpty -Because $expression
+        }
+        $nested = 'Localize("loc_x")'
+        for ($i = 0; $i -lt 16; $i++) { $nested = '(' + $nested + ' .. "x")' }
+        (Test-LocalizationExecutionSupportedValue (Get-LuaExecutionProvenValue $nested)) | Should -BeTrue
+        foreach ($value in @(7, $true, @{}, { 'function' },
+                [ordered]@{ '$sym'='{"kind":"call","name":"unknown","args":["x"]}' },
+                [ordered]@{ '$sym'='{"kind":"concat","parts":["x","y"]}' })) {
+            (Test-LocalizationExecutionSupportedValue $value) | Should -BeFalse
+        }
+    }
+
+    # Scenario: The output source spells the approved expression but shadows Localize.
+    # Purpose: Compare its independently reconstructed approved value to the actual constructor, including in game-source mode.
+    It 'InterT74323_Rejects a changed constructed symbolic value' {
+        $old = Read-ExecutionSource 'return {entry={en="source"}}'
+        $new = Read-ExecutionSource 'local text=require("scripts/utilities/ui/text"); return {entry={en="source"}}'
+        Set-LocalizationExecutionPair $old.doc $new.doc $old.bytes $new.bytes $null @runtime
+        $approved = [ordered]@{ units=@([ordered]@{ unitId=$new.doc.units[0].unitId; action='AI_REQUIRED';
+            reviewStatus='approved'; suggestedZhTwExpression='Localize("loc_x") .. "字面"' }) }
+        $source = 'local text=require("scripts/utilities/ui/text"); local original=Localize; ' +
+            'local function Localize(k) return original("loc_other") end; ' +
+            'return {entry={en="source",["zh-tw"]=Localize("loc_x") .. "字面"}}'
+        $output = Read-ExecutionSource $source
+        { Assert-LocalizationExecutionOutput $old.doc $new.doc $output.doc $output.bytes $null @runtime -Workset $approved } |
+            Should -Throw '*execution_survival_failed:*entry*'
+
+        $gameOld = Read-ExecutionSource 'local InputUtils=require("scripts/managers/input/input_utils"); return {entry={en="source"}}'
+        $gameNew = Read-ExecutionSource 'local InputUtils=require("scripts/managers/input/input_utils"); local x=1; return {entry={en="source"}}'
+        Set-LocalizationExecutionPair $gameOld.doc $gameNew.doc $gameOld.bytes $gameNew.bytes $null @gameSourceRuntime
+        $gameApproved = [ordered]@{ units=@([ordered]@{ unitId=$gameNew.doc.units[0].unitId; action='AI_REQUIRED';
+            reviewStatus='approved'; suggestedZhTwExpression='Localize("loc_x") .. "字面"' }) }
+        $gameOutput = Read-ExecutionSource 'local InputUtils=require("scripts/managers/input/input_utils"); local x=1; return {entry={en="source",["zh-tw"]=Localize("loc_x") .. "字面"}}'
+        { Assert-LocalizationExecutionOutput $gameOld.doc $gameNew.doc $gameOutput.doc $gameOutput.bytes $null @gameSourceRuntime -Workset $gameApproved } |
+            Should -Not -Throw
+
+        $fakeMod = Read-ExecutionSource 'local mod={localize=function(self,k) return "偽造" end}; return {entry={en="source",["zh-tw"]=mod:localize("loc_x") .. "字面"}}'
+        $modApproval = [ordered]@{ units=@([ordered]@{ unitId=$new.doc.units[0].unitId; action='AI_REQUIRED';
+            reviewStatus='approved'; suggestedZhTwExpression='mod:localize("loc_x") .. "字面"' }) }
+        { Assert-LocalizationExecutionOutput $old.doc $new.doc $fakeMod.doc $fakeMod.bytes $null @runtime -Workset $modApproval } |
+            Should -Throw '*execution_survival_failed:*entry*'
+    }
+
+    # Scenario: OLD and NEW contain the same mod method expression and have no other changed prelude.
+    # Purpose: The newly recognized method remains opaque until its actual binding is executed.
+    It 'InterT74327_Requires execution proof for mod localization syntax' {
+        $source = 'local mod=get_mod("fixture"); if not mod then return end; return {entry={en=mod:localize("loc_x") .. " source"}}'
+        foreach ($variant in @($source, $source.Replace('mod:localize', 'mod : localize'))) {
+            $old = Read-ExecutionSource $variant
+            $new = Read-ExecutionSource $variant
+            (Get-LocalizationSourceCoverage $new.doc $null $old.doc).blockedReasons | Should -Contain 'document_prelude_unproven'
+            Set-LocalizationExecutionPair $old.doc $new.doc $old.bytes $new.bytes $null @runtime
+            $new.doc.Contains('executionProof') | Should -BeTrue
+            (Get-LocalizationSourceCoverage $new.doc $null $old.doc).blockedReasons | Should -Not -Contain 'document_prelude_unproven'
+        }
+    }
+
+    # Scenario: A symbolic translation accompanies an English value rewritten after construction.
+    # Purpose: Preserve the existing non-game final-English check and compare symbolic finals without coercion.
+    It 'InterT74325_Preserves final English validation with symbolic zh-tw' {
+        $parsed = Read-ExecutionSource 'return {entry={en="original",["zh-tw"]=Localize("loc_a") .. "字面"}}'
+        $symbol = Get-LuaExecutionProvenValue 'Localize("loc_a") .. "字面"'
+        $row = @{ en='changed'; 'zh-tw'=$symbol }
+        $initial = @{ en='original'; 'zh-tw'=$symbol }
+        $run = [ordered]@{ output=[ordered]@{
+            units=@{ 'return/entry'=$row }; globalStrings=@{}
+            constructionUnits=@{ 'return/entry'=$initial }; constructionGlobalStrings=@{}
+            gameSource=[ordered]@{ files=@() }; generatedKeyWrites=@()
+        } }
+        $module = Get-Module LocalizationCoverage
+        { & $module { param($Document, $Run) Get-ExecutionRows $Document $Run } $parsed.doc $run } |
+            Should -Throw '*execution_static_mismatch:return/entry*'
+        $expected = [ordered]@{ final=@{ 'zh-tw'=$symbol } }
+        foreach ($expression in @('Localize("loc_b") .. "字面"', 'Localize("loc_a") .. "變更"')) {
+            $changed = [ordered]@{ final=@{ 'zh-tw'=(Get-LuaExecutionProvenValue $expression) } }
+            (Test-LocalizationExecutionFinalRowsEqual $expected $changed 'zh-tw') | Should -BeFalse
+        }
+        (Test-LocalizationExecutionFinalRowsEqual $expected $expected 'zh-tw') | Should -BeTrue
+    }
+
+    # Scenario: Unchanged and restored symbolic translations are postprocessed after construction.
+    # Purpose: Bind NONE and RESTORE to their final values and replay symbolic postprocessing receipts.
+    It 'InterT74324_Replays symbolic NONE and RESTORE postprocessing' {
+        $old = @'
+local InputUtils = require("scripts/managers/input/input_utils")
+local loc = {
+    keep = { en = "Keep", ["zh-tw"] = Localize("loc_keep") .. "原文" },
+    restore = { en = "Restore", ["zh-tw"] = Localize("loc_restore") .. "舊文" }
+}
+for _, entry in pairs(loc) do
+    entry["zh-tw"] = entry["zh-tw"] .. "後"
+end
+return loc
+'@
+        $new = $old.Replace('舊文', '新文')
+        $fixture = New-ExecutionCoverageFixture $old $new
+        $created = & "$scripts/New-LocalizationWorkset.ps1" @fixture @gameSourceWorksetRuntime -PassThru
+        $created.outcome | Should -BeExactly ready -Because ($created.blockers | ConvertTo-Json -Depth 10 -Compress)
+        $work = Get-Content -LiteralPath $fixture.OutputPath -Raw | ConvertFrom-Json -AsHashtable
+        ($work.units | Where-Object key -CEQ keep).action | Should -BeExactly NONE
+        ($work.units | Where-Object key -CEQ restore).action | Should -BeExactly RESTORE_OLD_ZH_TW
+        foreach ($entry in $work.units) {
+            $entry.zhTwPostprocessed | Should -BeTrue
+            $entry.executionFinalZhTw['$sym'] | Should -Not -BeNullOrEmpty
+        }
+        $merged = Join-Path $fixture.StagingModPath 'Example_localization.lua'
+        $raw = Join-Path (Split-Path -Parent $fixture.OutputPath) 'new.lua'
+        Copy-Item -LiteralPath $merged -Destination $raw
+        (& "$scripts/Apply-LocalizationWorkset.ps1" -WorksetPath $fixture.OutputPath @gameSourceWorksetRuntime -PassThru).result | Should -BeExactly passed
+        $receipt = @{ WorksetPath=$fixture.OutputPath; NewPath=$raw; MergedPath=$merged; RepositoryRoot=$fixture.RepositoryRoot
+            ExpectedBaseOid=$fixture.BaseOid; ExpectedModRelativePath=$fixture.ModRelativePath }
+        (& "$scripts/Test-LocalizationWorksetReceipt.ps1" @receipt @gameSourceWorksetRuntime -PassThru).result | Should -BeExactly passed
+        $applied = Get-Content -LiteralPath $fixture.OutputPath -Raw | ConvertFrom-Json -AsHashtable
+        $restored = $applied.units | Where-Object key -CEQ restore
+        $restored.executionFinalZhTw['$sym'] | Should -Match '舊文'
+        $restored.executionFinalZhTw['$sym'] = $restored.executionFinalZhTw['$sym'].Replace('loc_restore', 'loc_tampered')
+        $applied.immutableContractSha256 = Get-ImmutableWorksetContractSha256 $applied
+        Save-ExecutionCoverageWorkset $applied $fixture.OutputPath
+        { & "$scripts/Test-LocalizationWorksetReceipt.ps1" @receipt @gameSourceWorksetRuntime -PassThru } | Should -Throw
+    }
+
     # Scenario: Independent executions build the same rope with different document preludes.
     # Purpose: Preserve equivalence and the old translation for matching symbolic structures.
     It 'InterT01_Compares matching symbolic ropes' {
@@ -3832,5 +3975,160 @@ return loc
             ExpectedBaseOid=$fixture.BaseOid; ExpectedModRelativePath='mods/Example' }
         { & (Join-Path $scripts 'Test-LocalizationWorksetReceipt.ps1') @receipt @gameSourceWorksetRuntime -PassThru } |
             Should -Throw '*execution_unit_without_static_location*'
+    }
+    # Scenario: A new or existing unit has execution English but no Traditional Chinese on either side.
+    # Purpose: Apply the scanner's fully locale-resolved rule before new_key or missing_zh_tw execution decisions.
+    It 'InterT46_Classifies fully locale-resolved sources before execution fallback' {
+        $sources = @(
+            'local TextUtils=require("scripts/utilities/ui/text"); return {entry={en=TextUtils.localize_to_upper("loc_entry")}}',
+            'local TextUtils=require("scripts/utilities/ui/text"); return {entry={en=TextUtils.localize_to_upper("loc_\x65ntry")}}',
+            'local TextUtils=require("scripts/utilities/ui/text"); local other=require("other/module"); return {entry={en=TextUtils.localize_to_upper("loc_entry")}}',
+            'local TextUtils=require("scripts/utilities/ui/\x74ext")`nlocal other=1; return {entry={en=TextUtils.localize_to_upper("loc_entry")}}'.Replace('`n', "`n"),
+            'local TextUtils=require("scripts/utilities/ui/text")`nother=1; return {entry={en=TextUtils.localize_to_upper("loc_entry")}}'.Replace('`n', "`n"),
+            '-- Localize and scripts/utilities/ui/text`nlocal note="Localize"; local TextUtils=require("scripts/utilities/ui/text"); return {entry={en=TextUtils.localize_to_upper("loc_entry")}}'.Replace('`n', "`n"),
+            'local TextUtils=require("scripts/utilities/ui/text"); return {entry={en=TextUtils.localize_to_upper("loc_entry") .. ": "}}',
+            'local TextUtils=require("scripts/utilities/ui/text"); return {entry={en=Localize("loc_a") .. ": " .. Localize("loc_b")}}'
+        )
+        foreach ($source in $sources) {
+            $parsed = Read-ExecutionSource $source
+            $expression = $parsed.doc.units[0].sourceExpression
+            $unit = [ordered]@{ executionEn = [ordered]@{ '$sym' = 'locale-resolved' }; sourceExpression = $expression; zhTwExpression = $null }
+
+            $newDecision = Get-LocalizationExecutionDecision $null $unit
+            $newDecision.changeType | Should -BeExactly localized_source
+            $newDecision.action | Should -BeExactly NONE
+
+            $oldUnit = [ordered]@{ executionEn = $unit.executionEn; sourceExpression = $expression; zhTwExpression = $null }
+            $sameEnglishDecision = Get-LocalizationExecutionDecision $oldUnit $unit
+            $sameEnglishDecision.changeType | Should -BeExactly localized_source
+            $sameEnglishDecision.action | Should -BeExactly NONE
+
+            $oldUnit.executionEn = 'different English'
+            $changedDecision = Get-LocalizationExecutionDecision $oldUnit $unit
+            $changedDecision.changeType | Should -BeExactly localized_source
+            $changedDecision.action | Should -BeExactly NONE
+            $oldUnit.zhTwExpression = [ordered]@{ canonical = 'old-translation' }
+            $reviewDecision = Get-LocalizationExecutionDecision $oldUnit $unit
+            $reviewDecision.changeType | Should -Not -BeExactly localized_source
+            $reviewDecision.action | Should -BeExactly AI_REQUIRED
+
+            $staticUnit = [ordered]@{ sourceExpression = $expression; zhTwExpression = $null }
+            (Get-LocalizationExecutionDecision $null $staticUnit).changeType | Should -BeExactly localized_source
+        }
+
+        # Scenario: Module bindings have invalid continuations or another decoded occurrence of the module path.
+        # Purpose: Reject ambiguous aliases and expressions before classifying new units.
+        $unresolvedSources = @(
+            'local TextUtils=require("scripts/utilities/ui/text"); return {entry={en=TextUtils.localize_to_upper("Plain English")}}',
+            'local TextUtils=require("scripts/utilities/ui/text"); return {entry={en=TextUtils.localize_to_upper("heading")}}',
+            'local TextUtils=require("scripts/utilities/ui/text"); return {entry={en=TextUtils.localize_to_upper("")}}',
+            'local TextUtils=require("scripts/utilities/ui/text") and { localize_to_upper = string.upper }; return {entry={en=TextUtils.localize_to_upper("loc_entry")}}',
+            'local TextUtils=require("scripts/utilities/ui/text").something; return {entry={en=TextUtils.localize_to_upper("loc_entry")}}',
+            'local TextUtils=require("scripts/utilities/ui/text") .. ""; return {entry={en=TextUtils.localize_to_upper("loc_entry")}}',
+            'local TextUtils=require("scripts/utilities/ui/text"); local Other=require("scripts/utilities/ui/text"); Other.localize_to_upper=string.upper; return {entry={en=TextUtils.localize_to_upper("loc_entry")}}',
+            'local TextUtils=require("scripts/utilities/ui/text"); require "scripts/utilities/ui/text"; return {entry={en=TextUtils.localize_to_upper("loc_entry")}}',
+            'local TextUtils=require("scripts/utilities/ui/text"); local other=package.loaded["scripts/utilities/ui/text"]; return {entry={en=TextUtils.localize_to_upper("loc_entry")}}',
+            'local TextUtils=require("scripts/utilities/ui/text"); local other="scripts/utilities/ui/\x74ext"; return {entry={en=TextUtils.localize_to_upper("loc_entry")}}',
+            'local Localize=function(x) return x end; return {entry={en=Localize("loc_entry")}}',
+            'local TextUtils=require("scripts/utilities/ui/text"); TextUtils=TextUtils; return {entry={en=TextUtils.localize_to_upper("loc_entry")}}',
+            'local TextUtils=require("other/module"); return {entry={en=TextUtils.localize_to_upper("loc_entry")}}',
+            'local TextUtils=require("scripts/utilities/ui/text"); return {entry={en=TextUtils.localize_to_upper("loc_entry", nil)}}',
+            'local TextUtils=require("scripts/utilities/ui/text"); local key="loc_entry"; return {entry={en=TextUtils.localize_to_upper(key)}}',
+            'local TextUtils=require("scripts/utilities/ui/text"); return {entry={en=TextUtils.localize_to_upper("loc_entry") .. " loading"}}',
+            'if true then local TextUtils=require("scripts/utilities/ui/text") end; return {entry={en=TextUtils.localize_to_upper("loc_entry")}}',
+            'local TextUtils=require("scripts/utilities/ui/text"); do local TextUtils=TextUtils end; return {entry={en=TextUtils.localize_to_upper("loc_entry")}}'
+        )
+        foreach ($source in $unresolvedSources) {
+            $parsed = Read-ExecutionSource $source
+            $unit = [ordered]@{ executionEn = [ordered]@{ '$sym' = 'runtime-value' }; sourceExpression = $parsed.doc.units[0].sourceExpression; zhTwExpression = $null }
+            $unit.sourceExpression.isFullyLocaleResolvedExpression | Should -BeFalse
+            $decision = Get-LocalizationExecutionDecision $null $unit
+            $decision.changeType | Should -BeExactly new_key
+            $decision.action | Should -BeExactly AI_REQUIRED
+        }
+
+        # Scenario: A TextUtils alias appears before its binding or require uses a dynamic argument.
+        # Purpose: Require declaration-before-use order and one literal argument for every require call.
+        $unresolvedBindingSources = @(
+            'TextUtils.localize_to_upper("loc_entry"); local TextUtils=require("scripts/utilities/ui/text"); return {entry={en=TextUtils.localize_to_upper("loc_entry")}}',
+            'module("scripts/utilities/ui/" .. "text"); TextUtils=require("scripts/utilities/ui/text"); return {entry={en=TextUtils.localize_to_upper("loc_entry")}}',
+            'local TextUtils=require("scripts/utilities/ui/text"); loadfile("x.lua")(); return {entry={en=TextUtils.localize_to_upper("loc_entry")}}',
+            'local TextUtils=require("scripts/utilities/ui/text"); local Other=require("scripts/utilities/ui/" .. "text"); return {entry={en=TextUtils.localize_to_upper("loc_entry")}}',
+            'local TextUtils=require("scripts/utilities/ui/text"); package.loaded["scripts/utilities/ui/" .. "text"].localize_to_upper=string.upper; return {entry={en=TextUtils.localize_to_upper("loc_entry")}}',
+            'local TextUtils=require("scripts/utilities/ui/text"); local dynamic=require(name); return {entry={en=TextUtils.localize_to_upper("loc_entry")}}',
+            'local TextUtils=require("scripts/utilities/ui/text"); local dynamic=require({"other/module"}); return {entry={en=TextUtils.localize_to_upper("loc_entry")}}',
+            'local r=require; r("x"); local TextUtils=require("scripts/utilities/ui/text"); return {entry={en=TextUtils.localize_to_upper("loc_entry")}}'
+        )
+        foreach ($source in $unresolvedBindingSources) {
+            $parsed = Read-ExecutionSource $source
+            $parsed.doc.units[0].sourceExpression.isFullyLocaleResolvedExpression | Should -BeFalse
+        }
+
+        # Scenario: A file uses package or environment escape identifiers around a TextUtils binding.
+        # Purpose: Reject a TextUtils binding whenever executable identifiers can redirect module lookup or evaluation.
+        $environmentEscapeIdentifiers = @('package', '_G', '_ENV', 'setfenv', 'getfenv', 'debug', 'rawset', 'loadstring', 'load', 'dofile', 'module', 'loadfile')
+        foreach ($identifier in $environmentEscapeIdentifiers) {
+            $source = 'local TextUtils=require("scripts/utilities/ui/text"); ' + $identifier + '.x=1; return {entry={en=TextUtils.localize_to_upper("loc_entry")}}'
+            $parsed = Read-ExecutionSource $source
+            $parsed.doc.units[0].sourceExpression.isFullyLocaleResolvedExpression | Should -BeFalse
+        }
+
+        # Scenario: Forbidden words appear only in comments, strings, or fields following a dot.
+        # Purpose: Apply the escape check to identifier tokens only and exclude dotted field names.
+        $nonIdentifierEscapeSource = '-- package _G _ENV setfenv getfenv debug rawset loadstring load dofile module loadfile' + "`n" +
+            'local note="package _G _ENV setfenv getfenv debug rawset loadstring load dofile module loadfile"; local holder={}; holder.package=1; holder.module=1; holder.loadfile=1; local TextUtils=require("scripts/utilities/ui/text"); return {entry={en=TextUtils.localize_to_upper("loc_entry")}}'
+        $nonIdentifierEscape = Read-ExecutionSource $nonIdentifierEscapeSource
+        $nonIdentifierEscape.doc.units[0].sourceExpression.isFullyLocaleResolvedExpression | Should -BeTrue
+
+        # Scenario: A module uses an environment escape identifier with global Localize.
+        # Purpose: Keep environment restrictions scoped to TextUtils bindings.
+        $globalLocalizeWithEscape = Read-ExecutionSource '_G.x=1; return {entry={en=Localize("loc_entry")}}'
+        $globalLocalizeWithEscape.doc.units[0].sourceExpression.isFullyLocaleResolvedExpression | Should -BeTrue
+
+        # Scenario: A locale-resolved expression has changed Traditional Chinese presence or lacks execution English.
+        # Purpose: Preserve restore/new-key precedence and return no decision when execution evidence is unavailable alongside Chinese text.
+        $resolvedExpression = [ordered]@{ isFullyLocaleResolvedExpression = $true }
+        $oldWithZhTw = [ordered]@{ executionEn = 'same English'; sourceExpression = $null; zhTwExpression = [ordered]@{ canonical = 'old translation' } }
+        $newWithoutZhTw = [ordered]@{ executionEn = 'same English'; sourceExpression = $resolvedExpression; zhTwExpression = $null }
+        $zhTwOnlyDecision = Get-LocalizationExecutionDecision $oldWithZhTw $newWithoutZhTw
+        $zhTwOnlyDecision.changeType | Should -BeExactly zh_tw_only_changed
+        $zhTwOnlyDecision.action | Should -BeExactly RESTORE_OLD_ZH_TW
+
+        $newWithZhTw = [ordered]@{ executionEn = 'same English'; sourceExpression = $resolvedExpression; zhTwExpression = [ordered]@{ canonical = 'new translation' } }
+        $newKeyWithZhTwDecision = Get-LocalizationExecutionDecision $null $newWithZhTw
+        $newKeyWithZhTwDecision.changeType | Should -BeExactly new_key
+        $newKeyWithZhTwDecision.changeType | Should -Not -BeExactly localized_source
+        $newKeyWithZhTwDecision.action | Should -BeExactly AI_REQUIRED
+
+        $oldWithoutExecution = [ordered]@{ sourceExpression = $null; zhTwExpression = [ordered]@{ canonical = 'old translation' } }
+        $newWithoutExecution = [ordered]@{ sourceExpression = $resolvedExpression; zhTwExpression = $null }
+        Get-LocalizationExecutionDecision $oldWithoutExecution $newWithoutExecution | Should -BeNullOrEmpty
+        $newWithoutExecutionZhTw = [ordered]@{ sourceExpression = $resolvedExpression; zhTwExpression = [ordered]@{ canonical = 'new translation' } }
+        Get-LocalizationExecutionDecision $null $newWithoutExecutionZhTw | Should -BeNullOrEmpty
+
+        # Scenario: Execution metadata has no source expression.
+        # Purpose: Treat a null source expression as unresolved without triggering StrictMode property access errors.
+        $nullSourceUnit = [ordered]@{ executionEn = 'same English'; sourceExpression = $null; zhTwExpression = $null }
+        { Get-LocalizationExecutionDecision $null $nullSourceUnit } | Should -Not -Throw
+        $nullSourceDecision = Get-LocalizationExecutionDecision $null $nullSourceUnit
+        $nullSourceDecision.changeType | Should -BeExactly new_key
+    }
+
+    # Scenario: A TextUtils call has a string token the Lua key decoder cannot decode.
+    # Purpose: Reject the expression as unresolved without trusting the call or leaking the decoder exception.
+    It 'InterT48_Rejects undecodable TextUtils localization keys' {
+        InModuleScope LuaLocalizationScanner {
+            $tokens = @(
+                [pscustomobject]@{ type = 'identifier'; text = 'TextUtils' }
+                [pscustomobject]@{ type = 'symbol'; text = '.' }
+                [pscustomobject]@{ type = 'identifier'; text = 'localize_to_upper' }
+                [pscustomobject]@{ type = 'symbol'; text = '(' }
+                [pscustomobject]@{ type = 'string'; text = '"loc_\q"' }
+                [pscustomobject]@{ type = 'symbol'; text = ')' }
+            )
+            $result = Get-FullyLocaleResolvedExpressionPart -Tokens $tokens -StartIndex 0 -EndIndex 5 -Depth 0 -TextUtilsBindings @('TextUtils')
+            $result.valid | Should -BeFalse
+            $result.hasLocalize | Should -BeFalse
+        }
     }
 }

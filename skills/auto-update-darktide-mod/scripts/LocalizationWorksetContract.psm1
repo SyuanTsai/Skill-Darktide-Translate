@@ -915,6 +915,36 @@ function Get-ExpressionSnapshot {
     }
 }
 
+function Test-LocalizationExecutionSymbolPart($Part, [int] $Depth) {
+    if ($Depth -gt 24) { return $false }
+    if ($Part -is [string]) { return $true }
+    if ($Part -isnot [Collections.IDictionary] -or -not $Part.Contains('kind')) { return $false }
+    if ($Part.kind -ceq 'call') {
+        return $Part.Count -eq 3 -and $Part.Contains('name') -and $Part.Contains('args') -and
+            $Part.name -cin @('Localize', 'mod:localize', 'TextUtils.localize_to_upper') -and
+            $Part.args -is [array] -and $Part.args.Count -eq 1 -and $Part.args[0] -is [string]
+    }
+    if ($Part.kind -ceq 'concat') {
+        return $Part.Count -eq 2 -and $Part.Contains('parts') -and $Part.parts -is [array] -and
+            $Part.parts.Count -eq 2 -and
+            ($Part.parts[0] -is [Collections.IDictionary] -or $Part.parts[1] -is [Collections.IDictionary]) -and
+            (Test-LocalizationExecutionSymbolPart $Part.parts[0] ($Depth + 1)) -and
+            (Test-LocalizationExecutionSymbolPart $Part.parts[1] ($Depth + 1))
+    }
+    $false
+}
+
+function Test-LocalizationExecutionSupportedValue($Value) {
+    if ($Value -is [string]) { return $true }
+    if ($Value -isnot [Collections.IDictionary] -or $Value.Count -ne 1 -or
+        -not $Value.Contains('$sym') -or $Value['$sym'] -isnot [string]) { return $false }
+    try {
+        # Each symbolic concat adds both an object and a parts array in JSON.
+        $node = ConvertFrom-Json -InputObject $Value['$sym'] -AsHashtable -Depth 64 -ErrorAction Stop
+        return $node -is [Collections.IDictionary] -and (Test-LocalizationExecutionSymbolPart $node 0)
+    } catch { return $false }
+}
+
 function Test-LocalizationExecutionValueEqual($Left, $Right) {
     if ($Left -is [string] -and $Right -is [string]) { return [string]::Equals($Left, $Right) }
     if ($Left -is [ValueType] -and $Right -is [ValueType] -and
@@ -964,7 +994,15 @@ function Test-LocalizationExecutionFinalRowsEqual($Left, $Right, [ValidateSet('e
 
 function Get-LocalizationExecutionDecision {
     param($OldUnit, $NewUnit)
-    if ($null -eq $NewUnit -or -not $NewUnit.Contains('executionEn')) { return }
+    if ($null -eq $NewUnit) { return }
+    $oldHasZhTw = if ($null -ne $OldUnit) { $null -ne $OldUnit.zhTwExpression } else { $false }
+    $newHasZhTw = $null -ne $NewUnit.zhTwExpression
+    $sourceExpression = if ($NewUnit.Contains('sourceExpression')) { $NewUnit.sourceExpression } else { $null }
+    if (-not $oldHasZhTw -and -not $newHasZhTw -and
+        $null -ne $sourceExpression -and [bool]$sourceExpression.isFullyLocaleResolvedExpression) {
+        return [ordered]@{ changeType = 'localized_source'; action = 'NONE'; blockedReason = $null }
+    }
+    if (-not $NewUnit.Contains('executionEn')) { return }
     if ($null -eq $OldUnit) { $change = 'new_key'; $action = 'AI_REQUIRED' }
     elseif (-not $(if ($OldUnit.Contains('executionValues') -and $NewUnit.Contains('executionValues')) {
                 Test-LocalizationExecutionRowsEqual $OldUnit.executionValues $NewUnit.executionValues 'en'
@@ -982,13 +1020,8 @@ function Get-LocalizationExecutionDecision {
         }
     }
     else {
-        $oldHasZhTw = $null -ne $OldUnit.zhTwExpression
-        $newHasZhTw = $null -ne $NewUnit.zhTwExpression
         if (-not $oldHasZhTw -and -not $newHasZhTw) {
-            if ([bool]$NewUnit.sourceExpression.isFullyLocaleResolvedExpression) {
-                $change = 'localized_source'; $action = 'NONE'
-            }
-            else { $change = 'missing_zh_tw'; $action = 'AI_REQUIRED' }
+            $change = 'missing_zh_tw'; $action = 'AI_REQUIRED'
         }
         elseif ($oldHasZhTw -and $newHasZhTw -and
             $(if ($OldUnit.Contains('executionValues') -and $NewUnit.Contains('executionValues')) {
@@ -1636,7 +1669,7 @@ function Assert-LocalizationWorksetApplyPlan {
 Export-ModuleMember -Function Get-LocalizationWorksetApplyPlan, Assert-LocalizationWorksetApplyPlan, Get-LocalizationWorksetLegacyInput,
     Get-LocalizationWorksetRawNewArchivePath,
     Get-ImmutableWorksetContractSha256, Get-LocalizationTranslationBinding, Get-LocalizationGitBlobBytes,
-    Test-LocalizationExecutionValueEqual, Test-LocalizationExecutionRowsEqual, Test-LocalizationExecutionFinalRowsEqual, Get-LocalizationExecutionDecision, Get-UnitSnapshotJson, Assert-LocalizationTranslationBinding, Assert-LocalizationDocumentMetadata,
+    Test-LocalizationExecutionSupportedValue, Test-LocalizationExecutionValueEqual, Test-LocalizationExecutionRowsEqual, Test-LocalizationExecutionFinalRowsEqual, Get-LocalizationExecutionDecision, Get-UnitSnapshotJson, Assert-LocalizationTranslationBinding, Assert-LocalizationDocumentMetadata,
     Get-ReviewedTerminologyContext, Get-ReviewedTerminologyEdit,
     New-ReviewedTerminologyEvidence,
     Assert-LocalizationWorksetPositionalOutput,

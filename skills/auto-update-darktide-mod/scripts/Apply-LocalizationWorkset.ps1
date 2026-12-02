@@ -228,10 +228,10 @@ function Assert-ApplyCoverage {
             if ($inputPostprocessed -or $outputPostprocessed) {
                 $record.zhTwPostprocessed = $true
                 $finalUnit = if ($outputPostprocessed) { $outputUnit } else { $inputUnit }
-                if (-not $finalUnit.Contains('executionFinalZhTw') -or $finalUnit.executionFinalZhTw -isnot [string]) {
+                if (-not $finalUnit.Contains('executionFinalZhTw') -or -not (Test-LocalizationExecutionSupportedValue $finalUnit.executionFinalZhTw)) {
                     throw "execution_survival_failed:$($record.key)"
                 }
-                $record.executionFinalZhTw = [string]$finalUnit.executionFinalZhTw
+                $record.executionFinalZhTw = $finalUnit.executionFinalZhTw
             }
             else {
                 $record.Remove('zhTwPostprocessed')

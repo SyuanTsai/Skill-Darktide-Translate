@@ -44,18 +44,29 @@ function Get-ExecutionRows($Document, $Run) {
         $row = $rows[$key]
         if (-not $row.ContainsKey('en')) { throw "execution_missing_static_unit:$key" }
         $constructionRow = if ($construction.ContainsKey($key)) { $construction[$key] } else { $null }
-        $comparisonRow = if ($gameSourceMode) { $constructionRow } else { $row }
+        $symbolicZhTw = ($row.ContainsKey('zh-tw') -and $row['zh-tw'] -is [Collections.IDictionary]) -or
+            ($null -ne $constructionRow -and $constructionRow.ContainsKey('zh-tw') -and $constructionRow['zh-tw'] -is [Collections.IDictionary])
+        $comparisonRow = if ($gameSourceMode -or $symbolicZhTw) { $constructionRow } else { $row }
         if ($gameSourceMode -and $generatedWrites.Contains($key)) { throw "execution_unit_without_static_location:$key" }
         foreach ($language in @('en','zh-tw')) {
+            $staticRow = if ($language -ceq 'en' -and -not $gameSourceMode) { $row } else { $comparisonRow }
             $expression = if ($language -ceq 'en') { $unit.sourceExpression } else { $unit.zhTwExpression }
             if ($null -eq $expression) {
-                if ($gameSourceMode -and $null -ne $comparisonRow -and $comparisonRow.ContainsKey($language)) { throw "execution_static_mismatch:$key" }
+                if ($gameSourceMode -and $null -ne $staticRow -and $staticRow.ContainsKey($language)) { throw "execution_static_mismatch:$key" }
                 continue
             }
             $literal = Get-LuaExecutionLiteral $expression.raw
-            if ($gameSourceMode -and $null -eq $literal) { throw "execution_static_mismatch:$key" }
-            if ($null -ne $literal -and ($null -eq $comparisonRow -or -not $comparisonRow.ContainsKey($language) -or
-                -not (Test-LocalizationExecutionValueEqual $literal $comparisonRow[$language]))) {
+            $symbolicConstruction = $language -ceq 'zh-tw' -and $null -ne $constructionRow -and
+                $constructionRow.ContainsKey('zh-tw') -and $constructionRow['zh-tw'] -is [Collections.IDictionary]
+            if (($gameSourceMode -or $symbolicConstruction -or $language -ceq 'zh-tw') -and $null -eq $literal) {
+                $provenValue = Get-LuaExecutionProvenValue $expression.raw
+                if ($gameSourceMode -or $symbolicConstruction -or $provenValue -is [Collections.IDictionary]) {
+                    $literal = $provenValue
+                }
+            }
+            if (($gameSourceMode -or $symbolicConstruction) -and $null -eq $literal) { throw "execution_static_mismatch:$key" }
+            if ($null -ne $literal -and ($null -eq $staticRow -or -not $staticRow.ContainsKey($language) -or
+                -not (Test-LocalizationExecutionValueEqual $literal $staticRow[$language]))) {
                 throw "execution_static_mismatch:$key"
             }
         }
@@ -378,8 +389,8 @@ function Set-LocalizationExecutionPair {
                 }
                 if ($zhTwChanged) {
                     $unit.executionZhTwPostprocessed = $true
-                    if ($finalHasZhTw -and $finalZhTw['zh-tw'] -is [string]) {
-                        $unit.executionFinalZhTw = [string]$finalZhTw['zh-tw']
+                    if ($finalHasZhTw -and (Test-LocalizationExecutionSupportedValue $finalZhTw['zh-tw'])) {
+                        $unit.executionFinalZhTw = $finalZhTw['zh-tw']
                     }
                 }
             } elseif (-not ($gameSourceMode -and $unit.blockedReason -cin @(
@@ -435,8 +446,8 @@ function Assert-LocalizationExecutionOutput {
         $finalHasZhTw = $outputRow.ContainsKey('zh-tw')
         $localizedSource = $decision.changeType -ceq 'localized_source' -and $decision.action -ceq 'NONE'
         $generatedUntranslated = $unit.containerPath -ceq '$generated'
-        if (-not $localizedSource -and -not $generatedUntranslated -and
-            (-not $finalHasZhTw -or $outputRow['zh-tw'] -isnot [string])) {
+        if (($finalHasZhTw -and -not (Test-LocalizationExecutionSupportedValue $outputRow['zh-tw'])) -or
+            (-not $finalHasZhTw -and -not $localizedSource -and -not $generatedUntranslated)) {
             throw "execution_survival_failed:$($unit.key)"
         }
         if ($decision.action -ceq 'AI_REQUIRED') {
@@ -454,14 +465,15 @@ function Assert-LocalizationExecutionOutput {
             else {
                 if ($null -ne $outputUnit.zhTwExpression) { $approvedExpression = [string]$outputUnit.zhTwExpression.raw }
             }
-            $approvedZhTw = if ($null -ne $approvedExpression) { Get-LuaExecutionLiteral $approvedExpression } else { $null }
+            $approvedZhTw = if ($null -ne $approvedExpression) { Get-LuaExecutionProvenValue $approvedExpression } else { $null }
             if ([string]::IsNullOrWhiteSpace($approvedExpression) -or
                 $null -eq $outputUnit.zhTwExpression -or
                 -not [string]::Equals([string]$outputUnit.zhTwExpression.raw, $approvedExpression, [StringComparison]::Ordinal) -or
                 $null -eq $constructionRow -or -not $constructionRow.ContainsKey('zh-tw') -or
-                $constructionRow['zh-tw'] -isnot [string] -or
+                -not (Test-LocalizationExecutionSupportedValue $constructionRow['zh-tw']) -or
+                ($constructionRow['zh-tw'] -is [Collections.IDictionary] -and $null -eq $approvedZhTw) -or
                 ($null -ne $approvedZhTw -and
-                    -not [string]::Equals([string]$constructionRow['zh-tw'], $approvedZhTw, [StringComparison]::Ordinal))) {
+                    -not (Test-LocalizationExecutionValueEqual $constructionRow['zh-tw'] $approvedZhTw))) {
                 throw "execution_survival_failed:$($unit.key)"
             }
         }
@@ -471,7 +483,9 @@ function Assert-LocalizationExecutionOutput {
         }
         if ($postprocessed) {
             $outputUnit.executionZhTwPostprocessed = $true
-            $outputUnit.executionFinalZhTw = [string]$outputRow['zh-tw']
+            if ($finalHasZhTw -and (Test-LocalizationExecutionSupportedValue $outputRow['zh-tw'])) {
+                $outputUnit.executionFinalZhTw = $outputRow['zh-tw']
+            }
         }
     }
     try { Assert-LocalizationExecutionGeneratedPair $New.executionGeneratedRows $rows.generated 'OUTPUT' }
@@ -598,6 +612,17 @@ function Get-LocalizationSourceCoverage {
     $dynamic = @($Document.sourceInventory.dynamicSources).Contains('MoodSettings.mood_types')
     $reasons = [Collections.Generic.List[string]]::new()
     foreach ($reason in $Document.documentBlockedReasons) { $reasons.Add($reason) }
+    # The scanner recognizes this method's syntax as opaque, but a mod binding
+    # is not a locale proof until the controlled driver has executed it.
+    foreach ($unit in $Document.units) {
+        foreach ($expression in @($unit.sourceExpression, $unit.zhTwExpression)) {
+            if ($null -eq $expression -or -not ([string]$expression.raw).Contains('localize', [StringComparison]::Ordinal)) { continue }
+            $value = Get-LuaExecutionProvenValue $expression.raw
+            if ($value -is [Collections.IDictionary] -and $value['$sym'].Contains('"name":"mod:localize"', [StringComparison]::Ordinal)) {
+                if (-not $reasons.Contains('document_prelude_unproven')) { $reasons.Add('document_prelude_unproven') }
+            }
+        }
+    }
     if ($Document.ioDofileLoaderCallCount -gt 0 -and -not $Document.isIoDofileOnlyLoader) { $reasons.Add('mixed_io_dofile_loader') }
     if ($null -ne $PreviousDocument -and -not [string]::Equals($PreviousDocument.preludeCanonical, $Document.preludeCanonical)) {
         $oldById = [Collections.Generic.Dictionary[string, object]]::new([StringComparer]::Ordinal)

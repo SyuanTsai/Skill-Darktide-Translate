@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "driverSha256": "c5d97991a836c814cdd8caf4ff93de7b8e7c247706cd1570b25ebd72980935d1",
+  "driverSha256": "0c5157af5111b1d2ee1f6892a17f02c800b018bf6b1e58131996f777eaa44fea",
   "results": {
     "005697d825efa898fc8ba84272731bb171a251433edbe997f3a93cf402e6de00/68da1ba403da875b23f259e1ef4ac36b6713ba2aa354c0a26c191c5bac303c5f": {
       "failure": "execution_unsupported_call:mod:localize"
@@ -59,6 +59,57 @@
     },
     "031050b251e8266fb58d806ad1ce0da2d35ff79dac7583333cd2f702ef5dae3f/e6c905f3dc3619d5c32afef85c997a3d7dd931b94a87770db6a9c4a8806903cb": {
       "failure": "execution_unsupported_value:return/entry.en"
+    },
+    "06f06ce82ebe2246aa50beadad096cfd9295ec0efa5cc7ab08fb1eec9471b4f9/358ddc16fc3883bed78127fae676686881a90835f6257652f7c90657ed3c5c64": {
+      "data": {
+        "units": {
+          "return/entry": {
+            "en": "source",
+            "zh-tw": "偽造字面"
+          }
+        },
+        "globalStrings": {},
+        "constructionUnits": {
+          "return/entry": {
+            "en": "source",
+            "zh-tw": "偽造字面"
+          }
+        },
+        "constructionGlobalStrings": {},
+        "calls": [],
+        "symbolCount": 0,
+        "loadedSideloads": [],
+        "generatedKeyWrites": [],
+        "gameSource": {
+          "commit": "synthetic-test-fixture",
+          "files": []
+        }
+      },
+      "sha256": "45fea579bf8ae918300aa2f0243811f4b0c9a5d4b27a6046af3ef1ba4551cfc6"
+    },
+    "06f06ce82ebe2246aa50beadad096cfd9295ec0efa5cc7ab08fb1eec9471b4f9/470d90420ebfa8c9bdb91bd5fe47aac9ea0e39ae9c3107e17382845272648d5a": {
+      "data": {
+        "units": {
+          "return/entry": {
+            "en": "source",
+            "zh-tw": "偽造字面"
+          }
+        },
+        "globalStrings": {},
+        "constructionUnits": {
+          "return/entry": {}
+        },
+        "constructionGlobalStrings": {},
+        "calls": [],
+        "symbolCount": 0,
+        "loadedSideloads": [],
+        "generatedKeyWrites": [],
+        "gameSource": {
+          "commit": "synthetic-test-fixture",
+          "files": []
+        }
+      },
+      "sha256": "7e59d7bacf5de2c385ae51587ee4b00fac23dd8d1a8cae22e3341ae33d2815e5"
     },
     "07647f7de6635a3bb2813bea3936927eeeec8b9e4dd8a3631968e8c2023688a4/5e8ef287c635775d98c6ad048175c1c639e033e18e4d3d8b2459a2fea58733f3": {
       "data": {
@@ -122,6 +173,66 @@
         }
       },
       "sha256": "d2f1a5443a72e914568846e8feaee0f63267b120577c79bd18207135d07327a4"
+    },
+    "09284e0214cccdd796e118d894b838fddab99649ceb14647e051eaeb8448e4d9/915e7f7c3c0cde5ffa46987b8b5253e4691850b96e36f3514a06491986d522b3": {
+      "data": {
+        "units": {
+          "return/entry": {
+            "en": {
+              "$sym": "{\"kind\":\"concat\",\"parts\":[{\"kind\":\"call\",\"name\":\"mod:localize\",\"args\":[\"loc_x\"]},\" source\"]}"
+            }
+          }
+        },
+        "globalStrings": {},
+        "constructionUnits": {
+          "return/entry": {}
+        },
+        "constructionGlobalStrings": {},
+        "calls": [
+          "get_mod(fixture)",
+          "mod:localize(loc_x)"
+        ],
+        "symbolCount": 2,
+        "loadedSideloads": [],
+        "generatedKeyWrites": [],
+        "gameSource": {
+          "commit": "synthetic-test-fixture",
+          "files": []
+        }
+      },
+      "sha256": "728cc0f762a9494f46823ce23ceff67c04883d3ee50f8a36e90813855d6ab879"
+    },
+    "09284e0214cccdd796e118d894b838fddab99649ceb14647e051eaeb8448e4d9/ecdf04bda59d4e18a192941865a3fa7bb2cb44de777cd1c9f9fe582369801d1e": {
+      "data": {
+        "units": {
+          "return/entry": {
+            "en": {
+              "$sym": "{\"kind\":\"concat\",\"parts\":[{\"kind\":\"call\",\"name\":\"mod:localize\",\"args\":[\"loc_x\"]},\" source\"]}"
+            }
+          }
+        },
+        "globalStrings": {},
+        "constructionUnits": {
+          "return/entry": {
+            "en": {
+              "$sym": "{\"kind\":\"concat\",\"parts\":[{\"kind\":\"call\",\"name\":\"mod:localize\",\"args\":[\"loc_x\"]},\" source\"]}"
+            }
+          }
+        },
+        "constructionGlobalStrings": {},
+        "calls": [
+          "get_mod(fixture)",
+          "mod:localize(loc_x)"
+        ],
+        "symbolCount": 2,
+        "loadedSideloads": [],
+        "generatedKeyWrites": [],
+        "gameSource": {
+          "commit": "synthetic-test-fixture",
+          "files": []
+        }
+      },
+      "sha256": "894b2e565a75da2f521f4181bf94b0a3c344cff3b38d0875ad6a3d5278041945"
     },
     "09ea8c653729abdc9b88678ad6f9e5f2c2e9aaafa050435e1febd421afa6a51a/3790a0278fb3b21ad2ce8788a10e4824a317a33c3156781ab8d0c39426143776": {
       "data": {
@@ -188,6 +299,66 @@
     "0aa24b30349b08233d2cd8586fc3cc61f5e27b7e12ead602991cef5360e34416/fe5491f54aa1d40ce1f71f0e43fd58fd8dd15ecf471148ef7096936ea3f5c621": {
       "failure": "execution_unsupported_call:Localize"
     },
+    "0e12799d09ada22d2eaaa70552d8b188bb0a31b7095ad74b7d3993611054c430/ecdf04bda59d4e18a192941865a3fa7bb2cb44de777cd1c9f9fe582369801d1e": {
+      "data": {
+        "units": {
+          "return/entry": {
+            "en": {
+              "$sym": "{\"kind\":\"concat\",\"parts\":[{\"kind\":\"call\",\"name\":\"mod:localize\",\"args\":[\"loc_x\"]},\" source\"]}"
+            }
+          }
+        },
+        "globalStrings": {},
+        "constructionUnits": {
+          "return/entry": {
+            "en": {
+              "$sym": "{\"kind\":\"concat\",\"parts\":[{\"kind\":\"call\",\"name\":\"mod:localize\",\"args\":[\"loc_x\"]},\" source\"]}"
+            }
+          }
+        },
+        "constructionGlobalStrings": {},
+        "calls": [
+          "get_mod(fixture)",
+          "mod:localize(loc_x)"
+        ],
+        "symbolCount": 2,
+        "loadedSideloads": [],
+        "generatedKeyWrites": [],
+        "gameSource": {
+          "commit": "synthetic-test-fixture",
+          "files": []
+        }
+      },
+      "sha256": "894b2e565a75da2f521f4181bf94b0a3c344cff3b38d0875ad6a3d5278041945"
+    },
+    "0e12799d09ada22d2eaaa70552d8b188bb0a31b7095ad74b7d3993611054c430/fdadd58af4c8a489268ee288993363705042e07a6883cd1e236e477f3fc300e8": {
+      "data": {
+        "units": {
+          "return/entry": {
+            "en": {
+              "$sym": "{\"kind\":\"concat\",\"parts\":[{\"kind\":\"call\",\"name\":\"mod:localize\",\"args\":[\"loc_x\"]},\" source\"]}"
+            }
+          }
+        },
+        "globalStrings": {},
+        "constructionUnits": {
+          "return/entry": {}
+        },
+        "constructionGlobalStrings": {},
+        "calls": [
+          "get_mod(fixture)",
+          "mod:localize(loc_x)"
+        ],
+        "symbolCount": 2,
+        "loadedSideloads": [],
+        "generatedKeyWrites": [],
+        "gameSource": {
+          "commit": "synthetic-test-fixture",
+          "files": []
+        }
+      },
+      "sha256": "728cc0f762a9494f46823ce23ceff67c04883d3ee50f8a36e90813855d6ab879"
+    },
     "0e8ee9f191755563822c3c9462960add99876c1c6c6d63425da1c33e44fe9e4e/6b8fe9ad1a917b16ef8f49a26f59744d0023e120afff5cd0c2d094330b8148ff": {
       "data": {
         "units": {
@@ -245,6 +416,126 @@
     "17e41891e6aa46db42164126e44810893ebc2df00ed13faf1bd3d8a4609061e0/d396209ffac227eaff3344475410e2b2f03ff1c19562354460357847c845c380": {
       "failure": "execution_game_data_mutated:scripts/testmods/proxy_suite.lua.list[1]"
     },
+    "1cea8c26e3f23a3c6379421dfe0866455298b46de6cf3698249db358684ae2ae/2d231fdf1b54047561c7ce31dc8ef8c4c62462279cd8f83a13a8901a3fabdf4d": {
+      "data": {
+        "units": {
+          "return/keep": {
+            "en": "Keep",
+            "zh-tw": {
+              "$sym": "{\"kind\":\"concat\",\"parts\":[{\"kind\":\"concat\",\"parts\":[{\"kind\":\"call\",\"name\":\"Localize\",\"args\":[\"loc_keep\"]},\"原文\"]},\"後\"]}"
+            }
+          },
+          "return/restore": {
+            "en": "Restore",
+            "zh-tw": {
+              "$sym": "{\"kind\":\"concat\",\"parts\":[{\"kind\":\"concat\",\"parts\":[{\"kind\":\"call\",\"name\":\"Localize\",\"args\":[\"loc_restore\"]},\"舊文\"]},\"後\"]}"
+            }
+          }
+        },
+        "globalStrings": {},
+        "constructionUnits": {
+          "return/keep": {},
+          "return/restore": {}
+        },
+        "constructionGlobalStrings": {},
+        "calls": [
+          "require(scripts/foundation/utilities/error)",
+          "require(scripts/managers/input/input_utils)",
+          "Localize(loc_keep)",
+          "Localize(loc_restore)"
+        ],
+        "symbolCount": 6,
+        "loadedSideloads": [],
+        "generatedKeyWrites": [],
+        "gameSource": {
+          "commit": "synthetic-test-fixture",
+          "files": [
+            {
+              "path": "scripts/foundation/utilities/string.lua",
+              "sha256": "3e3fd78ab9b1c5e46100b67ae4a7fb1f0b0c373be7f0468774901566cefd4a79"
+            },
+            {
+              "path": "scripts/foundation/utilities/color.lua",
+              "sha256": "025125c819852c755fb35005710ec918964648369f9974779e515c4e2fb9d7d3"
+            },
+            {
+              "path": "scripts/foundation/utilities/error.lua",
+              "sha256": "f9429518d4fb32eea5649a264cbf8f518869296fd408389f2e6bf204c835ccd5"
+            },
+            {
+              "path": "scripts/managers/input/input_utils.lua",
+              "sha256": "0a0c03dbb628b0ecdf6b7aaba1c695bc3b2a4083d1e08920d74f98bcfb2e1f2b"
+            }
+          ]
+        }
+      },
+      "sha256": "6c021d3b9db3b5b2d1ec52b80b31458c3e2b8610f6c8b8acd2e0c2dabc45fbe7"
+    },
+    "1cea8c26e3f23a3c6379421dfe0866455298b46de6cf3698249db358684ae2ae/85c251cc3af324d4fd58bfa0b0ca36ccbd9f327fa483f439e8943849d3a29b4c": {
+      "data": {
+        "units": {
+          "return/keep": {
+            "en": "Keep",
+            "zh-tw": {
+              "$sym": "{\"kind\":\"concat\",\"parts\":[{\"kind\":\"concat\",\"parts\":[{\"kind\":\"call\",\"name\":\"Localize\",\"args\":[\"loc_keep\"]},\"原文\"]},\"後\"]}"
+            }
+          },
+          "return/restore": {
+            "en": "Restore",
+            "zh-tw": {
+              "$sym": "{\"kind\":\"concat\",\"parts\":[{\"kind\":\"concat\",\"parts\":[{\"kind\":\"call\",\"name\":\"Localize\",\"args\":[\"loc_restore\"]},\"舊文\"]},\"後\"]}"
+            }
+          }
+        },
+        "globalStrings": {},
+        "constructionUnits": {
+          "return/keep": {
+            "en": "Keep",
+            "zh-tw": {
+              "$sym": "{\"kind\":\"concat\",\"parts\":[{\"kind\":\"call\",\"name\":\"Localize\",\"args\":[\"loc_keep\"]},\"原文\"]}"
+            }
+          },
+          "return/restore": {
+            "en": "Restore",
+            "zh-tw": {
+              "$sym": "{\"kind\":\"concat\",\"parts\":[{\"kind\":\"call\",\"name\":\"Localize\",\"args\":[\"loc_restore\"]},\"舊文\"]}"
+            }
+          }
+        },
+        "constructionGlobalStrings": {},
+        "calls": [
+          "require(scripts/foundation/utilities/error)",
+          "require(scripts/managers/input/input_utils)",
+          "Localize(loc_keep)",
+          "Localize(loc_restore)"
+        ],
+        "symbolCount": 6,
+        "loadedSideloads": [],
+        "generatedKeyWrites": [],
+        "gameSource": {
+          "commit": "synthetic-test-fixture",
+          "files": [
+            {
+              "path": "scripts/foundation/utilities/string.lua",
+              "sha256": "3e3fd78ab9b1c5e46100b67ae4a7fb1f0b0c373be7f0468774901566cefd4a79"
+            },
+            {
+              "path": "scripts/foundation/utilities/color.lua",
+              "sha256": "025125c819852c755fb35005710ec918964648369f9974779e515c4e2fb9d7d3"
+            },
+            {
+              "path": "scripts/foundation/utilities/error.lua",
+              "sha256": "f9429518d4fb32eea5649a264cbf8f518869296fd408389f2e6bf204c835ccd5"
+            },
+            {
+              "path": "scripts/managers/input/input_utils.lua",
+              "sha256": "0a0c03dbb628b0ecdf6b7aaba1c695bc3b2a4083d1e08920d74f98bcfb2e1f2b"
+            }
+          ]
+        }
+      },
+      "sha256": "1491bc584406c17756031a4656213b5647b58992718e6c92ddf49eac7650794f"
+    },
     "1d6a8d37462b128743002da28066cbe5afb6627dc4963a0c312097d0c7b3092d/b900f4a8457dfd9a529c868a72fd6880663a950a8650f3701c4252b494141753": {
       "data": {
         "units": {
@@ -299,6 +590,68 @@
         }
       },
       "sha256": "bf8b208c86137af86634bce3964d7e4292178fd44ac7bd5ed364d220026c6038"
+    },
+    "1e1b4cd3d5b4fab39aefb03ccc352b9738107a2c639b89132a2530b6f1383ee1/14e36f2ff930e0812906892a13d666d4201834d7aceeffa029ef72588266202a": {
+      "data": {
+        "units": {
+          "return/entry": {
+            "en": {
+              "$sym": "{\"kind\":\"concat\",\"parts\":[{\"kind\":\"call\",\"name\":\"mod:localize\",\"args\":[\"mod_key\"]},\"字面\"]}"
+            }
+          }
+        },
+        "globalStrings": {},
+        "constructionUnits": {
+          "return/entry": {}
+        },
+        "constructionGlobalStrings": {},
+        "calls": [
+          "get_mod(fixture)",
+          "require(scripts/utilities/ui/text)",
+          "mod:localize(mod_key)"
+        ],
+        "symbolCount": 2,
+        "loadedSideloads": [],
+        "generatedKeyWrites": [],
+        "gameSource": {
+          "commit": "synthetic-test-fixture",
+          "files": []
+        }
+      },
+      "sha256": "f3eab521018ebb389a9fc25845bb822dfb6eca2767ac72c169a5a299e18690d7"
+    },
+    "1e1b4cd3d5b4fab39aefb03ccc352b9738107a2c639b89132a2530b6f1383ee1/6891823c5ba7d2d31146b587ddaa282e64646ad9778f411f535b9222076efaee": {
+      "data": {
+        "units": {
+          "return/entry": {
+            "en": {
+              "$sym": "{\"kind\":\"concat\",\"parts\":[{\"kind\":\"call\",\"name\":\"mod:localize\",\"args\":[\"mod_key\"]},\"字面\"]}"
+            }
+          }
+        },
+        "globalStrings": {},
+        "constructionUnits": {
+          "return/entry": {
+            "en": {
+              "$sym": "{\"kind\":\"concat\",\"parts\":[{\"kind\":\"call\",\"name\":\"mod:localize\",\"args\":[\"mod_key\"]},\"字面\"]}"
+            }
+          }
+        },
+        "constructionGlobalStrings": {},
+        "calls": [
+          "get_mod(fixture)",
+          "require(scripts/utilities/ui/text)",
+          "mod:localize(mod_key)"
+        ],
+        "symbolCount": 2,
+        "loadedSideloads": [],
+        "generatedKeyWrites": [],
+        "gameSource": {
+          "commit": "synthetic-test-fixture",
+          "files": []
+        }
+      },
+      "sha256": "8c65afb29b66e43ecd2f0fab009c51cec07ffede67b9f8baaa62092bf96c03ba"
     },
     "1e27038e1e8f2ca343f4c453b495e2e04e5d87456dec16a06686e5aef58f5049/22a37d230d13a5887a4eadbd2760ea22209aa383a48d40069eb066a2876f4f79": {
       "failure": "execution_unsupported_call:Application.create_color"
@@ -576,6 +929,79 @@
     "2b0a1017d514d14fd436754113b926b42579771d089b468a74480ac7d6893098/6aa5f1bee9e0cdfb1ee8fe9ea1616502ab4e860eafdf3b0c2dbba6e4b157ee59": {
       "failure": "execution_game_data_mutated:scripts/testmods/proxy_suite.lua.value"
     },
+    "2b5a4254dd500e1498c350f0880cb8dfd3c7d54bf47497f0b2b4be581ac78543/a6b0328cc08bd1c496101bb2da08cd8ea3dd89ee3847810bdb850588d7964c75": {
+      "data": {
+        "units": {
+          "return/entry": {
+            "en": {
+              "$sym": "{\"kind\":\"concat\",\"parts\":[{\"kind\":\"call\",\"name\":\"TextUtils.localize_to_upper\",\"args\":[\"loc_x\"]},\" source\"]}"
+            },
+            "zh-tw": {
+              "$sym": "{\"kind\":\"concat\",\"parts\":[{\"kind\":\"call\",\"name\":\"TextUtils.localize_to_upper\",\"args\":[\"loc_x\"]},\"字面\"]}"
+            }
+          }
+        },
+        "globalStrings": {},
+        "constructionUnits": {
+          "return/entry": {
+            "en": {
+              "$sym": "{\"kind\":\"concat\",\"parts\":[{\"kind\":\"call\",\"name\":\"TextUtils.localize_to_upper\",\"args\":[\"loc_x\"]},\" source\"]}"
+            },
+            "zh-tw": {
+              "$sym": "{\"kind\":\"concat\",\"parts\":[{\"kind\":\"call\",\"name\":\"TextUtils.localize_to_upper\",\"args\":[\"loc_x\"]},\"字面\"]}"
+            }
+          }
+        },
+        "constructionGlobalStrings": {},
+        "calls": [
+          "get_mod(fixture)",
+          "require(scripts/utilities/ui/text)",
+          "TextUtils.localize_to_upper(loc_x)",
+          "TextUtils.localize_to_upper(loc_x)"
+        ],
+        "symbolCount": 4,
+        "loadedSideloads": [],
+        "generatedKeyWrites": [],
+        "gameSource": {
+          "commit": "e46b8926cfa3fa35503e4b80b15aab7a804314e4",
+          "files": []
+        }
+      },
+      "sha256": "4c20fd7574f37df760cda128cefaf4009a7b4b6361bbd07daef2b7d144637118"
+    },
+    "2b5a4254dd500e1498c350f0880cb8dfd3c7d54bf47497f0b2b4be581ac78543/c04e3b8abc2061f9e9512b85a7064107caefec38dd152d2bc14e0f2beb42527f": {
+      "data": {
+        "units": {
+          "return/entry": {
+            "en": {
+              "$sym": "{\"kind\":\"concat\",\"parts\":[{\"kind\":\"call\",\"name\":\"TextUtils.localize_to_upper\",\"args\":[\"loc_x\"]},\" source\"]}"
+            },
+            "zh-tw": {
+              "$sym": "{\"kind\":\"concat\",\"parts\":[{\"kind\":\"call\",\"name\":\"TextUtils.localize_to_upper\",\"args\":[\"loc_x\"]},\"字面\"]}"
+            }
+          }
+        },
+        "globalStrings": {},
+        "constructionUnits": {
+          "return/entry": {}
+        },
+        "constructionGlobalStrings": {},
+        "calls": [
+          "get_mod(fixture)",
+          "require(scripts/utilities/ui/text)",
+          "TextUtils.localize_to_upper(loc_x)",
+          "TextUtils.localize_to_upper(loc_x)"
+        ],
+        "symbolCount": 4,
+        "loadedSideloads": [],
+        "generatedKeyWrites": [],
+        "gameSource": {
+          "commit": "e46b8926cfa3fa35503e4b80b15aab7a804314e4",
+          "files": []
+        }
+      },
+      "sha256": "3037328f1fef3cf10ebc07af864c5419b9ed495c81dc8ac92b3ac6a347f9a10c"
+    },
     "2baaa012c1864c2138a0341626d43729589d82e01de46f9a802459d4eb32a25b/c3e7d0f295052c66d5329c3587eac7db32101bff2029cc62f19e605daccd2fde": {
       "failure": "execution_unsupported_call:next"
     },
@@ -636,6 +1062,68 @@
         }
       },
       "sha256": "ca523e0be5eced59ca3a0110dcc96bd7929c3d1d5cbf08c0920c73a95eb253f5"
+    },
+    "3551b9c7777d580d248dccc55698c643a8ed1cc5cc0e84f9d132f06def3c1def/45c47c9d5904c1a3a6390a505adcf388eafbf94012d455450a2b405422b79edb": {
+      "data": {
+        "units": {
+          "return/entry": {
+            "en": {
+              "$sym": "{\"kind\":\"concat\",\"parts\":[\"prefix\",{\"kind\":\"concat\",\"parts\":[{\"kind\":\"call\",\"name\":\"Localize\",\"args\":[\"loc_x\"]},\"字面\"]}]}"
+            }
+          }
+        },
+        "globalStrings": {},
+        "constructionUnits": {
+          "return/entry": {
+            "en": {
+              "$sym": "{\"kind\":\"concat\",\"parts\":[\"prefix\",{\"kind\":\"concat\",\"parts\":[{\"kind\":\"call\",\"name\":\"Localize\",\"args\":[\"loc_x\"]},\"字面\"]}]}"
+            }
+          }
+        },
+        "constructionGlobalStrings": {},
+        "calls": [
+          "get_mod(fixture)",
+          "require(scripts/utilities/ui/text)",
+          "Localize(loc_x)"
+        ],
+        "symbolCount": 3,
+        "loadedSideloads": [],
+        "generatedKeyWrites": [],
+        "gameSource": {
+          "commit": "synthetic-test-fixture",
+          "files": []
+        }
+      },
+      "sha256": "1782f11b45a4500f16f9b3959b99256bfe7b440c641331873f8e4f727840bb68"
+    },
+    "3551b9c7777d580d248dccc55698c643a8ed1cc5cc0e84f9d132f06def3c1def/d5292b874d40941c2736e03581438fabe926e2d164cb5af6f6dce9bb6685f667": {
+      "data": {
+        "units": {
+          "return/entry": {
+            "en": {
+              "$sym": "{\"kind\":\"concat\",\"parts\":[\"prefix\",{\"kind\":\"concat\",\"parts\":[{\"kind\":\"call\",\"name\":\"Localize\",\"args\":[\"loc_x\"]},\"字面\"]}]}"
+            }
+          }
+        },
+        "globalStrings": {},
+        "constructionUnits": {
+          "return/entry": {}
+        },
+        "constructionGlobalStrings": {},
+        "calls": [
+          "get_mod(fixture)",
+          "require(scripts/utilities/ui/text)",
+          "Localize(loc_x)"
+        ],
+        "symbolCount": 3,
+        "loadedSideloads": [],
+        "generatedKeyWrites": [],
+        "gameSource": {
+          "commit": "synthetic-test-fixture",
+          "files": []
+        }
+      },
+      "sha256": "0a2cc2ce57e07f065a3a77d22969857c440f84ce5ed0f706c39b6a7455a40475"
     },
     "36d91f971b1923bdab0c31b60624657fe1db2529be112fdf05cc5e8bf9989448/2b225c70a235cdb1f5b2e7744a59a9259861ea31c35a175b858cce0db2d77f83": {
       "data": {
@@ -7485,8 +7973,309 @@
     "473e6f821e035c2cdfdc6384a9d42269213694185c9c48dd0dbbd5c39ddfe70c/406daff717087d4c27010c79caabd6640b85338d1cf852c123758210cc1af49c": {
       "failure": "execution_key_collision:return/entry.zh-tw"
     },
+    "47757261887d6eeb8b3d16f17fc67c952b2fb2f14de0dcc990d5de06f3e83449/9b6dccc89582dfedd7f3042d347f2da27783c34f1b2b2f78622318937b0e23f8": {
+      "data": {
+        "units": {
+          "return/entry": {
+            "en": "Old"
+          }
+        },
+        "globalStrings": {},
+        "constructionUnits": {
+          "return/entry": {}
+        },
+        "constructionGlobalStrings": {},
+        "calls": [
+          "get_mod(fixture)"
+        ],
+        "symbolCount": 0,
+        "loadedSideloads": [],
+        "generatedKeyWrites": [],
+        "gameSource": {
+          "commit": "e46b8926cfa3fa35503e4b80b15aab7a804314e4",
+          "files": []
+        }
+      },
+      "sha256": "d213b3f6f9af6e92151f7335da24d4a75220d5a08805fde504d045e45e5fecf9"
+    },
+    "47757261887d6eeb8b3d16f17fc67c952b2fb2f14de0dcc990d5de06f3e83449/e75f8fa1dd7dc65b49c80f9911d800efb8c8be239c9730a1a582a5d80e5c68f6": {
+      "data": {
+        "units": {
+          "return/entry": {
+            "en": "Old"
+          }
+        },
+        "globalStrings": {},
+        "constructionUnits": {
+          "return/entry": {
+            "en": "Old"
+          }
+        },
+        "constructionGlobalStrings": {},
+        "calls": [
+          "get_mod(fixture)"
+        ],
+        "symbolCount": 0,
+        "loadedSideloads": [],
+        "generatedKeyWrites": [],
+        "gameSource": {
+          "commit": "e46b8926cfa3fa35503e4b80b15aab7a804314e4",
+          "files": []
+        }
+      },
+      "sha256": "e0c93748a9dbf30aa22291f035221eadf60426f9638444c670e300c946b953f6"
+    },
+    "49381658b09a7f669f587537d40630c219cba7425b248738fc95f9a1d76afe9b/4694d6830116ccc233316241c2fbacf8b8751d4c9216be4ce5fe03274e6e7372": {
+      "data": {
+        "units": {
+          "return/entry": {
+            "en": {
+              "$sym": "{\"kind\":\"concat\",\"parts\":[{\"kind\":\"call\",\"name\":\"TextUtils.localize_to_upper\",\"args\":[\"loc_x\"]},\"字面\"]}"
+            }
+          }
+        },
+        "globalStrings": {},
+        "constructionUnits": {
+          "return/entry": {
+            "en": {
+              "$sym": "{\"kind\":\"concat\",\"parts\":[{\"kind\":\"call\",\"name\":\"TextUtils.localize_to_upper\",\"args\":[\"loc_x\"]},\"字面\"]}"
+            }
+          }
+        },
+        "constructionGlobalStrings": {},
+        "calls": [
+          "get_mod(fixture)",
+          "require(scripts/utilities/ui/text)",
+          "TextUtils.localize_to_upper(loc_x)"
+        ],
+        "symbolCount": 2,
+        "loadedSideloads": [],
+        "generatedKeyWrites": [],
+        "gameSource": {
+          "commit": "synthetic-test-fixture",
+          "files": []
+        }
+      },
+      "sha256": "e0cc365d1f56bb873fd6dd581dd33e550c8013f20435dd57ccbd9b78e7f470cf"
+    },
+    "49381658b09a7f669f587537d40630c219cba7425b248738fc95f9a1d76afe9b/82d279f138bb171640952cd8cfe3a7a76ff4750edf084a2502577d33c11def92": {
+      "data": {
+        "units": {
+          "return/entry": {
+            "en": {
+              "$sym": "{\"kind\":\"concat\",\"parts\":[{\"kind\":\"call\",\"name\":\"TextUtils.localize_to_upper\",\"args\":[\"loc_x\"]},\"字面\"]}"
+            }
+          }
+        },
+        "globalStrings": {},
+        "constructionUnits": {
+          "return/entry": {}
+        },
+        "constructionGlobalStrings": {},
+        "calls": [
+          "get_mod(fixture)",
+          "require(scripts/utilities/ui/text)",
+          "TextUtils.localize_to_upper(loc_x)"
+        ],
+        "symbolCount": 2,
+        "loadedSideloads": [],
+        "generatedKeyWrites": [],
+        "gameSource": {
+          "commit": "synthetic-test-fixture",
+          "files": []
+        }
+      },
+      "sha256": "f6784bcbfe38c6e4220f60276b5061cf9e925232bf34de7ec4a3fcaa9ae95d80"
+    },
     "49a93f198121ab98504e1f0c858541f62f4c725c44ad0ca7dd0e17701d008f2f/0cbbe27d7fec9d651106f706891df9d80af20558c48eaa3f9d3c7f3d7b2fd1a2": {
       "failure": "execution_unsupported_call:mod:localize"
+    },
+    "4ae835b3c5cbda4c2392b0e9b1bf664a92aed271b0f4a00aec8514fd9829f498/4d1c8238d05b2125bf36b39f5320ebc59ec8a521c880e1455e11ef0ca34c0bee": {
+      "data": {
+        "units": {
+          "return/entry": {
+            "en": "source"
+          }
+        },
+        "globalStrings": {},
+        "constructionUnits": {
+          "return/entry": {}
+        },
+        "constructionGlobalStrings": {},
+        "calls": [
+          "require(scripts/foundation/utilities/error)",
+          "require(scripts/managers/input/input_utils)"
+        ],
+        "symbolCount": 0,
+        "loadedSideloads": [],
+        "generatedKeyWrites": [],
+        "gameSource": {
+          "commit": "synthetic-test-fixture",
+          "files": [
+            {
+              "path": "scripts/foundation/utilities/string.lua",
+              "sha256": "3e3fd78ab9b1c5e46100b67ae4a7fb1f0b0c373be7f0468774901566cefd4a79"
+            },
+            {
+              "path": "scripts/foundation/utilities/color.lua",
+              "sha256": "025125c819852c755fb35005710ec918964648369f9974779e515c4e2fb9d7d3"
+            },
+            {
+              "path": "scripts/foundation/utilities/error.lua",
+              "sha256": "f9429518d4fb32eea5649a264cbf8f518869296fd408389f2e6bf204c835ccd5"
+            },
+            {
+              "path": "scripts/managers/input/input_utils.lua",
+              "sha256": "0a0c03dbb628b0ecdf6b7aaba1c695bc3b2a4083d1e08920d74f98bcfb2e1f2b"
+            }
+          ]
+        }
+      },
+      "sha256": "415e881b499f1c38f5c851851416732c4ded11ec0ebbdf14c508b3e663aba444"
+    },
+    "4ae835b3c5cbda4c2392b0e9b1bf664a92aed271b0f4a00aec8514fd9829f498/7cea581c55c02892c83783d393e3a9adc384da8c895725cf22ebeefa2b460d27": {
+      "data": {
+        "units": {
+          "return/entry": {
+            "en": "source"
+          }
+        },
+        "globalStrings": {},
+        "constructionUnits": {
+          "return/entry": {
+            "en": "source"
+          }
+        },
+        "constructionGlobalStrings": {},
+        "calls": [
+          "require(scripts/foundation/utilities/error)",
+          "require(scripts/managers/input/input_utils)"
+        ],
+        "symbolCount": 0,
+        "loadedSideloads": [],
+        "generatedKeyWrites": [],
+        "gameSource": {
+          "commit": "synthetic-test-fixture",
+          "files": [
+            {
+              "path": "scripts/foundation/utilities/string.lua",
+              "sha256": "3e3fd78ab9b1c5e46100b67ae4a7fb1f0b0c373be7f0468774901566cefd4a79"
+            },
+            {
+              "path": "scripts/foundation/utilities/color.lua",
+              "sha256": "025125c819852c755fb35005710ec918964648369f9974779e515c4e2fb9d7d3"
+            },
+            {
+              "path": "scripts/foundation/utilities/error.lua",
+              "sha256": "f9429518d4fb32eea5649a264cbf8f518869296fd408389f2e6bf204c835ccd5"
+            },
+            {
+              "path": "scripts/managers/input/input_utils.lua",
+              "sha256": "0a0c03dbb628b0ecdf6b7aaba1c695bc3b2a4083d1e08920d74f98bcfb2e1f2b"
+            }
+          ]
+        }
+      },
+      "sha256": "c184d9c641d4e8076c87c3da73c0fe5d255ba819a966f2b2809ffb7e38876f03"
+    },
+    "4afb312c14735f41905cad2477e4b659edf18e39ae75298249ec42d368b6e958/46e48764757107e2737f68f8ad45b02048aeb789ef545c156ba464727eef375b": {
+      "data": {
+        "units": {
+          "return/entry": {
+            "en": "source",
+            "zh-tw": {
+              "$sym": "{\"kind\":\"concat\",\"parts\":[{\"kind\":\"call\",\"name\":\"Localize\",\"args\":[\"loc_x\"]},\"字面\"]}"
+            }
+          }
+        },
+        "globalStrings": {},
+        "constructionUnits": {
+          "return/entry": {}
+        },
+        "constructionGlobalStrings": {},
+        "calls": [
+          "require(scripts/foundation/utilities/error)",
+          "require(scripts/managers/input/input_utils)",
+          "Localize(loc_x)"
+        ],
+        "symbolCount": 2,
+        "loadedSideloads": [],
+        "generatedKeyWrites": [],
+        "gameSource": {
+          "commit": "synthetic-test-fixture",
+          "files": [
+            {
+              "path": "scripts/foundation/utilities/string.lua",
+              "sha256": "3e3fd78ab9b1c5e46100b67ae4a7fb1f0b0c373be7f0468774901566cefd4a79"
+            },
+            {
+              "path": "scripts/foundation/utilities/color.lua",
+              "sha256": "025125c819852c755fb35005710ec918964648369f9974779e515c4e2fb9d7d3"
+            },
+            {
+              "path": "scripts/foundation/utilities/error.lua",
+              "sha256": "f9429518d4fb32eea5649a264cbf8f518869296fd408389f2e6bf204c835ccd5"
+            },
+            {
+              "path": "scripts/managers/input/input_utils.lua",
+              "sha256": "0a0c03dbb628b0ecdf6b7aaba1c695bc3b2a4083d1e08920d74f98bcfb2e1f2b"
+            }
+          ]
+        }
+      },
+      "sha256": "5ec3109d9a7731e9657e09bc762d0e2394f31e730badc7d250b76f9d0acc8a3c"
+    },
+    "4afb312c14735f41905cad2477e4b659edf18e39ae75298249ec42d368b6e958/dd86e97e8f083fca92228c90c3ac69f3df93e99c99d6352141a9d29939596739": {
+      "data": {
+        "units": {
+          "return/entry": {
+            "en": "source",
+            "zh-tw": {
+              "$sym": "{\"kind\":\"concat\",\"parts\":[{\"kind\":\"call\",\"name\":\"Localize\",\"args\":[\"loc_x\"]},\"字面\"]}"
+            }
+          }
+        },
+        "globalStrings": {},
+        "constructionUnits": {
+          "return/entry": {
+            "en": "source",
+            "zh-tw": {
+              "$sym": "{\"kind\":\"concat\",\"parts\":[{\"kind\":\"call\",\"name\":\"Localize\",\"args\":[\"loc_x\"]},\"字面\"]}"
+            }
+          }
+        },
+        "constructionGlobalStrings": {},
+        "calls": [
+          "require(scripts/foundation/utilities/error)",
+          "require(scripts/managers/input/input_utils)",
+          "Localize(loc_x)"
+        ],
+        "symbolCount": 2,
+        "loadedSideloads": [],
+        "generatedKeyWrites": [],
+        "gameSource": {
+          "commit": "synthetic-test-fixture",
+          "files": [
+            {
+              "path": "scripts/foundation/utilities/string.lua",
+              "sha256": "3e3fd78ab9b1c5e46100b67ae4a7fb1f0b0c373be7f0468774901566cefd4a79"
+            },
+            {
+              "path": "scripts/foundation/utilities/color.lua",
+              "sha256": "025125c819852c755fb35005710ec918964648369f9974779e515c4e2fb9d7d3"
+            },
+            {
+              "path": "scripts/foundation/utilities/error.lua",
+              "sha256": "f9429518d4fb32eea5649a264cbf8f518869296fd408389f2e6bf204c835ccd5"
+            },
+            {
+              "path": "scripts/managers/input/input_utils.lua",
+              "sha256": "0a0c03dbb628b0ecdf6b7aaba1c695bc3b2a4083d1e08920d74f98bcfb2e1f2b"
+            }
+          ]
+        }
+      },
+      "sha256": "b7a06f32aeb99c7a4cb0508ece3802ea711df5d571e42f59a3ff04aa543fc069"
     },
     "4dd3240f282deb5f07c4ef94fbfe44d6f142671ea39e689f0d4ed97da00c2e42/0964612ce657bd10c4a36e93cb9852b0be99349de0b63c75e611b610737f13b2": {
       "data": {
@@ -7738,8 +8527,251 @@
       },
       "sha256": "6bf0fdfcbe27acdef93f9747beb1aaaa80ea382f8441e56bc5f2c148e1eeff3d"
     },
+    "57cb5388026706487b6f55a2fd045a0a30f8c269c92d51b3044ea38e81984956/82d1cfea072abc8266eb075fe45f61a50c5edb426ba22fb7992021996e831070": {
+      "data": {
+        "units": {
+          "return/direct": {
+            "en": {
+              "$sym": "{\"kind\":\"call\",\"name\":\"Localize\",\"args\":[\"loc_menu\"]}"
+            }
+          },
+          "return/duration": {
+            "en": {
+              "$sym": "{\"kind\":\"concat\",\"parts\":[{\"kind\":\"call\",\"name\":\"Localize\",\"args\":[\"loc_duration\"]},\": %s today\"]}"
+            }
+          },
+          "return/loading_overlay_hotkey": {
+            "en": {
+              "$sym": "{\"kind\":\"concat\",\"parts\":[{\"kind\":\"call\",\"name\":\"Localize\",\"args\":[\"loc_ingame_tactical_overlay\"]},{\"kind\":\"concat\",\"parts\":[\": \",{\"kind\":\"call\",\"name\":\"Localize\",\"args\":[\"loc_wait_reason_other_player\"]}]}]}"
+            }
+          },
+          "return/loc_loading_circumstances": {
+            "en": {
+              "$sym": "{\"kind\":\"call\",\"name\":\"TextUtils.localize_to_upper\",\"args\":[\"loc_eor_card_circumstance_xp\"]}"
+            }
+          },
+          "return/loc_loading_difficulty": {
+            "en": {
+              "$sym": "{\"kind\":\"concat\",\"parts\":[{\"kind\":\"call\",\"name\":\"TextUtils.localize_to_upper\",\"args\":[\"loc_group_finder_category_option_difficulty\"]},\":\"]}"
+            }
+          },
+          "return/loc_loading_mission": {
+            "en": {
+              "$sym": "{\"kind\":\"call\",\"name\":\"TextUtils.localize_to_upper\",\"args\":[\"loc_eor_card_base_xp\"]}"
+            }
+          }
+        },
+        "globalStrings": {
+          "global/heading": {
+            "en": "Heading"
+          }
+        },
+        "constructionUnits": {
+          "return/direct": {},
+          "return/duration": {},
+          "return/loading_overlay_hotkey": {},
+          "return/loc_loading_circumstances": {},
+          "return/loc_loading_difficulty": {},
+          "return/loc_loading_mission": {}
+        },
+        "constructionGlobalStrings": {
+          "global/heading": {}
+        },
+        "calls": [
+          "get_mod(fixture)",
+          "require(scripts/utilities/ui/text)",
+          "mod:add_global_localize_strings()",
+          "Localize(loc_menu)",
+          "Localize(loc_duration)",
+          "Localize(loc_ingame_tactical_overlay)",
+          "Localize(loc_wait_reason_other_player)",
+          "TextUtils.localize_to_upper(loc_eor_card_base_xp)",
+          "TextUtils.localize_to_upper(loc_group_finder_category_option_difficulty)",
+          "TextUtils.localize_to_upper(loc_eor_card_circumstance_xp)"
+        ],
+        "symbolCount": 11,
+        "loadedSideloads": [],
+        "generatedKeyWrites": [],
+        "gameSource": {
+          "commit": "e46b8926cfa3fa35503e4b80b15aab7a804314e4",
+          "files": []
+        }
+      },
+      "sha256": "63cf1bbdeb8a0b8d8a483a0ef3092eda17e6b13173794517599a05d079ba938a"
+    },
+    "57cb5388026706487b6f55a2fd045a0a30f8c269c92d51b3044ea38e81984956/9da3f7ad74eea0d2b6212fdf8ff4b63b3af04a710abb513806747348d548b4ca": {
+      "data": {
+        "units": {
+          "return/direct": {
+            "en": {
+              "$sym": "{\"kind\":\"call\",\"name\":\"Localize\",\"args\":[\"loc_menu\"]}"
+            }
+          },
+          "return/duration": {
+            "en": {
+              "$sym": "{\"kind\":\"concat\",\"parts\":[{\"kind\":\"call\",\"name\":\"Localize\",\"args\":[\"loc_duration\"]},\": %s today\"]}"
+            }
+          },
+          "return/loading_overlay_hotkey": {
+            "en": {
+              "$sym": "{\"kind\":\"concat\",\"parts\":[{\"kind\":\"call\",\"name\":\"Localize\",\"args\":[\"loc_ingame_tactical_overlay\"]},{\"kind\":\"concat\",\"parts\":[\": \",{\"kind\":\"call\",\"name\":\"Localize\",\"args\":[\"loc_wait_reason_other_player\"]}]}]}"
+            }
+          },
+          "return/loc_loading_circumstances": {
+            "en": {
+              "$sym": "{\"kind\":\"call\",\"name\":\"TextUtils.localize_to_upper\",\"args\":[\"loc_eor_card_circumstance_xp\"]}"
+            }
+          },
+          "return/loc_loading_difficulty": {
+            "en": {
+              "$sym": "{\"kind\":\"concat\",\"parts\":[{\"kind\":\"call\",\"name\":\"TextUtils.localize_to_upper\",\"args\":[\"loc_group_finder_category_option_difficulty\"]},\":\"]}"
+            }
+          },
+          "return/loc_loading_mission": {
+            "en": {
+              "$sym": "{\"kind\":\"call\",\"name\":\"TextUtils.localize_to_upper\",\"args\":[\"loc_eor_card_base_xp\"]}"
+            }
+          }
+        },
+        "globalStrings": {
+          "global/heading": {
+            "en": "Heading"
+          }
+        },
+        "constructionUnits": {
+          "return/direct": {
+            "en": {
+              "$sym": "{\"kind\":\"call\",\"name\":\"Localize\",\"args\":[\"loc_menu\"]}"
+            }
+          },
+          "return/duration": {
+            "en": {
+              "$sym": "{\"kind\":\"concat\",\"parts\":[{\"kind\":\"call\",\"name\":\"Localize\",\"args\":[\"loc_duration\"]},\": %s today\"]}"
+            }
+          },
+          "return/loading_overlay_hotkey": {
+            "en": {
+              "$sym": "{\"kind\":\"concat\",\"parts\":[{\"kind\":\"call\",\"name\":\"Localize\",\"args\":[\"loc_ingame_tactical_overlay\"]},{\"kind\":\"concat\",\"parts\":[\": \",{\"kind\":\"call\",\"name\":\"Localize\",\"args\":[\"loc_wait_reason_other_player\"]}]}]}"
+            }
+          },
+          "return/loc_loading_circumstances": {
+            "en": {
+              "$sym": "{\"kind\":\"call\",\"name\":\"TextUtils.localize_to_upper\",\"args\":[\"loc_eor_card_circumstance_xp\"]}"
+            }
+          },
+          "return/loc_loading_difficulty": {
+            "en": {
+              "$sym": "{\"kind\":\"concat\",\"parts\":[{\"kind\":\"call\",\"name\":\"TextUtils.localize_to_upper\",\"args\":[\"loc_group_finder_category_option_difficulty\"]},\":\"]}"
+            }
+          },
+          "return/loc_loading_mission": {
+            "en": {
+              "$sym": "{\"kind\":\"call\",\"name\":\"TextUtils.localize_to_upper\",\"args\":[\"loc_eor_card_base_xp\"]}"
+            }
+          }
+        },
+        "constructionGlobalStrings": {
+          "global/heading": {
+            "en": "Heading"
+          }
+        },
+        "calls": [
+          "get_mod(fixture)",
+          "require(scripts/utilities/ui/text)",
+          "mod:add_global_localize_strings()",
+          "Localize(loc_menu)",
+          "Localize(loc_duration)",
+          "Localize(loc_ingame_tactical_overlay)",
+          "Localize(loc_wait_reason_other_player)",
+          "TextUtils.localize_to_upper(loc_eor_card_base_xp)",
+          "TextUtils.localize_to_upper(loc_group_finder_category_option_difficulty)",
+          "TextUtils.localize_to_upper(loc_eor_card_circumstance_xp)"
+        ],
+        "symbolCount": 11,
+        "loadedSideloads": [],
+        "generatedKeyWrites": [],
+        "gameSource": {
+          "commit": "e46b8926cfa3fa35503e4b80b15aab7a804314e4",
+          "files": []
+        }
+      },
+      "sha256": "a3fbd93dbe3f2c63dbd506eb6042f6344d6067c1f1da2701ba9439e088b3e2cf"
+    },
     "589c7911b7ed686f3b790a433401f7b67389bde5ffdcadce922aaf475d7b7ba2/044e778b517f79f0cf456ac5dc07b75ee9e00683faede59e5844c7c497624005": {
       "failure": "execution_global_write:UnexpectedGameGlobal"
+    },
+    "594bd7592c1ad2bd328a5b7968adba1429508bd4a29916ac1cef3abe0e86eff4/9ea8480a4287825d7321f37d4e0beb1fd9a0593b9063fc57b60142b0b070b918": {
+      "data": {
+        "units": {
+          "return/entry": {
+            "en": {
+              "$sym": "{\"kind\":\"concat\",\"parts\":[{\"kind\":\"call\",\"name\":\"mod:localize\",\"args\":[\"loc_x\"]},\" source\"]}"
+            },
+            "zh-tw": {
+              "$sym": "{\"kind\":\"concat\",\"parts\":[{\"kind\":\"call\",\"name\":\"mod:localize\",\"args\":[\"loc_x\"]},\"字面\"]}"
+            }
+          }
+        },
+        "globalStrings": {},
+        "constructionUnits": {
+          "return/entry": {
+            "en": {
+              "$sym": "{\"kind\":\"concat\",\"parts\":[{\"kind\":\"call\",\"name\":\"mod:localize\",\"args\":[\"loc_x\"]},\" source\"]}"
+            },
+            "zh-tw": {
+              "$sym": "{\"kind\":\"concat\",\"parts\":[{\"kind\":\"call\",\"name\":\"mod:localize\",\"args\":[\"loc_x\"]},\"字面\"]}"
+            }
+          }
+        },
+        "constructionGlobalStrings": {},
+        "calls": [
+          "get_mod(fixture)",
+          "require(scripts/utilities/ui/text)",
+          "mod:localize(loc_x)",
+          "mod:localize(loc_x)"
+        ],
+        "symbolCount": 4,
+        "loadedSideloads": [],
+        "generatedKeyWrites": [],
+        "gameSource": {
+          "commit": "e46b8926cfa3fa35503e4b80b15aab7a804314e4",
+          "files": []
+        }
+      },
+      "sha256": "f53d4fb1e4946b5807b800c5a51b4f3fc6d14dd5ce217f38bb95d294f82ab174"
+    },
+    "594bd7592c1ad2bd328a5b7968adba1429508bd4a29916ac1cef3abe0e86eff4/f70b56fa566cd1555f947f4b634b945156ae4aab3eaf0e95e8a6011ab45ffa31": {
+      "data": {
+        "units": {
+          "return/entry": {
+            "en": {
+              "$sym": "{\"kind\":\"concat\",\"parts\":[{\"kind\":\"call\",\"name\":\"mod:localize\",\"args\":[\"loc_x\"]},\" source\"]}"
+            },
+            "zh-tw": {
+              "$sym": "{\"kind\":\"concat\",\"parts\":[{\"kind\":\"call\",\"name\":\"mod:localize\",\"args\":[\"loc_x\"]},\"字面\"]}"
+            }
+          }
+        },
+        "globalStrings": {},
+        "constructionUnits": {
+          "return/entry": {}
+        },
+        "constructionGlobalStrings": {},
+        "calls": [
+          "get_mod(fixture)",
+          "require(scripts/utilities/ui/text)",
+          "mod:localize(loc_x)",
+          "mod:localize(loc_x)"
+        ],
+        "symbolCount": 4,
+        "loadedSideloads": [],
+        "generatedKeyWrites": [],
+        "gameSource": {
+          "commit": "e46b8926cfa3fa35503e4b80b15aab7a804314e4",
+          "files": []
+        }
+      },
+      "sha256": "8cfd14309b814ae94619b4f902ebb496c8eb3e96e2b9b9957795b3bfb7e96c47"
     },
     "5a87791976ca227ee56c8dc9d13b04662643b5f4bbbafcdf8888d1c08e10d1ea/5c0a66f46da070a733d0816d766e65d7bcbad6060a8a4cedcf623375f024c3d5": {
       "data": {
@@ -7870,6 +8902,58 @@
         }
       },
       "sha256": "01e7613964ac823d84bd85aeb9a2c6948b9f649aa35bca3f7fec4d17e4980c28"
+    },
+    "62b4093fa59c63761a2ae5a03ee8681f1f590d2cd2c0fb68f7e10d27ee7e1501/8c799d4818f372786e2da929b646a1be10972e6642e5bd8f57b3d6a1bcb9cfe9": {
+      "data": {
+        "units": {
+          "return/entry": {
+            "en": "source"
+          }
+        },
+        "globalStrings": {},
+        "constructionUnits": {
+          "return/entry": {}
+        },
+        "constructionGlobalStrings": {},
+        "calls": [
+          "require(scripts/utilities/ui/text)"
+        ],
+        "symbolCount": 0,
+        "loadedSideloads": [],
+        "generatedKeyWrites": [],
+        "gameSource": {
+          "commit": "synthetic-test-fixture",
+          "files": []
+        }
+      },
+      "sha256": "275aeb27e41f7da15e921df7c0d01f99088c85dd47ccb9d3358d10cdff0c99d0"
+    },
+    "62b4093fa59c63761a2ae5a03ee8681f1f590d2cd2c0fb68f7e10d27ee7e1501/cf152f2c70a824b2e348172ddd3c9bfeeb09a2b826f8cb24d798cab0689228aa": {
+      "data": {
+        "units": {
+          "return/entry": {
+            "en": "source"
+          }
+        },
+        "globalStrings": {},
+        "constructionUnits": {
+          "return/entry": {
+            "en": "source"
+          }
+        },
+        "constructionGlobalStrings": {},
+        "calls": [
+          "require(scripts/utilities/ui/text)"
+        ],
+        "symbolCount": 0,
+        "loadedSideloads": [],
+        "generatedKeyWrites": [],
+        "gameSource": {
+          "commit": "synthetic-test-fixture",
+          "files": []
+        }
+      },
+      "sha256": "f814779b91222876efafa758efdc90341f11875588e7c3753b64c2f731a1a631"
     },
     "644506f7a526e7b9a27a561ea2091e0e8f64e920137bacafd30eb49ebbe92e47/4fa560b90d8d9c778189a5410c8501410d26504b943bdedc243b56e7a3b98e78": {
       "data": {
@@ -8110,6 +9194,126 @@
     "69ef16a7b9eeeaa5bcfbd23231f2720b2d49616d52f87697659972536eeb20b2/13fb92f59b5b1fe6d2025484137a64f573de39987aed721a72c63c702254ce6e": {
       "failure": "execution_unsupported_call:mod:localize"
     },
+    "6b06b78e5aeedfe56489673510a39db767b37d820e86a043d6cc93a8cb632bf6/48cdfb826337a5948300002e808a4ce4f1ade13970ab0f4cfa8c94e82f6bbd4e": {
+      "data": {
+        "units": {
+          "return/keep": {
+            "en": "Keep",
+            "zh-tw": {
+              "$sym": "{\"kind\":\"concat\",\"parts\":[{\"kind\":\"concat\",\"parts\":[{\"kind\":\"call\",\"name\":\"Localize\",\"args\":[\"loc_keep\"]},\"原文\"]},\"後\"]}"
+            }
+          },
+          "return/restore": {
+            "en": "Restore",
+            "zh-tw": {
+              "$sym": "{\"kind\":\"concat\",\"parts\":[{\"kind\":\"concat\",\"parts\":[{\"kind\":\"call\",\"name\":\"Localize\",\"args\":[\"loc_restore\"]},\"新文\"]},\"後\"]}"
+            }
+          }
+        },
+        "globalStrings": {},
+        "constructionUnits": {
+          "return/keep": {},
+          "return/restore": {}
+        },
+        "constructionGlobalStrings": {},
+        "calls": [
+          "require(scripts/foundation/utilities/error)",
+          "require(scripts/managers/input/input_utils)",
+          "Localize(loc_keep)",
+          "Localize(loc_restore)"
+        ],
+        "symbolCount": 6,
+        "loadedSideloads": [],
+        "generatedKeyWrites": [],
+        "gameSource": {
+          "commit": "synthetic-test-fixture",
+          "files": [
+            {
+              "path": "scripts/foundation/utilities/string.lua",
+              "sha256": "3e3fd78ab9b1c5e46100b67ae4a7fb1f0b0c373be7f0468774901566cefd4a79"
+            },
+            {
+              "path": "scripts/foundation/utilities/color.lua",
+              "sha256": "025125c819852c755fb35005710ec918964648369f9974779e515c4e2fb9d7d3"
+            },
+            {
+              "path": "scripts/foundation/utilities/error.lua",
+              "sha256": "f9429518d4fb32eea5649a264cbf8f518869296fd408389f2e6bf204c835ccd5"
+            },
+            {
+              "path": "scripts/managers/input/input_utils.lua",
+              "sha256": "0a0c03dbb628b0ecdf6b7aaba1c695bc3b2a4083d1e08920d74f98bcfb2e1f2b"
+            }
+          ]
+        }
+      },
+      "sha256": "e9a7ed3729d9eb9e3b32fbdcfa70c992c6c6320c7029b607aa4001a5dc92249b"
+    },
+    "6b06b78e5aeedfe56489673510a39db767b37d820e86a043d6cc93a8cb632bf6/babe5326133ae614be41ab583d44e0ab483f236881957e2d63a08687839bf49c": {
+      "data": {
+        "units": {
+          "return/keep": {
+            "en": "Keep",
+            "zh-tw": {
+              "$sym": "{\"kind\":\"concat\",\"parts\":[{\"kind\":\"concat\",\"parts\":[{\"kind\":\"call\",\"name\":\"Localize\",\"args\":[\"loc_keep\"]},\"原文\"]},\"後\"]}"
+            }
+          },
+          "return/restore": {
+            "en": "Restore",
+            "zh-tw": {
+              "$sym": "{\"kind\":\"concat\",\"parts\":[{\"kind\":\"concat\",\"parts\":[{\"kind\":\"call\",\"name\":\"Localize\",\"args\":[\"loc_restore\"]},\"新文\"]},\"後\"]}"
+            }
+          }
+        },
+        "globalStrings": {},
+        "constructionUnits": {
+          "return/keep": {
+            "en": "Keep",
+            "zh-tw": {
+              "$sym": "{\"kind\":\"concat\",\"parts\":[{\"kind\":\"call\",\"name\":\"Localize\",\"args\":[\"loc_keep\"]},\"原文\"]}"
+            }
+          },
+          "return/restore": {
+            "en": "Restore",
+            "zh-tw": {
+              "$sym": "{\"kind\":\"concat\",\"parts\":[{\"kind\":\"call\",\"name\":\"Localize\",\"args\":[\"loc_restore\"]},\"新文\"]}"
+            }
+          }
+        },
+        "constructionGlobalStrings": {},
+        "calls": [
+          "require(scripts/foundation/utilities/error)",
+          "require(scripts/managers/input/input_utils)",
+          "Localize(loc_keep)",
+          "Localize(loc_restore)"
+        ],
+        "symbolCount": 6,
+        "loadedSideloads": [],
+        "generatedKeyWrites": [],
+        "gameSource": {
+          "commit": "synthetic-test-fixture",
+          "files": [
+            {
+              "path": "scripts/foundation/utilities/string.lua",
+              "sha256": "3e3fd78ab9b1c5e46100b67ae4a7fb1f0b0c373be7f0468774901566cefd4a79"
+            },
+            {
+              "path": "scripts/foundation/utilities/color.lua",
+              "sha256": "025125c819852c755fb35005710ec918964648369f9974779e515c4e2fb9d7d3"
+            },
+            {
+              "path": "scripts/foundation/utilities/error.lua",
+              "sha256": "f9429518d4fb32eea5649a264cbf8f518869296fd408389f2e6bf204c835ccd5"
+            },
+            {
+              "path": "scripts/managers/input/input_utils.lua",
+              "sha256": "0a0c03dbb628b0ecdf6b7aaba1c695bc3b2a4083d1e08920d74f98bcfb2e1f2b"
+            }
+          ]
+        }
+      },
+      "sha256": "658235d7c83bdce44493d302daec3568d9e3cee135a829fc3738a01b3c598ed9"
+    },
     "6cc07f40e9f9ad7f87295017bb426861a0936b8749986b2df109456aef59ca41/abfc08c57439107c6ad6f4c01301e437f74068857ea290c98384162d1cb1144e": {
       "failure": "execution_game_data_mutated:scripts/testmods/proxy_suite.lua.list[1]"
     },
@@ -8204,6 +9408,68 @@
     "6f4424fb4fa57717cd500b53f1f4d4a7e14d8174c5a090fd0d3a0dfd80bf2864/dbcac20f763b3fcea06feba789c873edb270d06475dd47b86cb98ab60d2163c7": {
       "failure": "execution_game_source_unavailable:scripts/managers/input/input_utils.lua"
     },
+    "70e7b11e584bb6b3f68adde0e79e3c0c893f2d3b75c9333450587d29de85deed/582128a021e63f28762eefa0241d5e484c860b355d23c51e7fda0ae3cd43ce98": {
+      "data": {
+        "units": {
+          "return/entry": {
+            "en": {
+              "$sym": "{\"kind\":\"concat\",\"parts\":[{\"kind\":\"call\",\"name\":\"mod:localize\",\"args\":[\"loc_x\"]},\" source\"]}"
+            }
+          }
+        },
+        "globalStrings": {},
+        "constructionUnits": {
+          "return/entry": {}
+        },
+        "constructionGlobalStrings": {},
+        "calls": [
+          "get_mod(fixture)",
+          "require(scripts/utilities/ui/text)",
+          "mod:localize(loc_x)"
+        ],
+        "symbolCount": 2,
+        "loadedSideloads": [],
+        "generatedKeyWrites": [],
+        "gameSource": {
+          "commit": "e46b8926cfa3fa35503e4b80b15aab7a804314e4",
+          "files": []
+        }
+      },
+      "sha256": "bb122ed617c1f346cb0c3390c07c9c7e9d0f55f3e7083444405e1cd936567660"
+    },
+    "70e7b11e584bb6b3f68adde0e79e3c0c893f2d3b75c9333450587d29de85deed/ca27edec76ac6324f27023192b51a7542c7f9dc72255ec8a2a1a9950e9b971ef": {
+      "data": {
+        "units": {
+          "return/entry": {
+            "en": {
+              "$sym": "{\"kind\":\"concat\",\"parts\":[{\"kind\":\"call\",\"name\":\"mod:localize\",\"args\":[\"loc_x\"]},\" source\"]}"
+            }
+          }
+        },
+        "globalStrings": {},
+        "constructionUnits": {
+          "return/entry": {
+            "en": {
+              "$sym": "{\"kind\":\"concat\",\"parts\":[{\"kind\":\"call\",\"name\":\"mod:localize\",\"args\":[\"loc_x\"]},\" source\"]}"
+            }
+          }
+        },
+        "constructionGlobalStrings": {},
+        "calls": [
+          "get_mod(fixture)",
+          "require(scripts/utilities/ui/text)",
+          "mod:localize(loc_x)"
+        ],
+        "symbolCount": 2,
+        "loadedSideloads": [],
+        "generatedKeyWrites": [],
+        "gameSource": {
+          "commit": "e46b8926cfa3fa35503e4b80b15aab7a804314e4",
+          "files": []
+        }
+      },
+      "sha256": "cd05c122dcbcdfcecb6efe0af2873c9378f1219aa5b07ac845b802be216caea5"
+    },
     "71f5287958236745307d55ae02ca3a03a5d7f18b4bf0a9e2f9e689aef2dedfb8/057578a0134f98661ba0be1238ff3026144ef4531b93716301f147c8cbb81e6f": {
       "data": {
         "units": {
@@ -8261,6 +9527,64 @@
     },
     "72e38fb43932c61fa28c1513a5397c475223f9de7cdd80bacb7c5bd88a48b24c/5f0eeef01b293d0da3789985ffc5a86027d8ac37fbb0581859974e47d1203e3f": {
       "failure": "execution_game_data_mutated:scripts/testmods/proxy_suite.lua.state"
+    },
+    "73571bd03dfd32fed8c3f3ab291f7aeae0e287dee179a902881f62556140dd2b/222751291f17a0b6cbeff05e04010972284c89aa91b3bcf0f2e4a086f7bf65a6": {
+      "data": {
+        "units": {
+          "return/entry": {
+            "en": {
+              "$sym": "{\"kind\":\"concat\",\"parts\":[{\"kind\":\"call\",\"name\":\"Localize\",\"args\":[\"loc_x\"]},\" source\"]}"
+            }
+          }
+        },
+        "globalStrings": {},
+        "constructionUnits": {
+          "return/entry": {
+            "en": {
+              "$sym": "{\"kind\":\"concat\",\"parts\":[{\"kind\":\"call\",\"name\":\"Localize\",\"args\":[\"loc_x\"]},\" source\"]}"
+            }
+          }
+        },
+        "constructionGlobalStrings": {},
+        "calls": [
+          "Localize(loc_x)"
+        ],
+        "symbolCount": 2,
+        "loadedSideloads": [],
+        "generatedKeyWrites": [],
+        "gameSource": {
+          "commit": "e46b8926cfa3fa35503e4b80b15aab7a804314e4",
+          "files": []
+        }
+      },
+      "sha256": "ea6df0f3867cfeece79d4d1b876ef959d981ee38773cf04e73afb0767b81cd88"
+    },
+    "73571bd03dfd32fed8c3f3ab291f7aeae0e287dee179a902881f62556140dd2b/8a17bb17832dab0225c151a522b926b2d05adc0faf474ad84e655edccf0e78cd": {
+      "data": {
+        "units": {
+          "return/entry": {
+            "en": {
+              "$sym": "{\"kind\":\"concat\",\"parts\":[{\"kind\":\"call\",\"name\":\"Localize\",\"args\":[\"loc_x\"]},\" source\"]}"
+            }
+          }
+        },
+        "globalStrings": {},
+        "constructionUnits": {
+          "return/entry": {}
+        },
+        "constructionGlobalStrings": {},
+        "calls": [
+          "Localize(loc_x)"
+        ],
+        "symbolCount": 2,
+        "loadedSideloads": [],
+        "generatedKeyWrites": [],
+        "gameSource": {
+          "commit": "e46b8926cfa3fa35503e4b80b15aab7a804314e4",
+          "files": []
+        }
+      },
+      "sha256": "2b8b54e67d7c056a5b6ba45269b296979c8f83055eea43c2f8a90234ea2b1d99"
     },
     "7783fcfd9a56ed3873e416fe2b9a123fa648ae57a59252eb4639539f2fe48b1d/8bcff373cd7d20517d69dee2936af4731536fc76505ac359480931be651914c7": {
       "failure": "execution_unsupported_value:return/entry.en"
@@ -8853,6 +10177,66 @@
       },
       "sha256": "6ede0298ee8343b28a0cd4123c624b3700b065c495959b86db02b34d5b2a0429"
     },
+    "8e4baeed92458e114d33b76fb035e823e8c168a1ff1285272266056a19589f13/0abe43bbc30f77c2a90f1877b03b0550a321a349c17655b2808d6407d2c79521": {
+      "data": {
+        "units": {
+          "return/entry": {
+            "en": {
+              "$sym": "{\"kind\":\"concat\",\"parts\":[{\"kind\":\"call\",\"name\":\"Localize\",\"args\":[\"loc_x\"]},\" source\"]}"
+            }
+          }
+        },
+        "globalStrings": {},
+        "constructionUnits": {
+          "return/entry": {
+            "en": {
+              "$sym": "{\"kind\":\"concat\",\"parts\":[{\"kind\":\"call\",\"name\":\"Localize\",\"args\":[\"loc_x\"]},\" source\"]}"
+            }
+          }
+        },
+        "constructionGlobalStrings": {},
+        "calls": [
+          "require(scripts/utilities/ui/text)",
+          "Localize(loc_x)"
+        ],
+        "symbolCount": 2,
+        "loadedSideloads": [],
+        "generatedKeyWrites": [],
+        "gameSource": {
+          "commit": "e46b8926cfa3fa35503e4b80b15aab7a804314e4",
+          "files": []
+        }
+      },
+      "sha256": "fc86baf6694add948ab3b702f208c6aa1b072f101fd23d544a67139c3acf3bec"
+    },
+    "8e4baeed92458e114d33b76fb035e823e8c168a1ff1285272266056a19589f13/bec6c883379f7145a547a70c9a0b5c54033aa444d089ffbfa47135df46f29470": {
+      "data": {
+        "units": {
+          "return/entry": {
+            "en": {
+              "$sym": "{\"kind\":\"concat\",\"parts\":[{\"kind\":\"call\",\"name\":\"Localize\",\"args\":[\"loc_x\"]},\" source\"]}"
+            }
+          }
+        },
+        "globalStrings": {},
+        "constructionUnits": {
+          "return/entry": {}
+        },
+        "constructionGlobalStrings": {},
+        "calls": [
+          "require(scripts/utilities/ui/text)",
+          "Localize(loc_x)"
+        ],
+        "symbolCount": 2,
+        "loadedSideloads": [],
+        "generatedKeyWrites": [],
+        "gameSource": {
+          "commit": "e46b8926cfa3fa35503e4b80b15aab7a804314e4",
+          "files": []
+        }
+      },
+      "sha256": "96407c29c3f7cc13c7cfca4a655ee2f2d73c8278dee6feeadaeb07863ed7fe28"
+    },
     "8f05ef33a6036d86c7aeae9e8e6899a526dcf88ca3728b41e61dd703c0093755/38da762ef24684a327d4fe570f11dd23c7c3b6f480bf73fa90e0de79a8dd4a37": {
       "data": {
         "units": {
@@ -8912,98 +10296,6 @@
         }
       },
       "sha256": "a3265785a204cf6e2256954691866c5b20d4309d6bd0dabb154968ab5a6aab43"
-    },
-    "8fcca83afd00e7a006efaaf5e51481e94d4d9d865ca507b8db86840c65cec13d/14d1ccc823b50b14eaa1ea9242a68023ba5ad983771456defe104f6a6c171621": {
-      "data": {
-        "units": {
-          "return/direct": {
-            "en": {
-              "$sym": "{\"kind\":\"call\",\"name\":\"Localize\",\"args\":[\"loc_menu\"]}"
-            },
-            "zh-tw": "選單"
-          },
-          "return/duration": {
-            "en": "Duration : %s today"
-          }
-        },
-        "globalStrings": {
-          "global/heading": {
-            "en": "Heading",
-            "zh-tw": "saved"
-          }
-        },
-        "constructionUnits": {
-          "return/direct": {
-            "en": {
-              "$sym": "{\"kind\":\"call\",\"name\":\"Localize\",\"args\":[\"loc_menu\"]}"
-            },
-            "zh-tw": "選單"
-          },
-          "return/duration": {
-            "en": "Duration : %s today"
-          }
-        },
-        "constructionGlobalStrings": {
-          "global/heading": {
-            "en": "Heading",
-            "zh-tw": "saved"
-          }
-        },
-        "calls": [
-          "get_mod(fixture)",
-          "mod:add_global_localize_strings()",
-          "Localize(loc_menu)"
-        ],
-        "symbolCount": 1,
-        "loadedSideloads": [],
-        "generatedKeyWrites": [],
-        "gameSource": {
-          "commit": "e46b8926cfa3fa35503e4b80b15aab7a804314e4",
-          "files": []
-        }
-      },
-      "sha256": "8b6266ba548de4b8faae402e1d221d7f1f3010bddec01d5a95c01c077b3de10d"
-    },
-    "8fcca83afd00e7a006efaaf5e51481e94d4d9d865ca507b8db86840c65cec13d/c6889c698968f26eff4f5baea04c22862dc3efe7a218549d471a1dcd274c5027": {
-      "data": {
-        "units": {
-          "return/direct": {
-            "en": {
-              "$sym": "{\"kind\":\"call\",\"name\":\"Localize\",\"args\":[\"loc_menu\"]}"
-            },
-            "zh-tw": "選單"
-          },
-          "return/duration": {
-            "en": "Duration : %s today"
-          }
-        },
-        "globalStrings": {
-          "global/heading": {
-            "en": "Heading",
-            "zh-tw": "saved"
-          }
-        },
-        "constructionUnits": {
-          "return/direct": {},
-          "return/duration": {}
-        },
-        "constructionGlobalStrings": {
-          "global/heading": {}
-        },
-        "calls": [
-          "get_mod(fixture)",
-          "mod:add_global_localize_strings()",
-          "Localize(loc_menu)"
-        ],
-        "symbolCount": 1,
-        "loadedSideloads": [],
-        "generatedKeyWrites": [],
-        "gameSource": {
-          "commit": "e46b8926cfa3fa35503e4b80b15aab7a804314e4",
-          "files": []
-        }
-      },
-      "sha256": "945394a58667c328e19b1fa3b57db4c581f3e1e7a67c5c35ab6fb8a3e7e36ea6"
     },
     "920a3eb6b6ea24488665b4fbc7d886f3b03aacb4360f37a6ed544fc25d28c325/a8ed3ab44c6ac94ac3059984b295693a5eff9dafbfd9445299fbf61b64118d68": {
       "failure": "execution_unsupported_call:ipairs"
@@ -9214,6 +10506,68 @@
     "9d3445e89be235bc1f375b0c8eefe1a15c6ff791b53ef4a68673b209fe4045e1/944b9bb6e85b1a434c710d245524507b39fc1f79cf8f78f94fb804dde0a5a56c": {
       "failure": "execution_unsupported_value:return/entry.en"
     },
+    "a1ccc5028f4ba454589676842f35153242a9ff31097cd1c016e4f0ae5856998a/4b6859259de6fa5dbaaf9a4a399b7009892f224e473810f7b9a1ce536233664e": {
+      "data": {
+        "units": {
+          "return/entry": {
+            "en": {
+              "$sym": "{\"kind\":\"concat\",\"parts\":[{\"kind\":\"call\",\"name\":\"Localize\",\"args\":[\"loc_x\"]},\"字面\"]}"
+            }
+          }
+        },
+        "globalStrings": {},
+        "constructionUnits": {
+          "return/entry": {}
+        },
+        "constructionGlobalStrings": {},
+        "calls": [
+          "get_mod(fixture)",
+          "require(scripts/utilities/ui/text)",
+          "Localize(loc_x)"
+        ],
+        "symbolCount": 2,
+        "loadedSideloads": [],
+        "generatedKeyWrites": [],
+        "gameSource": {
+          "commit": "synthetic-test-fixture",
+          "files": []
+        }
+      },
+      "sha256": "a7e0262e9ee6fccd7a7ba8516aec02d318743ffebf602a176ace9c048f8dc413"
+    },
+    "a1ccc5028f4ba454589676842f35153242a9ff31097cd1c016e4f0ae5856998a/be1112e1cce70b75c723fdeec1d1d424e2361c646f1f4907600d34081ef8c22e": {
+      "data": {
+        "units": {
+          "return/entry": {
+            "en": {
+              "$sym": "{\"kind\":\"concat\",\"parts\":[{\"kind\":\"call\",\"name\":\"Localize\",\"args\":[\"loc_x\"]},\"字面\"]}"
+            }
+          }
+        },
+        "globalStrings": {},
+        "constructionUnits": {
+          "return/entry": {
+            "en": {
+              "$sym": "{\"kind\":\"concat\",\"parts\":[{\"kind\":\"call\",\"name\":\"Localize\",\"args\":[\"loc_x\"]},\"字面\"]}"
+            }
+          }
+        },
+        "constructionGlobalStrings": {},
+        "calls": [
+          "get_mod(fixture)",
+          "require(scripts/utilities/ui/text)",
+          "Localize(loc_x)"
+        ],
+        "symbolCount": 2,
+        "loadedSideloads": [],
+        "generatedKeyWrites": [],
+        "gameSource": {
+          "commit": "synthetic-test-fixture",
+          "files": []
+        }
+      },
+      "sha256": "ed52497aa77684272827f96ec7e9f0a0acca3035443b7bf454c054c85a8cc40c"
+    },
     "a26c9fdf7eb3d386c90c29276c5131b666cd81979470384c00406ae727d26dcb/5ae797d8433b3b446a3f3be7cd3f5e3809d878bad7cd19491e8bb5f3c0cbfe30": {
       "failure": "execution_game_data_mutated:scripts/testmods/proxy_suite.lua.list"
     },
@@ -9271,6 +10625,64 @@
         }
       },
       "sha256": "8fe0094aea4aa5b2875689f19463c96927d19710298f1c18b22c74b48d218189"
+    },
+    "a76ccd728755155b86698d47fa36e1f9d1bc8dcc5f64ce6190309fb08ab60679/224f70c79d906f0a95fe266dd46017bfbe1e5109ba55a4e7f79ca08e1f9a6505": {
+      "data": {
+        "units": {
+          "return/entry": {
+            "en": {
+              "$sym": "{\"kind\":\"concat\",\"parts\":[{\"kind\":\"call\",\"name\":\"Localize\",\"args\":[\"loc_x\"]},\" source\"]}"
+            }
+          }
+        },
+        "globalStrings": {},
+        "constructionUnits": {
+          "return/entry": {}
+        },
+        "constructionGlobalStrings": {},
+        "calls": [
+          "Localize(loc_x)"
+        ],
+        "symbolCount": 2,
+        "loadedSideloads": [],
+        "generatedKeyWrites": [],
+        "gameSource": {
+          "commit": "e46b8926cfa3fa35503e4b80b15aab7a804314e4",
+          "files": []
+        }
+      },
+      "sha256": "2b8b54e67d7c056a5b6ba45269b296979c8f83055eea43c2f8a90234ea2b1d99"
+    },
+    "a76ccd728755155b86698d47fa36e1f9d1bc8dcc5f64ce6190309fb08ab60679/e79edb5ecdc68331464c9c477bc93d88118f8a79081ad79e5b2b941a8e65036c": {
+      "data": {
+        "units": {
+          "return/entry": {
+            "en": {
+              "$sym": "{\"kind\":\"concat\",\"parts\":[{\"kind\":\"call\",\"name\":\"Localize\",\"args\":[\"loc_x\"]},\" source\"]}"
+            }
+          }
+        },
+        "globalStrings": {},
+        "constructionUnits": {
+          "return/entry": {
+            "en": {
+              "$sym": "{\"kind\":\"concat\",\"parts\":[{\"kind\":\"call\",\"name\":\"Localize\",\"args\":[\"loc_x\"]},\" source\"]}"
+            }
+          }
+        },
+        "constructionGlobalStrings": {},
+        "calls": [
+          "Localize(loc_x)"
+        ],
+        "symbolCount": 2,
+        "loadedSideloads": [],
+        "generatedKeyWrites": [],
+        "gameSource": {
+          "commit": "e46b8926cfa3fa35503e4b80b15aab7a804314e4",
+          "files": []
+        }
+      },
+      "sha256": "ea6df0f3867cfeece79d4d1b876ef959d981ee38773cf04e73afb0767b81cd88"
     },
     "a8d288d4bfeb031f36c54f6ce3c762ff6f8c906d8e5417b30cdf75b1b5dc2eb9/5f8e12f49defdbaf328a75be90dee79a47d6fb9d7aab67fcd2b3cd1dc0861c1e": {
       "failure": "execution_unsupported_require:scripts/not/pinned"
@@ -9388,6 +10800,69 @@
         }
       },
       "sha256": "43ce6a29a3ca31341bb7f7a75dd064b878b2df89d232dafb5c38b9bb704883d9"
+    },
+    "a9f3b2d355aa170086eec9a927532ad41e3a890a5a98fb38209ec636ce1c74bc/83d7bd7397f88ac080c52e31000258dae5439c77c91c80ffdb400ec93bb83b85": {
+      "data": {
+        "units": {
+          "return/entry": {
+            "en": "source",
+            "zh-tw": {
+              "$sym": "{\"kind\":\"concat\",\"parts\":[{\"kind\":\"call\",\"name\":\"Localize\",\"args\":[\"loc_other\"]},\"字面\"]}"
+            }
+          }
+        },
+        "globalStrings": {},
+        "constructionUnits": {
+          "return/entry": {
+            "en": "source",
+            "zh-tw": {
+              "$sym": "{\"kind\":\"concat\",\"parts\":[{\"kind\":\"call\",\"name\":\"Localize\",\"args\":[\"loc_other\"]},\"字面\"]}"
+            }
+          }
+        },
+        "constructionGlobalStrings": {},
+        "calls": [
+          "require(scripts/utilities/ui/text)",
+          "Localize(loc_other)"
+        ],
+        "symbolCount": 2,
+        "loadedSideloads": [],
+        "generatedKeyWrites": [],
+        "gameSource": {
+          "commit": "synthetic-test-fixture",
+          "files": []
+        }
+      },
+      "sha256": "225199d81db8d529cc5ef9309e1642ca6b336283ea28aee5dcc7733f87ddc9dc"
+    },
+    "a9f3b2d355aa170086eec9a927532ad41e3a890a5a98fb38209ec636ce1c74bc/e7dddd5c40fe876081514a0775119c1ab9a6ca172bb8cc082ec93f7f531f0178": {
+      "data": {
+        "units": {
+          "return/entry": {
+            "en": "source",
+            "zh-tw": {
+              "$sym": "{\"kind\":\"concat\",\"parts\":[{\"kind\":\"call\",\"name\":\"Localize\",\"args\":[\"loc_other\"]},\"字面\"]}"
+            }
+          }
+        },
+        "globalStrings": {},
+        "constructionUnits": {
+          "return/entry": {}
+        },
+        "constructionGlobalStrings": {},
+        "calls": [
+          "require(scripts/utilities/ui/text)",
+          "Localize(loc_other)"
+        ],
+        "symbolCount": 2,
+        "loadedSideloads": [],
+        "generatedKeyWrites": [],
+        "gameSource": {
+          "commit": "synthetic-test-fixture",
+          "files": []
+        }
+      },
+      "sha256": "d3aff41ab4d222b0ce846eeb8c9cc4920a47526f37bbfd5a2cad4ed01833c9a7"
     },
     "a9f98a8be683fe2e361b82b082ff2ff5c530a248f5cb8366ad6549e2426a3178/1bf1bad7d201861e11ddfedb44b1f28bfe3aa9148d325cfb3f9dc8f2c60791b3": {
       "failure": "execution_game_data_mutated:scripts/testmods/proxy_suite.lua.list"
@@ -9601,6 +11076,94 @@
     "b3f9f6a3603f1a613af4faf37e8226671eeb7cf5d3092d1ce163fde4386a5b50/69816e8e1c26192e4347bf9519458f0356fafae542e076d1a1c75b1d40c3c958": {
       "failure": "execution_unsupported_call:next"
     },
+    "b5416773b50d0625a2ad1d4f98476c174a202ebf9b66b2b59bdbbb732ed08984/859d6a97463ae50d032be0cb1fdeec71395a56c41ed81d79338c5e026b6179e0": {
+      "data": {
+        "units": {
+          "return/entry": {
+            "en": "source"
+          }
+        },
+        "globalStrings": {},
+        "constructionUnits": {
+          "return/entry": {
+            "en": "source"
+          }
+        },
+        "constructionGlobalStrings": {},
+        "calls": [
+          "require(scripts/foundation/utilities/error)",
+          "require(scripts/managers/input/input_utils)"
+        ],
+        "symbolCount": 0,
+        "loadedSideloads": [],
+        "generatedKeyWrites": [],
+        "gameSource": {
+          "commit": "synthetic-test-fixture",
+          "files": [
+            {
+              "path": "scripts/foundation/utilities/string.lua",
+              "sha256": "3e3fd78ab9b1c5e46100b67ae4a7fb1f0b0c373be7f0468774901566cefd4a79"
+            },
+            {
+              "path": "scripts/foundation/utilities/color.lua",
+              "sha256": "025125c819852c755fb35005710ec918964648369f9974779e515c4e2fb9d7d3"
+            },
+            {
+              "path": "scripts/foundation/utilities/error.lua",
+              "sha256": "f9429518d4fb32eea5649a264cbf8f518869296fd408389f2e6bf204c835ccd5"
+            },
+            {
+              "path": "scripts/managers/input/input_utils.lua",
+              "sha256": "0a0c03dbb628b0ecdf6b7aaba1c695bc3b2a4083d1e08920d74f98bcfb2e1f2b"
+            }
+          ]
+        }
+      },
+      "sha256": "c184d9c641d4e8076c87c3da73c0fe5d255ba819a966f2b2809ffb7e38876f03"
+    },
+    "b5416773b50d0625a2ad1d4f98476c174a202ebf9b66b2b59bdbbb732ed08984/d080ab2ceffb88cf1b570f3d43ecb9aac831f4b412d08d6f5bfcaae74fe0c653": {
+      "data": {
+        "units": {
+          "return/entry": {
+            "en": "source"
+          }
+        },
+        "globalStrings": {},
+        "constructionUnits": {
+          "return/entry": {}
+        },
+        "constructionGlobalStrings": {},
+        "calls": [
+          "require(scripts/foundation/utilities/error)",
+          "require(scripts/managers/input/input_utils)"
+        ],
+        "symbolCount": 0,
+        "loadedSideloads": [],
+        "generatedKeyWrites": [],
+        "gameSource": {
+          "commit": "synthetic-test-fixture",
+          "files": [
+            {
+              "path": "scripts/foundation/utilities/string.lua",
+              "sha256": "3e3fd78ab9b1c5e46100b67ae4a7fb1f0b0c373be7f0468774901566cefd4a79"
+            },
+            {
+              "path": "scripts/foundation/utilities/color.lua",
+              "sha256": "025125c819852c755fb35005710ec918964648369f9974779e515c4e2fb9d7d3"
+            },
+            {
+              "path": "scripts/foundation/utilities/error.lua",
+              "sha256": "f9429518d4fb32eea5649a264cbf8f518869296fd408389f2e6bf204c835ccd5"
+            },
+            {
+              "path": "scripts/managers/input/input_utils.lua",
+              "sha256": "0a0c03dbb628b0ecdf6b7aaba1c695bc3b2a4083d1e08920d74f98bcfb2e1f2b"
+            }
+          ]
+        }
+      },
+      "sha256": "415e881b499f1c38f5c851851416732c4ded11ec0ebbdf14c508b3e663aba444"
+    },
     "b5df904e29b95b4d013d69f2102de7b8f957090e1c8792124a40de496e6f5938/0ffeaa3c282e6966b2d9205745d6d090ce7db41faed0dc7b7940d735f243147b": {
       "failure": "execution_unsupported_value:pcall_error"
     },
@@ -9664,6 +11227,66 @@
         }
       },
       "sha256": "8a5437d425839dd5932d765b13ec34b735ce21f6f24cdeb3042d2f69b60ca3d1"
+    },
+    "bc5ad3e71498801c3d4bbdc2a785c6206da5a26797ca4f367504fd1c0ffbb041/51ea6b652961b64a5e1089c4cb43850060b8adc294e5ab5d9ca5685b1c2c1846": {
+      "data": {
+        "units": {
+          "return/entry": {
+            "en": {
+              "$sym": "{\"kind\":\"concat\",\"parts\":[{\"kind\":\"call\",\"name\":\"Localize\",\"args\":[\"loc_x\"]},\" source\"]}"
+            }
+          }
+        },
+        "globalStrings": {},
+        "constructionUnits": {
+          "return/entry": {}
+        },
+        "constructionGlobalStrings": {},
+        "calls": [
+          "require(scripts/utilities/ui/text)",
+          "Localize(loc_x)"
+        ],
+        "symbolCount": 2,
+        "loadedSideloads": [],
+        "generatedKeyWrites": [],
+        "gameSource": {
+          "commit": "e46b8926cfa3fa35503e4b80b15aab7a804314e4",
+          "files": []
+        }
+      },
+      "sha256": "96407c29c3f7cc13c7cfca4a655ee2f2d73c8278dee6feeadaeb07863ed7fe28"
+    },
+    "bc5ad3e71498801c3d4bbdc2a785c6206da5a26797ca4f367504fd1c0ffbb041/e869cb0b05cb58c47925f884d3c842968a5a608f2f9075b79fe1148370d8346a": {
+      "data": {
+        "units": {
+          "return/entry": {
+            "en": {
+              "$sym": "{\"kind\":\"concat\",\"parts\":[{\"kind\":\"call\",\"name\":\"Localize\",\"args\":[\"loc_x\"]},\" source\"]}"
+            }
+          }
+        },
+        "globalStrings": {},
+        "constructionUnits": {
+          "return/entry": {
+            "en": {
+              "$sym": "{\"kind\":\"concat\",\"parts\":[{\"kind\":\"call\",\"name\":\"Localize\",\"args\":[\"loc_x\"]},\" source\"]}"
+            }
+          }
+        },
+        "constructionGlobalStrings": {},
+        "calls": [
+          "require(scripts/utilities/ui/text)",
+          "Localize(loc_x)"
+        ],
+        "symbolCount": 2,
+        "loadedSideloads": [],
+        "generatedKeyWrites": [],
+        "gameSource": {
+          "commit": "e46b8926cfa3fa35503e4b80b15aab7a804314e4",
+          "files": []
+        }
+      },
+      "sha256": "fc86baf6694add948ab3b702f208c6aa1b072f101fd23d544a67139c3acf3bec"
     },
     "bc9a0ee1a3a0150db9c864bfa0e6d56c59130ccb1dae188caa9fd9e6313b2ceb/10397295eb4c65662d15959813f38b56882d7edb3d872026058fbb19b68a243c": {
       "data": {
@@ -9887,6 +11510,54 @@
       },
       "sha256": "96a6d8eabc8db13ba2fd346ddc4df33b89d40d82152248308c37c6ad739abbd5"
     },
+    "c31dedbb3d7d2859c2af83a3d22ba83cba904ba718c1618581cac17eed1cfa6a/4c605d19614496edff5f563e22817b920a3f3e4f8231f3cd4e2d23505d97a894": {
+      "data": {
+        "units": {
+          "return/entry": {
+            "en": "source"
+          }
+        },
+        "globalStrings": {},
+        "constructionUnits": {
+          "return/entry": {}
+        },
+        "constructionGlobalStrings": {},
+        "calls": [],
+        "symbolCount": 0,
+        "loadedSideloads": [],
+        "generatedKeyWrites": [],
+        "gameSource": {
+          "commit": "synthetic-test-fixture",
+          "files": []
+        }
+      },
+      "sha256": "38a177e785be5ed138d8d1d321e9d2d590f646adea0dfa609f87a7d92a648672"
+    },
+    "c31dedbb3d7d2859c2af83a3d22ba83cba904ba718c1618581cac17eed1cfa6a/759092b97dfc7899d4a1ee8f6c22c61fa56395d2a384580412dc66fccfa9b441": {
+      "data": {
+        "units": {
+          "return/entry": {
+            "en": "source"
+          }
+        },
+        "globalStrings": {},
+        "constructionUnits": {
+          "return/entry": {
+            "en": "source"
+          }
+        },
+        "constructionGlobalStrings": {},
+        "calls": [],
+        "symbolCount": 0,
+        "loadedSideloads": [],
+        "generatedKeyWrites": [],
+        "gameSource": {
+          "commit": "synthetic-test-fixture",
+          "files": []
+        }
+      },
+      "sha256": "36f52728c1b05465f7738af4839779f7ceec85ea822225edfb9699aa5014604f"
+    },
     "c45c6dbfe97a0ba33d40635283622b7dad608d1389e4bb076a1446ae1ed0a18d/5437a1125dfa98a2f2289159036596b75ff268a6afa785e5a61cc95e1a5a9d67": {
       "data": {
         "units": {
@@ -9945,8 +11616,396 @@
       },
       "sha256": "7047ea0a25eadc912f4dcc69f65d796070ee726bdf2ef061beb34746bc61d7f8"
     },
+    "c4740b50a3e4bb0b4562fa834d735ba1c97d3afa812f020dee3dfcd2af3be8d1/17376b8d8c4a9458491c585d1d0003eef99320283fa2d899d3666628f12c842e": {
+      "data": {
+        "units": {
+          "return/entry": {
+            "en": {
+              "$sym": "{\"kind\":\"concat\",\"parts\":[{\"kind\":\"call\",\"name\":\"Localize\",\"args\":[\"loc_x\"]},\" source\"]}"
+            },
+            "zh-tw": {
+              "$sym": "{\"kind\":\"concat\",\"parts\":[{\"kind\":\"call\",\"name\":\"Localize\",\"args\":[\"loc_x\"]},\"字面\"]}"
+            }
+          }
+        },
+        "globalStrings": {},
+        "constructionUnits": {
+          "return/entry": {
+            "en": {
+              "$sym": "{\"kind\":\"concat\",\"parts\":[{\"kind\":\"call\",\"name\":\"Localize\",\"args\":[\"loc_x\"]},\" source\"]}"
+            },
+            "zh-tw": {
+              "$sym": "{\"kind\":\"concat\",\"parts\":[{\"kind\":\"call\",\"name\":\"Localize\",\"args\":[\"loc_x\"]},\"字面\"]}"
+            }
+          }
+        },
+        "constructionGlobalStrings": {},
+        "calls": [
+          "require(scripts/utilities/ui/text)",
+          "Localize(loc_x)",
+          "Localize(loc_x)"
+        ],
+        "symbolCount": 4,
+        "loadedSideloads": [],
+        "generatedKeyWrites": [],
+        "gameSource": {
+          "commit": "e46b8926cfa3fa35503e4b80b15aab7a804314e4",
+          "files": []
+        }
+      },
+      "sha256": "f10087f01b8646f1fb58be04b86e6a60c65b9088ccf904bee1a87441c3b47e09"
+    },
+    "c4740b50a3e4bb0b4562fa834d735ba1c97d3afa812f020dee3dfcd2af3be8d1/f0363d647fcc963ecffeb2b461c59532654dfddf2bd06b0d2ba38a223ed83860": {
+      "data": {
+        "units": {
+          "return/entry": {
+            "en": {
+              "$sym": "{\"kind\":\"concat\",\"parts\":[{\"kind\":\"call\",\"name\":\"Localize\",\"args\":[\"loc_x\"]},\" source\"]}"
+            },
+            "zh-tw": {
+              "$sym": "{\"kind\":\"concat\",\"parts\":[{\"kind\":\"call\",\"name\":\"Localize\",\"args\":[\"loc_x\"]},\"字面\"]}"
+            }
+          }
+        },
+        "globalStrings": {},
+        "constructionUnits": {
+          "return/entry": {}
+        },
+        "constructionGlobalStrings": {},
+        "calls": [
+          "require(scripts/utilities/ui/text)",
+          "Localize(loc_x)",
+          "Localize(loc_x)"
+        ],
+        "symbolCount": 4,
+        "loadedSideloads": [],
+        "generatedKeyWrites": [],
+        "gameSource": {
+          "commit": "e46b8926cfa3fa35503e4b80b15aab7a804314e4",
+          "files": []
+        }
+      },
+      "sha256": "67f5881a046cd7e60a6ca4c70eaaa322438798a77fbf80544b4d6a17e6d84de8"
+    },
+    "c7b29092644b7fc349aa67f43c3699fb4ac9ec6c2f7e3dcfedf5d7a6000240dc/63c5d1509592044388dcc5795b419f7f1029059340448585589f9a700dd8fe15": {
+      "data": {
+        "units": {
+          "return/direct": {
+            "en": {
+              "$sym": "{\"kind\":\"call\",\"name\":\"Localize\",\"args\":[\"loc_menu\"]}"
+            }
+          },
+          "return/duration": {
+            "en": {
+              "$sym": "{\"kind\":\"concat\",\"parts\":[{\"kind\":\"call\",\"name\":\"Localize\",\"args\":[\"loc_duration\"]},\": %s today\"]}"
+            },
+            "zh-tw": {
+              "$sym": "{\"kind\":\"concat\",\"parts\":[{\"kind\":\"call\",\"name\":\"Localize\",\"args\":[\"loc_duration\"]},\"：%s 天\"]}"
+            }
+          },
+          "return/loading_overlay_hotkey": {
+            "en": {
+              "$sym": "{\"kind\":\"concat\",\"parts\":[{\"kind\":\"call\",\"name\":\"Localize\",\"args\":[\"loc_ingame_tactical_overlay\"]},{\"kind\":\"concat\",\"parts\":[\": \",{\"kind\":\"call\",\"name\":\"Localize\",\"args\":[\"loc_wait_reason_other_player\"]}]}]}"
+            }
+          },
+          "return/loc_loading_circumstances": {
+            "en": {
+              "$sym": "{\"kind\":\"call\",\"name\":\"TextUtils.localize_to_upper\",\"args\":[\"loc_eor_card_circumstance_xp\"]}"
+            }
+          },
+          "return/loc_loading_difficulty": {
+            "en": {
+              "$sym": "{\"kind\":\"concat\",\"parts\":[{\"kind\":\"call\",\"name\":\"TextUtils.localize_to_upper\",\"args\":[\"loc_group_finder_category_option_difficulty\"]},\":\"]}"
+            }
+          },
+          "return/loc_loading_mission": {
+            "en": {
+              "$sym": "{\"kind\":\"call\",\"name\":\"TextUtils.localize_to_upper\",\"args\":[\"loc_eor_card_base_xp\"]}"
+            }
+          }
+        },
+        "globalStrings": {
+          "global/heading": {
+            "en": "Heading",
+            "zh-tw": "saved"
+          }
+        },
+        "constructionUnits": {
+          "return/direct": {},
+          "return/duration": {},
+          "return/loading_overlay_hotkey": {},
+          "return/loc_loading_circumstances": {},
+          "return/loc_loading_difficulty": {},
+          "return/loc_loading_mission": {}
+        },
+        "constructionGlobalStrings": {
+          "global/heading": {}
+        },
+        "calls": [
+          "get_mod(fixture)",
+          "require(scripts/utilities/ui/text)",
+          "mod:add_global_localize_strings()",
+          "Localize(loc_menu)",
+          "Localize(loc_duration)",
+          "Localize(loc_duration)",
+          "Localize(loc_ingame_tactical_overlay)",
+          "Localize(loc_wait_reason_other_player)",
+          "TextUtils.localize_to_upper(loc_eor_card_base_xp)",
+          "TextUtils.localize_to_upper(loc_group_finder_category_option_difficulty)",
+          "TextUtils.localize_to_upper(loc_eor_card_circumstance_xp)"
+        ],
+        "symbolCount": 13,
+        "loadedSideloads": [],
+        "generatedKeyWrites": [],
+        "gameSource": {
+          "commit": "e46b8926cfa3fa35503e4b80b15aab7a804314e4",
+          "files": []
+        }
+      },
+      "sha256": "ec618ae8fa8db02f9971e01be16d60bef0c8797c65b002b0959e4c47c38c7b79"
+    },
+    "c7b29092644b7fc349aa67f43c3699fb4ac9ec6c2f7e3dcfedf5d7a6000240dc/9129d47823b624f9b439bff8528860e8604ba48c8a93cb70765448390242fe2c": {
+      "data": {
+        "units": {
+          "return/direct": {
+            "en": {
+              "$sym": "{\"kind\":\"call\",\"name\":\"Localize\",\"args\":[\"loc_menu\"]}"
+            }
+          },
+          "return/duration": {
+            "en": {
+              "$sym": "{\"kind\":\"concat\",\"parts\":[{\"kind\":\"call\",\"name\":\"Localize\",\"args\":[\"loc_duration\"]},\": %s today\"]}"
+            },
+            "zh-tw": {
+              "$sym": "{\"kind\":\"concat\",\"parts\":[{\"kind\":\"call\",\"name\":\"Localize\",\"args\":[\"loc_duration\"]},\"：%s 天\"]}"
+            }
+          },
+          "return/loading_overlay_hotkey": {
+            "en": {
+              "$sym": "{\"kind\":\"concat\",\"parts\":[{\"kind\":\"call\",\"name\":\"Localize\",\"args\":[\"loc_ingame_tactical_overlay\"]},{\"kind\":\"concat\",\"parts\":[\": \",{\"kind\":\"call\",\"name\":\"Localize\",\"args\":[\"loc_wait_reason_other_player\"]}]}]}"
+            }
+          },
+          "return/loc_loading_circumstances": {
+            "en": {
+              "$sym": "{\"kind\":\"call\",\"name\":\"TextUtils.localize_to_upper\",\"args\":[\"loc_eor_card_circumstance_xp\"]}"
+            }
+          },
+          "return/loc_loading_difficulty": {
+            "en": {
+              "$sym": "{\"kind\":\"concat\",\"parts\":[{\"kind\":\"call\",\"name\":\"TextUtils.localize_to_upper\",\"args\":[\"loc_group_finder_category_option_difficulty\"]},\":\"]}"
+            }
+          },
+          "return/loc_loading_mission": {
+            "en": {
+              "$sym": "{\"kind\":\"call\",\"name\":\"TextUtils.localize_to_upper\",\"args\":[\"loc_eor_card_base_xp\"]}"
+            }
+          }
+        },
+        "globalStrings": {
+          "global/heading": {
+            "en": "Heading",
+            "zh-tw": "saved"
+          }
+        },
+        "constructionUnits": {
+          "return/direct": {
+            "en": {
+              "$sym": "{\"kind\":\"call\",\"name\":\"Localize\",\"args\":[\"loc_menu\"]}"
+            }
+          },
+          "return/duration": {
+            "en": {
+              "$sym": "{\"kind\":\"concat\",\"parts\":[{\"kind\":\"call\",\"name\":\"Localize\",\"args\":[\"loc_duration\"]},\": %s today\"]}"
+            },
+            "zh-tw": {
+              "$sym": "{\"kind\":\"concat\",\"parts\":[{\"kind\":\"call\",\"name\":\"Localize\",\"args\":[\"loc_duration\"]},\"：%s 天\"]}"
+            }
+          },
+          "return/loading_overlay_hotkey": {
+            "en": {
+              "$sym": "{\"kind\":\"concat\",\"parts\":[{\"kind\":\"call\",\"name\":\"Localize\",\"args\":[\"loc_ingame_tactical_overlay\"]},{\"kind\":\"concat\",\"parts\":[\": \",{\"kind\":\"call\",\"name\":\"Localize\",\"args\":[\"loc_wait_reason_other_player\"]}]}]}"
+            }
+          },
+          "return/loc_loading_circumstances": {
+            "en": {
+              "$sym": "{\"kind\":\"call\",\"name\":\"TextUtils.localize_to_upper\",\"args\":[\"loc_eor_card_circumstance_xp\"]}"
+            }
+          },
+          "return/loc_loading_difficulty": {
+            "en": {
+              "$sym": "{\"kind\":\"concat\",\"parts\":[{\"kind\":\"call\",\"name\":\"TextUtils.localize_to_upper\",\"args\":[\"loc_group_finder_category_option_difficulty\"]},\":\"]}"
+            }
+          },
+          "return/loc_loading_mission": {
+            "en": {
+              "$sym": "{\"kind\":\"call\",\"name\":\"TextUtils.localize_to_upper\",\"args\":[\"loc_eor_card_base_xp\"]}"
+            }
+          }
+        },
+        "constructionGlobalStrings": {
+          "global/heading": {
+            "en": "Heading",
+            "zh-tw": "saved"
+          }
+        },
+        "calls": [
+          "get_mod(fixture)",
+          "require(scripts/utilities/ui/text)",
+          "mod:add_global_localize_strings()",
+          "Localize(loc_menu)",
+          "Localize(loc_duration)",
+          "Localize(loc_duration)",
+          "Localize(loc_ingame_tactical_overlay)",
+          "Localize(loc_wait_reason_other_player)",
+          "TextUtils.localize_to_upper(loc_eor_card_base_xp)",
+          "TextUtils.localize_to_upper(loc_group_finder_category_option_difficulty)",
+          "TextUtils.localize_to_upper(loc_eor_card_circumstance_xp)"
+        ],
+        "symbolCount": 13,
+        "loadedSideloads": [],
+        "generatedKeyWrites": [],
+        "gameSource": {
+          "commit": "e46b8926cfa3fa35503e4b80b15aab7a804314e4",
+          "files": []
+        }
+      },
+      "sha256": "973a25dfb935aec9e9f902cf735553de968447b4adc051e6964f5a71bf3a7d45"
+    },
     "c8e54e5fcd13a86cfc2951e198c3eca88d7bc308030c2f6928ea21526963907c/c8398d2ac850314fff6e326d9dd91fff95fc31254fbae68b6944867d52a3e9f0": {
       "failure": "execution_game_data_mutated:global.Color"
+    },
+    "cc00e3b484b21e5dc80276e1ce25b62ef6a46989a44a20d85f3533be6197a240/7140cd05cd638c3f00d2aaed3b9243990cda4210212a2cd25541f16894b61edf": {
+      "data": {
+        "units": {
+          "return/entry": {
+            "en": {
+              "$sym": "{\"kind\":\"concat\",\"parts\":[{\"kind\":\"call\",\"name\":\"Localize\",\"args\":[\"loc_x\"]},\" source\"]}"
+            },
+            "zh-tw": {
+              "$sym": "{\"kind\":\"concat\",\"parts\":[{\"kind\":\"call\",\"name\":\"Localize\",\"args\":[\"loc_x\"]},\"字面\"]}"
+            }
+          }
+        },
+        "globalStrings": {},
+        "constructionUnits": {
+          "return/entry": {}
+        },
+        "constructionGlobalStrings": {},
+        "calls": [
+          "require(scripts/utilities/ui/text)",
+          "Localize(loc_x)",
+          "Localize(loc_x)"
+        ],
+        "symbolCount": 4,
+        "loadedSideloads": [],
+        "generatedKeyWrites": [],
+        "gameSource": {
+          "commit": "e46b8926cfa3fa35503e4b80b15aab7a804314e4",
+          "files": []
+        }
+      },
+      "sha256": "67f5881a046cd7e60a6ca4c70eaaa322438798a77fbf80544b4d6a17e6d84de8"
+    },
+    "cc00e3b484b21e5dc80276e1ce25b62ef6a46989a44a20d85f3533be6197a240/864ffd551add95e3a4983579564cad78f78f7545131ea83db43f8c68744481c2": {
+      "data": {
+        "units": {
+          "return/entry": {
+            "en": {
+              "$sym": "{\"kind\":\"concat\",\"parts\":[{\"kind\":\"call\",\"name\":\"Localize\",\"args\":[\"loc_x\"]},\" source\"]}"
+            },
+            "zh-tw": {
+              "$sym": "{\"kind\":\"concat\",\"parts\":[{\"kind\":\"call\",\"name\":\"Localize\",\"args\":[\"loc_x\"]},\"字面\"]}"
+            }
+          }
+        },
+        "globalStrings": {},
+        "constructionUnits": {
+          "return/entry": {
+            "en": {
+              "$sym": "{\"kind\":\"concat\",\"parts\":[{\"kind\":\"call\",\"name\":\"Localize\",\"args\":[\"loc_x\"]},\" source\"]}"
+            },
+            "zh-tw": {
+              "$sym": "{\"kind\":\"concat\",\"parts\":[{\"kind\":\"call\",\"name\":\"Localize\",\"args\":[\"loc_x\"]},\"字面\"]}"
+            }
+          }
+        },
+        "constructionGlobalStrings": {},
+        "calls": [
+          "require(scripts/utilities/ui/text)",
+          "Localize(loc_x)",
+          "Localize(loc_x)"
+        ],
+        "symbolCount": 4,
+        "loadedSideloads": [],
+        "generatedKeyWrites": [],
+        "gameSource": {
+          "commit": "e46b8926cfa3fa35503e4b80b15aab7a804314e4",
+          "files": []
+        }
+      },
+      "sha256": "f10087f01b8646f1fb58be04b86e6a60c65b9088ccf904bee1a87441c3b47e09"
+    },
+    "cc1b7c2fa68bbd83f3e26c1c899d6507420417a1d30ef788fdf0812eb0a90a4f/3c6cb9c207928219d4367b1a0c644c852e0391d3ec851f35f15f24c054967f4c": {
+      "data": {
+        "units": {
+          "return/entry": {
+            "en": {
+              "$sym": "{\"kind\":\"concat\",\"parts\":[{\"kind\":\"call\",\"name\":\"TextUtils.localize_to_upper\",\"args\":[\"loc_x\"]},\" source\"]}"
+            }
+          }
+        },
+        "globalStrings": {},
+        "constructionUnits": {
+          "return/entry": {}
+        },
+        "constructionGlobalStrings": {},
+        "calls": [
+          "get_mod(fixture)",
+          "require(scripts/utilities/ui/text)",
+          "TextUtils.localize_to_upper(loc_x)"
+        ],
+        "symbolCount": 2,
+        "loadedSideloads": [],
+        "generatedKeyWrites": [],
+        "gameSource": {
+          "commit": "e46b8926cfa3fa35503e4b80b15aab7a804314e4",
+          "files": []
+        }
+      },
+      "sha256": "2ba56a3150b22215311922ef3b1b969efe917c4e244e66c458f5541ce0ac9520"
+    },
+    "cc1b7c2fa68bbd83f3e26c1c899d6507420417a1d30ef788fdf0812eb0a90a4f/6744c55982bc7a42aa650406cc2faf13468de5777b4a85f026ec7a0ffd4015fd": {
+      "data": {
+        "units": {
+          "return/entry": {
+            "en": {
+              "$sym": "{\"kind\":\"concat\",\"parts\":[{\"kind\":\"call\",\"name\":\"TextUtils.localize_to_upper\",\"args\":[\"loc_x\"]},\" source\"]}"
+            }
+          }
+        },
+        "globalStrings": {},
+        "constructionUnits": {
+          "return/entry": {
+            "en": {
+              "$sym": "{\"kind\":\"concat\",\"parts\":[{\"kind\":\"call\",\"name\":\"TextUtils.localize_to_upper\",\"args\":[\"loc_x\"]},\" source\"]}"
+            }
+          }
+        },
+        "constructionGlobalStrings": {},
+        "calls": [
+          "get_mod(fixture)",
+          "require(scripts/utilities/ui/text)",
+          "TextUtils.localize_to_upper(loc_x)"
+        ],
+        "symbolCount": 2,
+        "loadedSideloads": [],
+        "generatedKeyWrites": [],
+        "gameSource": {
+          "commit": "e46b8926cfa3fa35503e4b80b15aab7a804314e4",
+          "files": []
+        }
+      },
+      "sha256": "ee8b52b41ff99f47d1898b62193143e615e38830d48b4e0f5db637bd9fe98ca3"
     },
     "ccfea0ad2baba64794ffbca6ab8142d30f073b8e858331d206c8959530b231aa/483ad53110f7d9321e32ca8dc10826ef03f5a8312c6e2cd58894e82ba8abf473": {
       "failure": "execution_unsupported_call:get_mod:optional"
@@ -10063,103 +12122,6 @@
       },
       "sha256": "58dbfc92f402ffe4b093acd2bae3ec3a5be385b8c5999264c6e8d91a31ac2940"
     },
-    "cef4074ccda0f9a1607e21dab4ca15875ce5e67f02c16ab91728ac6f4b78bdf0/41ed06d68f4bf606dfc09747beb6b1b19db57e035b263a0c2680c6c3985b8862": {
-      "data": {
-        "units": {
-          "return/direct": {
-            "en": {
-              "$sym": "{\"kind\":\"call\",\"name\":\"Localize\",\"args\":[\"loc_menu\"]}"
-            },
-            "zh-tw": "選單"
-          },
-          "return/duration": {
-            "en": "Duration : %s today",
-            "zh-tw": "持續時間：%s 天"
-          }
-        },
-        "globalStrings": {
-          "global/heading": {
-            "en": "Heading",
-            "zh-tw": "saved"
-          }
-        },
-        "constructionUnits": {
-          "return/direct": {},
-          "return/duration": {}
-        },
-        "constructionGlobalStrings": {
-          "global/heading": {}
-        },
-        "calls": [
-          "get_mod(fixture)",
-          "require(scripts/utilities/ui/text)",
-          "mod:add_global_localize_strings()",
-          "Localize(loc_menu)"
-        ],
-        "symbolCount": 1,
-        "loadedSideloads": [],
-        "generatedKeyWrites": [],
-        "gameSource": {
-          "commit": "e46b8926cfa3fa35503e4b80b15aab7a804314e4",
-          "files": []
-        }
-      },
-      "sha256": "142d93d669c3037db957287428cbd087cd7ae3b93bef6cd5c4b725b103844abc"
-    },
-    "cef4074ccda0f9a1607e21dab4ca15875ce5e67f02c16ab91728ac6f4b78bdf0/779dde2e3630eae6d5bf4bfc523752dc7add52152640e334364fac99784e9dc8": {
-      "data": {
-        "units": {
-          "return/direct": {
-            "en": {
-              "$sym": "{\"kind\":\"call\",\"name\":\"Localize\",\"args\":[\"loc_menu\"]}"
-            },
-            "zh-tw": "選單"
-          },
-          "return/duration": {
-            "en": "Duration : %s today",
-            "zh-tw": "持續時間：%s 天"
-          }
-        },
-        "globalStrings": {
-          "global/heading": {
-            "en": "Heading",
-            "zh-tw": "saved"
-          }
-        },
-        "constructionUnits": {
-          "return/direct": {
-            "en": {
-              "$sym": "{\"kind\":\"call\",\"name\":\"Localize\",\"args\":[\"loc_menu\"]}"
-            },
-            "zh-tw": "選單"
-          },
-          "return/duration": {
-            "en": "Duration : %s today",
-            "zh-tw": "持續時間：%s 天"
-          }
-        },
-        "constructionGlobalStrings": {
-          "global/heading": {
-            "en": "Heading",
-            "zh-tw": "saved"
-          }
-        },
-        "calls": [
-          "get_mod(fixture)",
-          "require(scripts/utilities/ui/text)",
-          "mod:add_global_localize_strings()",
-          "Localize(loc_menu)"
-        ],
-        "symbolCount": 1,
-        "loadedSideloads": [],
-        "generatedKeyWrites": [],
-        "gameSource": {
-          "commit": "e46b8926cfa3fa35503e4b80b15aab7a804314e4",
-          "files": []
-        }
-      },
-      "sha256": "5ee95442285e4b7be734d2623a74c9c2117631c6d91d11bf8c77e322a40f7cdb"
-    },
     "cf7b513688adde522ae38aae38f13ffcbd043f8f6059116e88698ae1483c23ae/798bfea22f9ac0400c1c3ca875766c0ba2ddb624dcf8fa2f572bfd85950efab2": {
       "data": {
         "units": {
@@ -10252,6 +12214,103 @@
         }
       },
       "sha256": "b19275bf18b5a18c37f9f966c9e6d8986ed5c2b9f174505b5e5bba3c37fcc0f4"
+    },
+    "cf805adffdbb0af3af5bbbe8985ea0a8a3bea410db0cae22c8df2c6a9a68148b/669c22118651ec82c7924344f43b46308343fd626084ee7f4ede88e509f661b4": {
+      "data": {
+        "units": {
+          "return/direct": {
+            "en": {
+              "$sym": "{\"kind\":\"call\",\"name\":\"Localize\",\"args\":[\"loc_menu\"]}"
+            }
+          },
+          "return/duration": {
+            "en": {
+              "$sym": "{\"kind\":\"concat\",\"parts\":[{\"kind\":\"call\",\"name\":\"Localize\",\"args\":[\"loc_duration\"]},\": %s today\"]}"
+            }
+          }
+        },
+        "globalStrings": {
+          "global/heading": {
+            "en": "Heading",
+            "zh-tw": "saved"
+          }
+        },
+        "constructionUnits": {
+          "return/direct": {},
+          "return/duration": {}
+        },
+        "constructionGlobalStrings": {
+          "global/heading": {}
+        },
+        "calls": [
+          "get_mod(fixture)",
+          "mod:add_global_localize_strings()",
+          "Localize(loc_menu)",
+          "Localize(loc_duration)"
+        ],
+        "symbolCount": 3,
+        "loadedSideloads": [],
+        "generatedKeyWrites": [],
+        "gameSource": {
+          "commit": "e46b8926cfa3fa35503e4b80b15aab7a804314e4",
+          "files": []
+        }
+      },
+      "sha256": "b4eccd581447a2131554a629e43ab8cbd7c8c75ea00919d00975bdc5bab7a2de"
+    },
+    "cf805adffdbb0af3af5bbbe8985ea0a8a3bea410db0cae22c8df2c6a9a68148b/f8e5fd020c7cfe27ffb4fd0d9fefca61469e7998ad7473f92a665ef33f62b32b": {
+      "data": {
+        "units": {
+          "return/direct": {
+            "en": {
+              "$sym": "{\"kind\":\"call\",\"name\":\"Localize\",\"args\":[\"loc_menu\"]}"
+            }
+          },
+          "return/duration": {
+            "en": {
+              "$sym": "{\"kind\":\"concat\",\"parts\":[{\"kind\":\"call\",\"name\":\"Localize\",\"args\":[\"loc_duration\"]},\": %s today\"]}"
+            }
+          }
+        },
+        "globalStrings": {
+          "global/heading": {
+            "en": "Heading",
+            "zh-tw": "saved"
+          }
+        },
+        "constructionUnits": {
+          "return/direct": {
+            "en": {
+              "$sym": "{\"kind\":\"call\",\"name\":\"Localize\",\"args\":[\"loc_menu\"]}"
+            }
+          },
+          "return/duration": {
+            "en": {
+              "$sym": "{\"kind\":\"concat\",\"parts\":[{\"kind\":\"call\",\"name\":\"Localize\",\"args\":[\"loc_duration\"]},\": %s today\"]}"
+            }
+          }
+        },
+        "constructionGlobalStrings": {
+          "global/heading": {
+            "en": "Heading",
+            "zh-tw": "saved"
+          }
+        },
+        "calls": [
+          "get_mod(fixture)",
+          "mod:add_global_localize_strings()",
+          "Localize(loc_menu)",
+          "Localize(loc_duration)"
+        ],
+        "symbolCount": 3,
+        "loadedSideloads": [],
+        "generatedKeyWrites": [],
+        "gameSource": {
+          "commit": "e46b8926cfa3fa35503e4b80b15aab7a804314e4",
+          "files": []
+        }
+      },
+      "sha256": "29fb8159f1bb7c326c31975e3b747a89644b94eb0b557b8b3826d358b5daf59a"
     },
     "cf8ed55ddeed32673ec86e3efef1df86caf73f64abb563f20246544c31ce9e77/67643eebc5b02e1803857b71f85a8c15387757cf6c593de2eeb30d41f537b07b": {
       "data": {
@@ -10643,97 +12702,6 @@
       },
       "sha256": "3ac6e5336b8c0a134c51e5d6bbbaf38c4f84080b77df9bab6aa4b593155c9a35"
     },
-    "db30367cd3d6a6c99989c8543cf3779df8c5959b0df712654fa3633907cc296a/55b190c7b75e9e9024de009ebf7f2bb0bc26558f37e7927816b49214d2069e7c": {
-      "data": {
-        "units": {
-          "return/direct": {
-            "en": {
-              "$sym": "{\"kind\":\"call\",\"name\":\"Localize\",\"args\":[\"loc_menu\"]}"
-            },
-            "zh-tw": "選單"
-          },
-          "return/duration": {
-            "en": "Duration : %s today"
-          }
-        },
-        "globalStrings": {
-          "global/heading": {
-            "en": "Heading"
-          }
-        },
-        "constructionUnits": {
-          "return/direct": {
-            "en": {
-              "$sym": "{\"kind\":\"call\",\"name\":\"Localize\",\"args\":[\"loc_menu\"]}"
-            },
-            "zh-tw": "選單"
-          },
-          "return/duration": {
-            "en": "Duration : %s today"
-          }
-        },
-        "constructionGlobalStrings": {
-          "global/heading": {
-            "en": "Heading"
-          }
-        },
-        "calls": [
-          "get_mod(fixture)",
-          "require(scripts/utilities/ui/text)",
-          "mod:add_global_localize_strings()",
-          "Localize(loc_menu)"
-        ],
-        "symbolCount": 1,
-        "loadedSideloads": [],
-        "generatedKeyWrites": [],
-        "gameSource": {
-          "commit": "e46b8926cfa3fa35503e4b80b15aab7a804314e4",
-          "files": []
-        }
-      },
-      "sha256": "ef34e9afc796e371d2ea9efb2eac473446bc2d4390c9758e19996424944bbf5e"
-    },
-    "db30367cd3d6a6c99989c8543cf3779df8c5959b0df712654fa3633907cc296a/9731fc3af1733ab5dfa04fad0831e1e275e3418d2f91393c142b1506c8ac2cbf": {
-      "data": {
-        "units": {
-          "return/direct": {
-            "en": {
-              "$sym": "{\"kind\":\"call\",\"name\":\"Localize\",\"args\":[\"loc_menu\"]}"
-            },
-            "zh-tw": "選單"
-          },
-          "return/duration": {
-            "en": "Duration : %s today"
-          }
-        },
-        "globalStrings": {
-          "global/heading": {
-            "en": "Heading"
-          }
-        },
-        "constructionUnits": {
-          "return/direct": {},
-          "return/duration": {}
-        },
-        "constructionGlobalStrings": {
-          "global/heading": {}
-        },
-        "calls": [
-          "get_mod(fixture)",
-          "require(scripts/utilities/ui/text)",
-          "mod:add_global_localize_strings()",
-          "Localize(loc_menu)"
-        ],
-        "symbolCount": 1,
-        "loadedSideloads": [],
-        "generatedKeyWrites": [],
-        "gameSource": {
-          "commit": "e46b8926cfa3fa35503e4b80b15aab7a804314e4",
-          "files": []
-        }
-      },
-      "sha256": "7ce683fd872c21c5712e326d6ac633c0721d24769697c7a56d355c55156903f6"
-    },
     "dc42a739841266bcfad34f88e3eb0f6792bf63a3488b796798c0d02ec680dbbd/bd57ea4242306bbee5d6a2fd2a1350a3064a84f67bfa3a1c6904346fcc081cb6": {
       "failure": "execution_unsupported_call:get_mod:m"
     },
@@ -10908,6 +12876,130 @@
     },
     "e45187c050a2e4292aa4f8f9a997cd6f1475d850f3cb66dc87f300bd19aec6f2/d1db8b2f73445afc2ab1da56d05a3ea195e33457f0774e81bb65cfdc16fad04f": {
       "failure": "execution_unsupported_call:get_mod:m"
+    },
+    "e9fe7420f6ae267a04b5fe9cfe1022ce634c04067255beabd6cbd6b78cbc0ccc/28fce1aebd5085416af699dcde0c41bc571cc8d367b90dc9f9f848fb4097a984": {
+      "data": {
+        "units": {
+          "return/entry": {
+            "en": {
+              "$sym": "{\"kind\":\"concat\",\"parts\":[{\"kind\":\"concat\",\"parts\":[{\"kind\":\"call\",\"name\":\"Localize\",\"args\":[\"loc_x\"]},\"a\"]},\"b\"]}"
+            }
+          }
+        },
+        "globalStrings": {},
+        "constructionUnits": {
+          "return/entry": {
+            "en": {
+              "$sym": "{\"kind\":\"concat\",\"parts\":[{\"kind\":\"concat\",\"parts\":[{\"kind\":\"call\",\"name\":\"Localize\",\"args\":[\"loc_x\"]},\"a\"]},\"b\"]}"
+            }
+          }
+        },
+        "constructionGlobalStrings": {},
+        "calls": [
+          "get_mod(fixture)",
+          "require(scripts/utilities/ui/text)",
+          "Localize(loc_x)"
+        ],
+        "symbolCount": 3,
+        "loadedSideloads": [],
+        "generatedKeyWrites": [],
+        "gameSource": {
+          "commit": "synthetic-test-fixture",
+          "files": []
+        }
+      },
+      "sha256": "491d357f29cbc827495aece4079ceba938c783a0569ef9986d9778b807d0568f"
+    },
+    "e9fe7420f6ae267a04b5fe9cfe1022ce634c04067255beabd6cbd6b78cbc0ccc/b7da63dc000fb72d51d0aa8881b37498c8c00175b91c32af4d9854ba13ef1a1a": {
+      "data": {
+        "units": {
+          "return/entry": {
+            "en": {
+              "$sym": "{\"kind\":\"concat\",\"parts\":[{\"kind\":\"concat\",\"parts\":[{\"kind\":\"call\",\"name\":\"Localize\",\"args\":[\"loc_x\"]},\"a\"]},\"b\"]}"
+            }
+          }
+        },
+        "globalStrings": {},
+        "constructionUnits": {
+          "return/entry": {}
+        },
+        "constructionGlobalStrings": {},
+        "calls": [
+          "get_mod(fixture)",
+          "require(scripts/utilities/ui/text)",
+          "Localize(loc_x)"
+        ],
+        "symbolCount": 3,
+        "loadedSideloads": [],
+        "generatedKeyWrites": [],
+        "gameSource": {
+          "commit": "synthetic-test-fixture",
+          "files": []
+        }
+      },
+      "sha256": "2248914ba69e50760b0963200be6d98e5b2601f9bc17999df956422784895ada"
+    },
+    "eb688478d3d50d2add0892778073aa502e11ffe3bac7a736dd23d9b5922a7348/933fada6904d9b1ded7f7bc692b8b408aa1059c54aaf0db7813f9ef69db2e437": {
+      "data": {
+        "units": {
+          "return/entry": {
+            "en": {
+              "$sym": "{\"kind\":\"concat\",\"parts\":[{\"kind\":\"call\",\"name\":\"Localize\",\"args\":[\"loc_x\"]},\"ab\"]}"
+            }
+          }
+        },
+        "globalStrings": {},
+        "constructionUnits": {
+          "return/entry": {
+            "en": {
+              "$sym": "{\"kind\":\"concat\",\"parts\":[{\"kind\":\"call\",\"name\":\"Localize\",\"args\":[\"loc_x\"]},\"ab\"]}"
+            }
+          }
+        },
+        "constructionGlobalStrings": {},
+        "calls": [
+          "get_mod(fixture)",
+          "require(scripts/utilities/ui/text)",
+          "Localize(loc_x)"
+        ],
+        "symbolCount": 2,
+        "loadedSideloads": [],
+        "generatedKeyWrites": [],
+        "gameSource": {
+          "commit": "synthetic-test-fixture",
+          "files": []
+        }
+      },
+      "sha256": "1dab7a18c6ebec6e8009a3e95dc96ece9b2a89e8c42b9ee562bfa0ae5cef7183"
+    },
+    "eb688478d3d50d2add0892778073aa502e11ffe3bac7a736dd23d9b5922a7348/b59880591cd76c7d3cec87ec2e335e535bd95b47969aad42b346b268b3f4b5ce": {
+      "data": {
+        "units": {
+          "return/entry": {
+            "en": {
+              "$sym": "{\"kind\":\"concat\",\"parts\":[{\"kind\":\"call\",\"name\":\"Localize\",\"args\":[\"loc_x\"]},\"ab\"]}"
+            }
+          }
+        },
+        "globalStrings": {},
+        "constructionUnits": {
+          "return/entry": {}
+        },
+        "constructionGlobalStrings": {},
+        "calls": [
+          "get_mod(fixture)",
+          "require(scripts/utilities/ui/text)",
+          "Localize(loc_x)"
+        ],
+        "symbolCount": 2,
+        "loadedSideloads": [],
+        "generatedKeyWrites": [],
+        "gameSource": {
+          "commit": "synthetic-test-fixture",
+          "files": []
+        }
+      },
+      "sha256": "65bec7c0f03ea20dfb18489dd4960a1a09951a7119a5d125568065e01678f0df"
     },
     "ec904dd9fce8a5356f06c6403f92dbaa3b692c538edd3f8a2d0ed185aeda4772/05b029f627b47545ff6d539de405d962288c2c3c64b353ab187b2c38e3eafe95": {
       "failure": "execution_unsupported_call:pairs"

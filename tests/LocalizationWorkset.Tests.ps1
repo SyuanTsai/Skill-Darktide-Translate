@@ -665,14 +665,30 @@ return {
         $document.units[2].zhTwExpression.lengthByte | Should -BeGreaterThan 0
     }
 
-    # Scenario: Localization expressions use a game-global Localize call directly, combine only localized values and neutral separators, or shadow Localize.
-    # Purpose: Reserve localized_source for expressions whose visible text is fully locale-resolved without hiding literal or shadowed text.
-    It 'UnitT22_RejectsShadowedLocalizeCallsFromTheLocalizedSourceException' {
+    # Scenario: Localization expressions use global Localize or a verified TextUtils module binding, combine neutral separators, or contain shadowing and dynamic inputs.
+    # Purpose: Reserve localized_source for expressions whose visible text is fully locale-resolved without accepting altered bindings, extra arguments, or literal text.
+    It 'UnitT22_RecognizesOnlyVerifiedLocaleResolvedCallsAndNeutralSeparators' {
         Import-Module (Join-Path $scriptRoot 'LuaLocalizationScanner.psm1') -Force
         $globalLua = 'return { key = { en = Localize("loc_social_menu_leave_party") } }'
         $contentlessLua = 'return { key = { en = (Localize("loc_weapon_special_defensive_stance") .. " - " .. Localize("loc_weapon_family_ogryn_powermaul_slabshield_p1_m1")) } }'
         $contentfulLua = 'return { key = { en = Localize("loc_social_menu_leave_party") .. " now" } }'
         $shadowedLua = 'local Localize = function(value) return value end; return { key = { en = Localize("plain English") } }'
+        $textUtilsLua = @'
+local TextUtils = require("scripts/utilities/ui/text")
+return {
+    upper = { en = TextUtils.localize_to_upper("loc_eor_card_base_xp") },
+    joined = { en = TextUtils.localize_to_upper("loc_group_finder_category_option_difficulty") .. ": " }
+}
+'@
+        $negativeTextUtilsLua = @(
+            'local TextUtils = require("scripts/utilities/ui/text"); TextUtils = TextUtils; return { key = { en = TextUtils.localize_to_upper("loc_a") } }',
+            'local TextUtils = require("other/module"); return { key = { en = TextUtils.localize_to_upper("loc_a") } }',
+            'local TextUtils = require("scripts/utilities/ui/text"); return { key = { en = TextUtils.localize_to_upper("loc_a", nil) } }',
+            'local TextUtils = require("scripts/utilities/ui/text"); local key = "loc_a"; return { key = { en = TextUtils.localize_to_upper(key) } }',
+            'local TextUtils = require("scripts/utilities/ui/text"); return { key = { en = TextUtils.localize_to_upper("loc_a") .. " difficulty" } }',
+            'if true then local TextUtils = require("scripts/utilities/ui/text") end; return { key = { en = TextUtils.localize_to_upper("loc_a") } }',
+            'local TextUtils = require("scripts/utilities/ui/text"); do local TextUtils = TextUtils end; return { key = { en = TextUtils.localize_to_upper("loc_a") } }'
+        )
 
         $globalDocument = Get-LuaLocalizationDocument `
             -Bytes ([Text.UTF8Encoding]::new($false).GetBytes($globalLua)) `
@@ -686,6 +702,9 @@ return {
         $contentfulDocument = Get-LuaLocalizationDocument `
             -Bytes ([Text.UTF8Encoding]::new($false).GetBytes($contentfulLua)) `
             -DisplayPath '<contentful-localize>' -SourceId 'contentful-localize'
+        $textUtilsDocument = Get-LuaLocalizationDocument `
+            -Bytes ([Text.UTF8Encoding]::new($false).GetBytes($textUtilsLua)) `
+            -DisplayPath '<text-utils-localize-to-upper>' -SourceId 'text-utils-localize-to-upper'
 
         $globalDocument.units[0].sourceExpression.isDirectLocalizeCall | Should -BeTrue
         $shadowedDocument.units[0].sourceExpression.isDirectLocalizeCall | Should -BeFalse
@@ -693,6 +712,13 @@ return {
         $contentlessDocument.units[0].sourceExpression.isFullyLocaleResolvedExpression | Should -BeTrue
         $contentfulDocument.units[0].sourceExpression.isFullyLocaleResolvedExpression | Should -BeFalse
         $shadowedDocument.units[0].sourceExpression.isFullyLocaleResolvedExpression | Should -BeFalse
+        @($textUtilsDocument.units | Where-Object { -not $_.sourceExpression.isFullyLocaleResolvedExpression }).Count | Should -Be 0
+        foreach ($lua in $negativeTextUtilsLua) {
+            $document = Get-LuaLocalizationDocument `
+                -Bytes ([Text.UTF8Encoding]::new($false).GetBytes($lua)) `
+                -DisplayPath '<unproven-text-utils>' -SourceId 'unproven-text-utils'
+            $document.units[0].sourceExpression.isFullyLocaleResolvedExpression | Should -BeFalse
+        }
     }
 
     # Scenario: A bracketed zh-tw language key uses a valid Lua hexadecimal escape for the hyphen.
@@ -2431,7 +2457,7 @@ Describe 'Execution proof workset and independent receipt' -Tag 'ExecutionRuntim
     }
 
     # Scenario: Given a symbolic OLD unit and new registration, build a workset.
-    # Purpose: Preserve verified originals and request translation for changed English and new keys.
+    # Purpose: Preserve verified originals, request translation for changed English, and exempt new game-localized keys.
     It 'InterT10_Classifies verified rows and writable global translations' {
         $fixture = New-ExecutionFixture
         $result = & "$scripts/New-LocalizationWorkset.ps1" @fixture @runtime -PassThru
@@ -2441,6 +2467,7 @@ Describe 'Execution proof workset and independent receipt' -Tag 'ExecutionRuntim
         ($work.units | Where-Object key -eq button).changeType | Should -BeExactly unchanged
         ($work.units | Where-Object key -eq age).action | Should -BeExactly AI_REQUIRED
         ($work.units | Where-Object key -eq extra).changeType | Should -BeExactly new_key
+        ($work.units | Where-Object key -eq extra).action | Should -BeExactly AI_REQUIRED
         ($work.units | Where-Object key -eq planet).action | Should -BeExactly RESTORE_OLD_ZH_TW
     }
     # Scenario: NEW adds a whitelisted require while OLD and NEW keep equal English and both omit zh-tw.
@@ -2514,7 +2541,8 @@ Describe 'Execution proof workset and independent receipt' -Tag 'ExecutionRuntim
     It 'InterT35_Rejects a rehashed symbolic observation on replay' {
         $old = 'return {entry={en="Same",["zh-tw"]="saved"}}'
         $fixture = New-ExecutionFixture -OldSource $old -NewSource ('local t=require("scripts/utilities/ui/text"); ' + $old)
-        (& "$scripts/New-LocalizationWorkset.ps1" @fixture @runtime -PassThru).outcome | Should -BeExactly ready
+        $created = & "$scripts/New-LocalizationWorkset.ps1" @fixture @runtime -PassThru
+        $created.outcome | Should -BeExactly ready -Because ($created.blockers | ConvertTo-Json -Depth 10 -Compress)
         $path = $fixture.OutputPath
         $merged = Join-Path $fixture.StagingModPath 'Spec_localization.lua'
         $raw = Join-Path (Split-Path $path) 'new.lua'
@@ -2545,32 +2573,121 @@ Describe 'Execution proof workset and independent receipt' -Tag 'ExecutionRuntim
         { & "$scripts/Test-LocalizationWorksetReceipt.ps1" @argsReceipt @runtime -PassThru } | Should -Throw $reason
     }
 
-    # Scenario: A guarded MOD registers global strings and builds direct and formatted Localize units.
-    # Purpose: Verify the synthetic Uptime shape through OLD, NEW, reviewed OUTPUT, and independent receipt replay.
+    # Scenario: A reviewed translation contains a locale lookup and literal text.
+    # Purpose: Apply and independent receipt replay accept the approved value and reject later review tampering.
+    It 'InterT74320_Replays approved symbolic translations and rejects tampered approvals' {
+        $old = 'return { entry = { en = Localize("loc_x") .. " source" } }'
+        $new = 'local text=require("scripts/utilities/ui/text"); ' + $old
+        $fixture = New-ExecutionFixture -OldSource $old -NewSource $new
+        (& "$scripts/New-LocalizationWorkset.ps1" @fixture @runtime -PassThru).outcome | Should -BeExactly ready
+        $work = Get-Content -LiteralPath $fixture.OutputPath -Raw | ConvertFrom-Json -AsHashtable
+        $unit = $work.units | Where-Object key -CEQ entry
+        $unit.action | Should -BeExactly AI_REQUIRED
+        $unit.reviewStatus = 'approved'
+        $unit.suggestedZhTwExpression = 'Localize("loc_x") .. "字面"'
+        $work | ConvertTo-Json -Depth 40 | Set-Content -LiteralPath $fixture.OutputPath -Encoding utf8
+        $merged = Join-Path $fixture.StagingModPath 'Spec_localization.lua'
+        $raw = Join-Path (Split-Path -Parent $fixture.OutputPath) 'new.lua'
+        Copy-Item -LiteralPath $merged -Destination $raw
+        (& "$scripts/Apply-LocalizationWorkset.ps1" -WorksetPath $fixture.OutputPath @runtime -PassThru).result | Should -BeExactly passed
+        $receipt = @{ WorksetPath=$fixture.OutputPath; NewPath=$raw; MergedPath=$merged; RepositoryRoot=$fixture.RepositoryRoot
+            ExpectedBaseOid=$fixture.BaseOid; ExpectedModRelativePath=$fixture.ModRelativePath }
+        (& "$scripts/Test-LocalizationWorksetReceipt.ps1" @receipt @runtime -PassThru).result | Should -BeExactly passed
+
+        $applied = Get-Content -LiteralPath $fixture.OutputPath -Raw | ConvertFrom-Json -AsHashtable
+        foreach ($tampered in @('Localize("loc_other") .. "字面"', 'Localize("loc_x") .. "竄改"')) {
+            ($applied.units | Where-Object key -CEQ entry).suggestedZhTwExpression = $tampered
+            $applied | ConvertTo-Json -Depth 40 | Set-Content -LiteralPath $fixture.OutputPath -Encoding utf8
+            { & "$scripts/Test-LocalizationWorksetReceipt.ps1" @receipt @runtime -PassThru } | Should -Throw
+        }
+    }
+
+    # Scenario: An arbitrary helper returns a localization symbol but is not itself a proven lookup.
+    # Purpose: Do not approve dynamic calls merely because their runtime result resembles a locale value.
+    It 'InterT74321_Rejects unproven symbolic helper translations' {
+        $old = 'local function lookup(k) return Localize(k) end; return { entry = { en = lookup("loc_x") .. " source" } }'
+        $new = 'local text=require("scripts/utilities/ui/text"); ' + $old
+        $fixture = New-ExecutionFixture -OldSource $old -NewSource $new
+        (& "$scripts/New-LocalizationWorkset.ps1" @fixture @runtime -PassThru).outcome | Should -BeExactly ready
+        $work = Get-Content -LiteralPath $fixture.OutputPath -Raw | ConvertFrom-Json -AsHashtable
+        $unit = $work.units | Where-Object key -CEQ entry
+        $unit.reviewStatus = 'approved'
+        $unit.suggestedZhTwExpression = 'lookup("loc_x") .. "字面"'
+        $work | ConvertTo-Json -Depth 40 | Set-Content -LiteralPath $fixture.OutputPath -Encoding utf8
+        { & "$scripts/Apply-LocalizationWorkset.ps1" -WorksetPath $fixture.OutputPath @runtime -PassThru } | Should -Throw
+    }
+
+    # Scenario: Translation expressions call the mod and TextUtils locale providers.
+    # Purpose: Exercise the same constructor proof through Apply and Receipt for each supported provider.
+    It 'InterT74326_Replays mod and TextUtils symbolic translations' {
+        $guard = 'local mod=get_mod("fixture"); if not mod then return end; '
+        $old = $guard + 'return { entry={en="Old"} }'
+        foreach ($call in @('mod:localize("loc_x")', 'text.localize_to_upper("loc_x")')) {
+            $new = $guard + 'local text=require("scripts/utilities/ui/text"); return { entry={en=' + $call + ' .. " source"} }'
+            $fixture = New-ExecutionFixture -OldSource $old -NewSource $new
+            $created = & "$scripts/New-LocalizationWorkset.ps1" @fixture @runtime -PassThru
+            $created.outcome | Should -BeExactly ready -Because ($created.blockers | ConvertTo-Json -Depth 10 -Compress)
+            $work = Get-Content -LiteralPath $fixture.OutputPath -Raw | ConvertFrom-Json -AsHashtable
+            $unit = $work.units | Where-Object key -CEQ entry
+            $unit.action | Should -BeExactly AI_REQUIRED
+            $unit.reviewStatus = 'approved'
+            $unit.suggestedZhTwExpression = $call + ' .. "字面"'
+            $work | ConvertTo-Json -Depth 40 | Set-Content -LiteralPath $fixture.OutputPath -Encoding utf8
+            $merged = Join-Path $fixture.StagingModPath 'Spec_localization.lua'
+            $raw = Join-Path (Split-Path -Parent $fixture.OutputPath) 'new.lua'
+            Copy-Item -LiteralPath $merged -Destination $raw
+            (& "$scripts/Apply-LocalizationWorkset.ps1" -WorksetPath $fixture.OutputPath @runtime -PassThru).result | Should -BeExactly passed
+            $receipt = @{ WorksetPath=$fixture.OutputPath; NewPath=$raw; MergedPath=$merged; RepositoryRoot=$fixture.RepositoryRoot
+                ExpectedBaseOid=$fixture.BaseOid; ExpectedModRelativePath=$fixture.ModRelativePath }
+            (& "$scripts/Test-LocalizationWorksetReceipt.ps1" @receipt @runtime -PassThru).result | Should -BeExactly passed
+        }
+    }
+
+    # Scenario: A guarded MOD adds three TextUtils.localize_to_upper units and a composed global Localize unit.
+    # Purpose: Verify new locale-resolved keys and the existing formatted translation path through execution, Apply, and receipt replay.
     It 'InterT40_Replays the synthetic Uptime shape' {
         $old = @'
 local mod = get_mod("fixture"); if not mod then return end
 local Localize = Localize
 mod:add_global_localize_strings({ heading = { en = "Heading", ["zh-tw"] = "saved" } })
 return {
-    direct = { en = Localize("loc_menu"), ["zh-tw"] = "選單" },
-    duration = { en = "Duration " .. ": %s today" }
+    direct = { en = Localize("loc_menu") },
+    duration = { en = Localize("loc_duration") .. ": %s today" }
 }
 '@
-        $new = $old.Replace('local Localize = Localize', 'local text = require("scripts/utilities/ui/text"); local Localize = Localize')
-        $new = $new.Replace(', ["zh-tw"] = "saved"', '')
+        $new = @'
+local mod = get_mod("fixture"); if not mod then return end
+local TextUtils = require("scripts/utilities/ui/text")
+local Localize = Localize
+mod:add_global_localize_strings({ heading = { en = "Heading" } })
+return {
+    direct = { en = Localize("loc_menu") },
+    duration = { en = Localize("loc_duration") .. ": %s today" },
+    loading_overlay_hotkey = { en = Localize("loc_ingame_tactical_overlay") .. ": " .. Localize("loc_wait_reason_other_player") },
+    loc_loading_mission = { en = TextUtils.localize_to_upper("loc_eor_card_base_xp") },
+    loc_loading_difficulty = { en = TextUtils.localize_to_upper("loc_group_finder_category_option_difficulty") .. ":" },
+    loc_loading_circumstances = { en = TextUtils.localize_to_upper("loc_eor_card_circumstance_xp") }
+}
+'@
         $fixture = New-ExecutionFixture -OldSource $old -NewSource $new
         (& "$scripts/New-LocalizationWorkset.ps1" @fixture @runtime -PassThru).outcome | Should -BeExactly ready
         $work = Get-Content -LiteralPath $fixture.OutputPath -Raw | ConvertFrom-Json -AsHashtable
         $work.old.coverage.executionProof.outputSha256 | Should -Match '^[a-f0-9]{64}$'
         $work.new.coverage.executionProof.outputSha256 | Should -Match '^[a-f0-9]{64}$'
-        ($work.units | Where-Object key -CEQ direct).changeType | Should -BeExactly unchanged
+        ($work.units | Where-Object key -CEQ direct).changeType | Should -BeExactly localized_source
         ($work.units | Where-Object key -CEQ heading).action | Should -BeExactly RESTORE_OLD_ZH_TW
         $duration = $work.units | Where-Object key -CEQ duration
         $duration.changeType | Should -BeExactly missing_zh_tw
         $duration.action | Should -BeExactly AI_REQUIRED
+        $uptimeKeys = @('loading_overlay_hotkey', 'loc_loading_mission', 'loc_loading_difficulty', 'loc_loading_circumstances')
+        foreach ($key in $uptimeKeys) {
+            $unit = @($work.units | Where-Object key -CEQ $key)
+            $unit.Count | Should -Be 1
+            $unit[0].changeType | Should -BeExactly localized_source
+            $unit[0].action | Should -BeExactly NONE
+        }
         $duration.reviewStatus = 'approved'
-        $duration.suggestedZhTwExpression = '"持續時間" .. "：%s 天"'
+        $duration.suggestedZhTwExpression = 'Localize("loc_duration") .. "：%s 天"'
         $work | ConvertTo-Json -Depth 40 | Set-Content -LiteralPath $fixture.OutputPath -Encoding utf8
 
         $merged = Join-Path $fixture.StagingModPath 'Spec_localization.lua'

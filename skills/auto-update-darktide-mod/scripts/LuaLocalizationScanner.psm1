@@ -4,6 +4,7 @@ Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 $script:luaScannerHeartbeatAction = $null
 $script:luaScannerHeartbeatProgress = 0
+$script:luaTokenAnalysisCache = [System.Runtime.CompilerServices.ConditionalWeakTable[object,object]]::new()
 Import-Module (Join-Path $PSScriptRoot 'PathSafety.psm1') -Scope Local -ErrorAction Stop
 
 function Get-LuaJitPin {
@@ -805,7 +806,26 @@ function ConvertTo-Utf8ByteOffset {
     $BomLength + (Get-LuaUtf8ByteCount -Text $Text -StartIndex 0 -CharacterCount $CharacterIndex)
 }
 
+function Get-LuaTokenAnalysisCache {
+    param([object[]] $Tokens)
+    $entry = $null
+    if (-not $script:luaTokenAnalysisCache.TryGetValue($Tokens, [ref]$entry)) {
+        $entry = @{ identifiers = [Collections.Generic.Dictionary[string,bool]]::new([StringComparer]::Ordinal); bindingsComputed = $false; bindings = @() }
+        $script:luaTokenAnalysisCache.Add($Tokens, $entry)
+    }
+    return $entry
+}
+
 function Test-LuaIdentifierIsOnlyCalled {
+    param([object[]] $Tokens, [string] $Name)
+    $cache = Get-LuaTokenAnalysisCache -Tokens $Tokens
+    if (-not $cache.identifiers.ContainsKey($Name)) {
+        $cache.identifiers[$Name] = Test-LuaIdentifierIsOnlyCalledUncached -Tokens $Tokens -Name $Name
+    }
+    return $cache.identifiers[$Name]
+}
+
+function Test-LuaIdentifierIsOnlyCalledUncached {
     param([object[]] $Tokens, [string] $Name)
     $seen = $false
     for ($index = 0; $index -lt $Tokens.Count; $index++) {
@@ -850,6 +870,112 @@ function Test-DirectLocalizeCall {
     Test-DirectLocalizeCallRange -Tokens $Tokens -StartIndex $StartIndex -EndIndex $EndIndex
 }
 
+function Test-LuaTextUtilsLocalizeToUpperCallRange {
+    param([object[]] $Tokens, [int] $StartIndex, [int] $EndIndex, [string] $Name)
+    if ($StartIndex -lt 0 -or $EndIndex -ge $Tokens.Count -or ($EndIndex - $StartIndex) -ne 5 -or
+        $Tokens[$StartIndex].type -cne 'identifier' -or -not [string]::Equals($Tokens[$StartIndex].text, $Name, [StringComparison]::Ordinal) -or
+        -not [string]::Equals($Tokens[$StartIndex + 1].text, '.') -or
+        $Tokens[$StartIndex + 2].type -cne 'identifier' -or -not [string]::Equals($Tokens[$StartIndex + 2].text, 'localize_to_upper', [StringComparison]::Ordinal) -or
+        -not [string]::Equals($Tokens[$StartIndex + 3].text, '(') -or $Tokens[$StartIndex + 4].type -cne 'string' -or
+        -not [string]::Equals($Tokens[$EndIndex].text, ')') -or
+        ($StartIndex -gt 0 -and [string]::Equals($Tokens[$StartIndex - 1].text, 'function'))) {
+        return $false
+    }
+    (Get-MatchingTokenIndex -Tokens $Tokens -StartIndex ($StartIndex + 3) -Open '(' -Close ')') -eq $EndIndex
+}
+
+function Test-LuaTextUtilsRequireBinding {
+    param([object[]] $Tokens, [int] $NameIndex, $Layout)
+    if ($NameIndex -lt 1 -or ($NameIndex + 5) -ge $Tokens.Count -or
+        -not $Layout.depths.ContainsKey($NameIndex - 1) -or $Layout.depths[$NameIndex - 1] -ne 0 -or
+        -not [string]::Equals($Tokens[$NameIndex - 1].text, 'local') -or
+        -not [string]::Equals($Tokens[$NameIndex + 1].text, '=') -or
+        $Tokens[$NameIndex + 2].type -cne 'identifier' -or -not [string]::Equals($Tokens[$NameIndex + 2].text, 'require') -or
+        -not [string]::Equals($Tokens[$NameIndex + 3].text, '(') -or $Tokens[$NameIndex + 4].type -cne 'string') {
+        return $false
+    }
+    if (-not [string]::Equals($Tokens[$NameIndex + 5].text, ')') -or
+        (Get-MatchingTokenIndex -Tokens $Tokens -StartIndex ($NameIndex + 3) -Open '(' -Close ')') -ne ($NameIndex + 5)) {
+        return $false
+    }
+    if (($NameIndex + 6) -lt $Tokens.Count) {
+        $next = $Tokens[$NameIndex + 6]
+        $statementKeywords = @('local', 'return', 'function', 'if', 'for', 'while', 'do', 'repeat', 'goto', 'break')
+        if ($next.text -cne ';' -and
+            -not ($next.type -ceq 'identifier' -and $next.text -cnotin @('and', 'or', 'not', 'end', 'else', 'elseif', 'then', 'until', 'in', 'true', 'false', 'nil')) -and
+            $next.text -cnotin $statementKeywords) { return $false }
+    }
+    try { [string]::Equals((ConvertFrom-LuaKeyString -Literal ([string]$Tokens[$NameIndex + 4].text)), 'scripts/utilities/ui/text', [StringComparison]::Ordinal) }
+    catch { $false }
+}
+
+function Get-LuaVerifiedTextUtilsBindings {
+    param([object[]] $Tokens)
+    $cache = Get-LuaTokenAnalysisCache -Tokens $Tokens
+    if (-not $cache.bindingsComputed) {
+        $cache.bindings = @(Get-LuaVerifiedTextUtilsBindingsUncached -Tokens $Tokens)
+        $cache.bindingsComputed = $true
+    }
+    return $cache.bindings
+}
+
+function Get-LuaVerifiedTextUtilsBindingsUncached {
+    param([object[]] $Tokens)
+    $environmentEscapeIdentifiers = @('package', '_G', '_ENV', 'setfenv', 'getfenv', 'debug', 'rawset', 'loadstring', 'load', 'dofile', 'module', 'loadfile')
+    for ($index = 0; $index -lt $Tokens.Count; $index++) {
+        if ($Tokens[$index].type -cne 'identifier' -or
+            $environmentEscapeIdentifiers -cnotcontains [string]$Tokens[$index].text) { continue }
+        if ($index -gt 0 -and [string]::Equals($Tokens[$index - 1].text, '.')) { continue }
+        return @()
+    }
+    for ($index = 0; $index -lt $Tokens.Count; $index++) {
+        if ($Tokens[$index].type -cne 'identifier' -or
+            -not [string]::Equals($Tokens[$index].text, 'require', [StringComparison]::Ordinal)) { continue }
+        if (($index + 3) -ge $Tokens.Count -or
+            -not [string]::Equals($Tokens[$index + 1].text, '(') -or
+            $Tokens[$index + 2].type -cne 'string' -or
+            -not [string]::Equals($Tokens[$index + 3].text, ')') -or
+            (Get-MatchingTokenIndex -Tokens $Tokens -StartIndex ($index + 1) -Open '(' -Close ')') -ne ($index + 3)) {
+            return @()
+        }
+    }
+    $pathCount = 0
+    foreach ($token in $Tokens) {
+        if ($token.type -cne 'string') { continue }
+        try {
+            if ([string]::Equals((ConvertFrom-LuaKeyString -Literal ([string]$token.text)), 'scripts/utilities/ui/text', [StringComparison]::Ordinal)) { $pathCount++ }
+        } catch { continue }
+        if ($pathCount -gt 1) { return @() }
+    }
+    if ($pathCount -ne 1) { return @() }
+    if (-not (Test-LuaIdentifierIsOnlyCalled -Tokens $Tokens -Name 'require')) { return @() }
+    $layout = Get-LuaStatementLayout -Tokens $Tokens
+    $bindings = [Collections.Generic.List[string]]::new()
+    for ($index = 1; $index -lt ($Tokens.Count - 5); $index++) {
+        Invoke-LuaScannerProgressHeartbeat
+        if ($Tokens[$index].type -cne 'identifier' -or
+            -not (Test-LuaTextUtilsRequireBinding -Tokens $Tokens -NameIndex $index -Layout $layout)) { continue }
+        $name = [string]$Tokens[$index].text
+        $valid = $true
+        for ($useIndex = 0; $useIndex -lt $Tokens.Count; $useIndex++) {
+            if ($Tokens[$useIndex].type -cne 'identifier' -or
+                -not [string]::Equals($Tokens[$useIndex].text, $name, [StringComparison]::Ordinal)) { continue }
+            if ($useIndex -eq $index) { continue }
+            if ($useIndex -lt $index) {
+                $valid = $false
+                break
+            }
+            if ($useIndex -gt 0 -and [string]::Equals($Tokens[$useIndex - 1].text, '.')) { continue }
+            if (-not (Test-LuaTextUtilsLocalizeToUpperCallRange -Tokens $Tokens -StartIndex $useIndex -EndIndex ($useIndex + 5) -Name $name)) {
+                $valid = $false
+                break
+            }
+        }
+        if ($valid -and -not $bindings.Contains($name)) { $bindings.Add($name) }
+    }
+    $bindings.ToArray()
+}
+
 function Test-NeutralLuaStringLiteral {
     param([object[]] $Tokens, [int] $StartIndex, [int] $EndIndex)
     if ($StartIndex -ne $EndIndex -or $Tokens[$StartIndex].type -cne 'string') { return $false }
@@ -858,8 +984,15 @@ function Test-NeutralLuaStringLiteral {
     [regex]::Replace($content, $script:luaFormatSpecifier, '') -notmatch '[\p{L}\p{N}]'
 }
 
+function Test-LuaLocaleKeyLiteral {
+    param([string] $Literal)
+    try { $key = ConvertFrom-LuaKeyString -Literal $Literal }
+    catch { return $false }
+    [bool]($key -cmatch '\Aloc_[A-Za-z0-9_]+\z')
+}
+
 function Get-FullyLocaleResolvedExpressionPart {
-    param([object[]] $Tokens, [int] $StartIndex, [int] $EndIndex, [int] $Depth)
+    param([object[]] $Tokens, [int] $StartIndex, [int] $EndIndex, [int] $Depth, [string[]] $TextUtilsBindings)
     if ($StartIndex -gt $EndIndex -or $Depth -gt 256) {
         return [pscustomobject]@{ valid = $false; hasLocalize = $false }
     }
@@ -873,9 +1006,19 @@ function Get-FullyLocaleResolvedExpressionPart {
 
     if (($EndIndex - $StartIndex) -eq 3 -and $Tokens[$StartIndex + 2].type -ceq 'string' -and
         (Test-DirectLocalizeCallRange -Tokens $Tokens -StartIndex $StartIndex -EndIndex $EndIndex)) {
-        $key = ConvertFrom-LuaKeyString -Literal ([string]$Tokens[$StartIndex + 2].text)
-        if ($key -cmatch '\Aloc_[A-Za-z0-9_]+\z') {
+        if (Test-LuaLocaleKeyLiteral -Literal ([string]$Tokens[$StartIndex + 2].text)) {
             return [pscustomobject]@{ valid = $true; hasLocalize = $true }
+        }
+        return [pscustomobject]@{ valid = $false; hasLocalize = $false }
+    }
+    if (($EndIndex - $StartIndex) -eq 5 -and $TextUtilsBindings.Count -gt 0) {
+        foreach ($name in $TextUtilsBindings) {
+            if (Test-LuaTextUtilsLocalizeToUpperCallRange -Tokens $Tokens -StartIndex $StartIndex -EndIndex $EndIndex -Name $name) {
+                if (Test-LuaLocaleKeyLiteral -Literal ([string]$Tokens[$StartIndex + 4].text)) {
+                    return [pscustomobject]@{ valid = $true; hasLocalize = $true }
+                }
+                return [pscustomobject]@{ valid = $false; hasLocalize = $false }
+            }
         }
     }
     if (Test-NeutralLuaStringLiteral -Tokens $Tokens -StartIndex $StartIndex -EndIndex $EndIndex) {
@@ -915,7 +1058,7 @@ function Get-FullyLocaleResolvedExpressionPart {
 
     $hasLocalize = $false
     foreach ($segment in $segments) {
-        $result = Get-FullyLocaleResolvedExpressionPart -Tokens $Tokens -StartIndex $segment.start -EndIndex $segment.end -Depth ($Depth + 1)
+        $result = Get-FullyLocaleResolvedExpressionPart -Tokens $Tokens -StartIndex $segment.start -EndIndex $segment.end -Depth ($Depth + 1) -TextUtilsBindings $TextUtilsBindings
         if (-not $result.valid) { return [pscustomobject]@{ valid = $false; hasLocalize = $false } }
         $hasLocalize = $hasLocalize -or $result.hasLocalize
     }
@@ -925,7 +1068,8 @@ function Get-FullyLocaleResolvedExpressionPart {
 function Test-FullyLocaleResolvedExpression {
     param([object[]] $Tokens, [int] $StartIndex, [int] $EndIndex)
     if (-not (Test-LuaIdentifierIsOnlyCalled -Tokens $Tokens -Name 'Localize')) { return $false }
-    $result = Get-FullyLocaleResolvedExpressionPart -Tokens $Tokens -StartIndex $StartIndex -EndIndex $EndIndex -Depth 0
+    $textUtilsBindings = @(Get-LuaVerifiedTextUtilsBindings -Tokens $Tokens)
+    $result = Get-FullyLocaleResolvedExpressionPart -Tokens $Tokens -StartIndex $StartIndex -EndIndex $EndIndex -Depth 0 -TextUtilsBindings $textUtilsBindings
     [bool]($result.valid -and $result.hasLocalize)
 }
 
@@ -1076,6 +1220,11 @@ function Test-LuaLanguageExpression {
         }
         elseif ($token.type -ceq 'identifier' -and -not @('nil', 'true', 'false', 'function').Contains($token.text)) {
             $call = $position + 1
+            if ($token.text -ceq 'mod' -and ($call + 1) -le $End -and
+                $Tokens[$call].text -ceq ':' -and $Tokens[$call + 1].text -ceq 'localize') {
+                $call += 2
+                if ($call -gt $End -or $Tokens[$call].text -cne '(') { return $false }
+            }
             while (($call + 1) -le $End -and [string]::Equals($Tokens[$call].text, '.') -and $Tokens[$call + 1].type -ceq 'identifier') { $call += 2 }
             if ($call -gt $End -or -not [string]::Equals($Tokens[$call].text, '(')) { return $false }
             $close = Get-MatchingTokenIndex $Tokens $call '(' ')' -AllowUnmatched
@@ -1085,6 +1234,11 @@ function Test-LuaLanguageExpression {
                 if (($close - $position) -ne 3 -or $Tokens[$position + 2].type -cne 'string' -or
                     (ConvertFrom-LuaKeyString $Tokens[$position + 2].text) -cnotmatch '^loc_' -or
                     -not (Test-LuaIdentifierIsOnlyCalled $Tokens 'Localize')) { return $false }
+            }
+            elseif ([string]::Equals($name, 'mod:localize')) {
+                # This remains an opaque call; execution must bind the resulting
+                # symbol before it can serve as translation evidence.
+                if (($close - $call) -ne 2 -or $Tokens[$call + 1].type -cne 'string') { return $false }
             }
             elseif ([string]::Equals($name, 'tostring')) {
                 if ($null -eq $GeneratedBinding -or -not [string]::Equals($GeneratedBinding.kind, 'numeric-loop') -or
@@ -3753,6 +3907,82 @@ function Get-LuaExecutionLiteral {
     }
 }
 
+# Reconstruct only literal strings and the three driver-provided localization calls.
+# Lua concatenation is right associative, and adjacent literal strings are folded.
+function ConvertTo-LuaExecutionJsonString([string] $Value) {
+    $builder = [Text.StringBuilder]::new()
+    $null = $builder.Append('"')
+    foreach ($character in $Value.ToCharArray()) {
+        $number = [int]$character
+        if ($number -lt 32 -or $number -eq 34 -or $number -eq 92) {
+            $null = $builder.Append('\u').Append($number.ToString('x4', [Globalization.CultureInfo]::InvariantCulture))
+        } else { $null = $builder.Append($character) }
+    }
+    $null = $builder.Append('"')
+    $builder.ToString()
+}
+
+function Get-LuaExecutionProvenPart {
+    param([object[]] $Tokens, [int] $Start, [int] $End, [int] $Depth)
+    if ($Start -gt $End -or $Depth -gt 24) { return $null }
+    while ($Start -lt $End -and $Tokens[$Start].text -ceq '(' -and
+        (Get-MatchingTokenIndex -Tokens $Tokens -StartIndex $Start -Open '(' -Close ')' -AllowUnmatched) -eq $End) {
+        $Start++; $End--
+    }
+    $nesting = 0
+    for ($i = $Start; $i -le $End; $i++) {
+        switch -CaseSensitive ($Tokens[$i].text) {
+            '(' { $nesting++ }
+            ')' { $nesting-- }
+            '..' {
+                if ($nesting -ne 0) { break }
+                $left = Get-LuaExecutionProvenPart $Tokens $Start ($i - 1) ($Depth + 1)
+                $right = Get-LuaExecutionProvenPart $Tokens ($i + 1) $End ($Depth + 1)
+                if ($null -eq $left -or $null -eq $right) { return $null }
+                if (-not $left.symbol -and -not $right.symbol) {
+                    $value = $left.value + $right.value
+                    return [pscustomobject]@{ symbol=$false; value=$value; json=(ConvertTo-LuaExecutionJsonString $value) }
+                }
+                return [pscustomobject]@{ symbol=$true; value=$null; json=('{"kind":"concat","parts":[' + $left.json + ',' + $right.json + ']}') }
+            }
+        }
+        if ($nesting -lt 0) { return $null }
+    }
+    if ($Start -eq $End -and $Tokens[$Start].type -ceq 'string') {
+        try { $value = ConvertFrom-LuaKeyString -Literal ([string]$Tokens[$Start].text) -RequireUtf8 }
+        catch { return $null }
+        return [pscustomobject]@{ symbol=$false; value=$value; json=(ConvertTo-LuaExecutionJsonString $value) }
+    }
+    $name = $null; $argument = -1
+    if (($End - $Start) -eq 3 -and $Tokens[$Start].text -ceq 'Localize' -and
+        $Tokens[$Start + 1].text -ceq '(' -and $Tokens[$End].text -ceq ')') {
+        $name = 'Localize'; $argument = $Start + 2
+    } elseif (($End - $Start) -eq 5 -and $Tokens[$Start].type -ceq 'identifier' -and $Tokens[$Start].text -ceq 'mod' -and
+        $Tokens[$Start + 1].text -ceq ':' -and $Tokens[$Start + 2].text -ceq 'localize' -and
+        $Tokens[$Start + 3].text -ceq '(' -and $Tokens[$End].text -ceq ')') {
+        $name = 'mod:localize'; $argument = $Start + 4
+    } elseif (($End - $Start) -eq 5 -and $Tokens[$Start].type -ceq 'identifier' -and
+        $Tokens[$Start + 1].text -ceq '.' -and $Tokens[$Start + 2].text -ceq 'localize_to_upper' -and
+        $Tokens[$Start + 3].text -ceq '(' -and $Tokens[$End].text -ceq ')') {
+        $name = 'TextUtils.localize_to_upper'; $argument = $Start + 4
+    }
+    if ($null -eq $name -or $Tokens[$argument].type -cne 'string') { return $null }
+    try { $key = ConvertFrom-LuaKeyString -Literal ([string]$Tokens[$argument].text) -RequireUtf8 }
+    catch { return $null }
+    $json = '{"kind":"call","name":' + (ConvertTo-LuaExecutionJsonString $name) + ',"args":[' + (ConvertTo-LuaExecutionJsonString $key) + ']}'
+    [pscustomobject]@{ symbol=$true; value=$null; json=$json }
+}
+
+function Get-LuaExecutionProvenValue([string] $Expression) {
+    try {
+        $tokens = @(Get-LuaTokens $Expression)
+        $part = Get-LuaExecutionProvenPart $tokens 0 ($tokens.Count - 1) 0
+        if ($null -eq $part) { return $null }
+        if ($part.symbol) { return [ordered]@{ '$sym' = $part.json } }
+        return $part.value
+    } catch { return $null }
+}
+
 function Get-LuaExecutionSelfModIdentity {
     param([AllowEmptyString()][string] $Text)
     if (-not $Text.Contains('get_mod', [StringComparison]::Ordinal)) { return }
@@ -3774,4 +4004,4 @@ function Find-LuaSymbolObservationToken {
     }
 }
 
-Export-ModuleMember -Function ConvertTo-LuaExecutionLengthSource, ConvertTo-LuaExecutionAuditSource, Get-LuaExecutionLiteral, Get-LuaExecutionSelfModIdentity, Find-LuaSymbolObservationToken, Get-LuaLocalizationDocument, Test-LuaTableFieldAssignment, Test-LuaNonStringTokenSequence, ConvertFrom-LuaQuotedLiteral, Test-LuaLocalizationUnitInRootNamespace, Get-LuaMoodListKeys, Get-LuaJitInstallIntegrity, Assert-LuaJitIntegrity, Get-LuaJitScanIntegrityReason, Assert-LuaJitScanIntegrity
+Export-ModuleMember -Function ConvertTo-LuaExecutionLengthSource, ConvertTo-LuaExecutionAuditSource, Get-LuaExecutionLiteral, Get-LuaExecutionProvenValue, Get-LuaExecutionSelfModIdentity, Find-LuaSymbolObservationToken, Get-LuaLocalizationDocument, Test-LuaTableFieldAssignment, Test-LuaNonStringTokenSequence, ConvertFrom-LuaQuotedLiteral, Test-LuaLocalizationUnitInRootNamespace, Get-LuaMoodListKeys, Get-LuaJitInstallIntegrity, Assert-LuaJitIntegrity, Get-LuaJitScanIntegrityReason, Assert-LuaJitScanIntegrity

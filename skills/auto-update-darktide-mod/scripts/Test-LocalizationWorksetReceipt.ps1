@@ -146,7 +146,6 @@ function Get-ExpectedClassification {
         return Get-LocalizationWorksetPositionalDecision -OldUnit $OldUnit -NewUnit $NewUnit -ReviewSimplifiedChanges:$ReviewSimplifiedChanges
     }
     if ($decision = Get-LocalizationExecutionDecision $OldUnit $NewUnit) { return $decision }
-    if ([bool]$NewUnit.sourceExpression.isFullyLocaleResolvedExpression -and $null -eq $oldZhTw -and $null -eq $newZhTw) { return [ordered]@{ changeType = 'localized_source'; action = 'NONE'; blockedReason = $null } }
     if ($null -eq $OldUnit) { return [ordered]@{ changeType = 'new_key'; action = 'AI_REQUIRED'; blockedReason = $null } }
     if ($null -eq $oldZhTw -and $null -eq $newZhTw) { return [ordered]@{ changeType = 'missing_zh_tw'; action = 'AI_REQUIRED'; blockedReason = $null } }
     if ([string]::Equals($oldSource, $newSource) -and [string]::Equals($oldZhTw, $newZhTw)) { return [ordered]@{ changeType = 'unchanged'; action = 'NONE'; blockedReason = $null } }
@@ -400,9 +399,9 @@ foreach ($unit in @($workset.units)) {
         }
         if ($expectedPostprocessed) {
             $finalUnit = if ($outputPostprocessed) { $parsedOutput } else { $parsedNew }
-            if (-not $unit.Contains('executionFinalZhTw') -or $unit.executionFinalZhTw -isnot [string] -or
-                -not $finalUnit.Contains('executionFinalZhTw') -or $finalUnit.executionFinalZhTw -isnot [string] -or
-                -not [string]::Equals([string]$unit.executionFinalZhTw, [string]$finalUnit.executionFinalZhTw, [StringComparison]::Ordinal)) {
+            if (-not $unit.Contains('executionFinalZhTw') -or -not (Test-LocalizationExecutionSupportedValue $unit.executionFinalZhTw) -or
+                -not $finalUnit.Contains('executionFinalZhTw') -or -not (Test-LocalizationExecutionSupportedValue $finalUnit.executionFinalZhTw) -or
+                -not (Test-LocalizationExecutionValueEqual $unit.executionFinalZhTw $finalUnit.executionFinalZhTw)) {
                 throw "Localization final zh-tw postprocessing receipt differs from execution: $unitId"
             }
         }
