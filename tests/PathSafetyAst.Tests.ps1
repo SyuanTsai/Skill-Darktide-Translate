@@ -56,6 +56,7 @@ $runtimePowerShellFiles = @(
     'skills/auto-update-darktide-mod/scripts/Invoke-ModUpdateQueue.ps1',
     'skills/auto-update-darktide-mod/scripts/LocalizationCoverage.psm1',
     'skills/auto-update-darktide-mod/scripts/LocalizationWorksetContract.psm1',
+    'skills/auto-update-darktide-mod/scripts/LuaLocalizationExecution.psm1',
     'skills/auto-update-darktide-mod/scripts/LuaLocalizationScanner.psm1',
     'skills/auto-update-darktide-mod/scripts/New-LocalizationWorkset.ps1',
     'skills/auto-update-darktide-mod/scripts/PathSafety.psm1',
@@ -69,7 +70,7 @@ $runtimePowerShellFiles = @(
 )
 # SHA-256 of ordinal-sorted repository-relative paths (forward slashes), joined by LF
 # without a trailing newline and encoded as UTF-8 without BOM; not file-content hashes.
-$protectedRuntimePowerShellInventorySha256 = 'da78b46e498ccae0fe1c97efb91a7d12289caed7935ca972614804d1d1376ab4'
+$protectedRuntimePowerShellInventorySha256 = '99934ef1fa4656d690052e28b7af896808f811e91afa7ca32acc15b43ea1dc6c'
 $scopedFiles = @($runtimePowerShellFiles)
 
 # Exact reviewed runtime function-level inventory. Format: file|function|call|count.

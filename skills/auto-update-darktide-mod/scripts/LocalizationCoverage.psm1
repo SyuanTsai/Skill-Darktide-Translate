@@ -5,6 +5,121 @@ Set-StrictMode -Version Latest
 
 Import-Module (Join-Path $PSScriptRoot 'LuaLocalizationScanner.psm1') -Scope Local
 Import-Module (Join-Path $PSScriptRoot 'PathSafety.psm1') -Scope Local -ErrorAction Stop
+Import-Module (Join-Path $PSScriptRoot 'LocalizationWorksetContract.psm1') -Scope Local
+
+Import-Module (Join-Path $PSScriptRoot 'LuaLocalizationExecution.psm1') -Scope Local
+$script:executionReasons = @('opaque_call_sequence_changed','opaque_expression_prelude_changed','document_prelude_unproven',
+    'uncovered_language_fields','generated_prerequisite_opaque_expression')
+
+function Get-ExecutionRows($Document, $Run) {
+    $rows = [Collections.Generic.Dictionary[string,object]]::new([StringComparer]::Ordinal)
+    foreach ($section in @($Run.output.units, $Run.output.globalStrings)) {
+        foreach ($key in $section.Keys) { $rows.Add($key, $section[$key]) }
+    }
+    $byId = [Collections.Generic.Dictionary[string,object]]::new([StringComparer]::Ordinal)
+    $located = [Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
+    foreach ($unit in $Document.units) {
+        $section = if ($unit.containerPath -ceq 'global' -or $unit.containerPath.StartsWith('global.')) { 'global' } else { 'return' }
+        $root = if ($section -ceq 'global') { 'global' } else { '$' }
+        $path = ($unit.containerPath.Substring($root.Length) + '.' + $unit.key).TrimStart('.')
+        $key = $section + '/' + $path
+        if (-not $rows.ContainsKey($key)) { throw "execution_missing_static_unit:$key" }
+        if (-not $located.Add($key)) { throw "execution_key_collision:$key" }
+        $row = $rows[$key]
+        if (-not $row.ContainsKey('en')) { throw "execution_missing_static_unit:$key" }
+        foreach ($language in @('en','zh-tw')) {
+            $expression = if ($language -ceq 'en') { $unit.sourceExpression } else { $unit.zhTwExpression }
+            if ($null -eq $expression) { continue }
+            $literal = Get-LuaExecutionLiteral $expression.raw
+            if ($null -ne $literal -and -not (Test-LocalizationExecutionValueEqual $literal $row[$language])) {
+                throw "execution_static_mismatch:$key"
+            }
+        }
+        $byId.Add($unit.unitId, $row)
+    }
+    foreach ($key in $rows.Keys) {
+        if (-not $located.Contains($key)) { throw "execution_unit_without_static_location:$key" }
+    }
+    return ,$byId
+}
+
+function Set-LocalizationExecutionPair {
+    [CmdletBinding()]
+    param($Old, $New, [byte[]]$OldBytes, [byte[]]$NewBytes, $DynamicList, [string]$LuaJitPath, [string]$LuaJitReceiptPath, [scriptblock] $ExecutionEngineForTest)
+    $oldCoverage = Get-LocalizationSourceCoverage $Old $DynamicList
+    $newCoverage = Get-LocalizationSourceCoverage $New $DynamicList $Old
+    $all = @($oldCoverage.blockedReasons) + @($newCoverage.blockedReasons)
+    if (-not @($all | Where-Object { $_.Split(':')[0] -cin $script:executionReasons }).Count) { return }
+    $failed = $false
+    $evidence = @()
+    foreach ($side in @('old','new')) {
+        $doc = if ($side -ceq 'old') { $Old } else { $New }
+        $bytes = if ($side -ceq 'old') { ,$OldBytes } else { ,$NewBytes }
+        $coverage = if ($side -ceq 'old') { $oldCoverage } else { $newCoverage }
+        $run = Invoke-LuaLocalizationExecution -Bytes $bytes -LuaJitPath $LuaJitPath -LuaJitReceiptPath $LuaJitReceiptPath -ExecutionEngineForTest $ExecutionEngineForTest
+        if (-not $run.succeeded) {
+            $errorRecord = $run.blockers[0]
+            $doc.executionFailure = $errorRecord.code
+            if ($errorRecord.key) { $doc.executionFailure += ':' + $errorRecord.key }
+            $failed = $true
+            continue
+        }
+        if ($run.symbolObservation) {
+            $doc.executionFailure = 'execution_symbol_observation_unsupported:' + $run.symbolObservation
+            $failed = $true
+            continue
+        }
+        try { $rows = Get-ExecutionRows $doc $run }
+        catch { $doc.executionFailure = $_.Exception.Message; $failed = $true; continue }
+        $evidence += @{ document=$doc; rows=$rows; proof=[ordered]@{
+            driverSha256=$run.driverSha256; outputSha256=$run.outputSha256; luajitIntegrity=$run.luajitIntegrity
+            resolvedReasons=@($coverage.blockedReasons)
+        } }
+    }
+    if ($failed -or @($all | Where-Object { $_.Split(':')[0] -cnotin $script:executionReasons }).Count) { return }
+    # Dynamic registration has no authorized writeback span, even for an empty table.
+    if ($Old['unlocatedGlobalRegistration'] -or $New['unlocatedGlobalRegistration']) { return }
+    foreach ($item in $evidence) {
+        $item.document.executionProof = $item.proof
+        $item.document.executionRows = $item.rows
+        foreach ($unit in $item.document.units) { $unit.executionEn = $item.rows[$unit.unitId]['en'] }
+    }
+}
+
+function Assert-LocalizationExecutionOutput {
+    [CmdletBinding()]
+    param($Old, $New, $Output, [byte[]] $Bytes, $DynamicList, [string] $LuaJitPath, [string] $LuaJitReceiptPath, [scriptblock] $ExecutionEngineForTest)
+    if (-not $New.Contains('executionProof')) { return }
+    $run = Invoke-LuaLocalizationExecution -Bytes $Bytes -LuaJitPath $LuaJitPath -LuaJitReceiptPath $LuaJitReceiptPath -ExecutionEngineForTest $ExecutionEngineForTest
+    if (-not $run.succeeded) { throw ('execution_survival_failed:' + $run.blockers[0].code + ':' + $run.blockers[0].key) }
+    if ($run.symbolObservation) { throw ('execution_survival_failed:execution_symbol_observation_unsupported:' + $run.symbolObservation) }
+    try { $rows = Get-ExecutionRows $Output $run }
+    catch { throw ('execution_survival_failed:' + $_.Exception.Message) }
+    $oldUnits = [Collections.Generic.Dictionary[string,object]]::new([StringComparer]::Ordinal)
+    foreach ($unit in $Old.units) { $oldUnits.Add([string]$unit.unitId, $unit) }
+    foreach ($unit in $New.units) {
+        $id = $unit.unitId
+        $row = $New.executionRows[$id]
+        if (-not $rows.ContainsKey($id) -or -not (Test-LocalizationExecutionValueEqual $row.en $rows[$id].en)) { throw "execution_survival_failed:$($unit.key)" }
+        $oldUnit = if ($oldUnits.ContainsKey($id)) { $oldUnits[$id] }
+        $decision = Get-LocalizationExecutionDecision $oldUnit $unit
+        if ($decision.changeType -ceq 'missing_zh_tw' -and -not $rows[$id].ContainsKey('zh-tw')) {
+            throw "execution_survival_failed:$($unit.key)"
+        }
+        if ($Old.executionRows.ContainsKey($id)) {
+            $previous = $Old.executionRows[$id]
+            if ((Test-LocalizationExecutionValueEqual $previous.en $row.en) -and $previous.ContainsKey('zh-tw') -and
+                -not (Test-LocalizationExecutionValueEqual $previous['zh-tw'] $rows[$id]['zh-tw'])) { throw "execution_survival_failed:$($unit.key)" }
+        }
+    }
+    foreach ($unit in $Output.units) {
+        if (-not $New.executionRows.ContainsKey($unit.unitId)) { throw "execution_survival_failed:$($unit.key)" }
+    }
+    $actual = Get-LocalizationSourceCoverage $Output $DynamicList $New
+    if ($Output['unlocatedGlobalRegistration']) { throw 'execution_survival_failed:unlocated_field' }
+    $Output.executionProof = [ordered]@{ outputSha256=$run.outputSha256; driverSha256=$run.driverSha256
+        resolvedReasons=@($actual.blockedReasons | Where-Object { $_.Split(':')[0] -cin $script:executionReasons }) }
+}
 
 function Get-LocalizationDynamicListEvidence {
     param([string] $Path)
@@ -164,6 +279,11 @@ function Get-LocalizationSourceCoverage {
             $reasons.Add('dynamic_mood_loop_unproven')
         }
     }
+    if ($Document.Contains('executionProof')) {
+        foreach ($reason in $Document.executionProof.resolvedReasons) {
+            if ($reason.Split(':')[0] -cin $script:executionReasons) { $null = $reasons.Remove($reason) }
+        }
+    }
     $coverage = [ordered]@{
         version = 2; unitCount = $Document.units.Count
         keyPaths = $Document.sourceInventory.keyPaths
@@ -181,6 +301,8 @@ function Get-LocalizationSourceCoverage {
         dynamicList = if ($dynamic) { $DynamicList } else { $null }
         blockedReasons = @($reasons)
     }
+    if ($Document.Contains('executionFailure')) { $coverage.executionFailure = $Document.executionFailure }
+    if ($Document.Contains('executionProof')) { $coverage.executionProof = $Document.executionProof }
     if ($dynamic -and $null -ne $DynamicList) { $coverage.moodListProvenance = 'caller-supplied, not runtime-bound' }
     if ($Document.sourceInventory.Contains('moodExtraNames')) { $coverage.moodExtraNames = $Document.sourceInventory.moodExtraNames }
     $coverage
@@ -196,7 +318,11 @@ function Assert-LocalizationSourceCoverage {
         $DynamicList = Get-LocalizationDynamicListEvidence $Recorded.dynamicList.path
     }
     $actual = Get-LocalizationSourceCoverage $Document $DynamicList $PreviousDocument
-    if ($actual.blockedReasons.Count) { throw "Localization source coverage BLOCKED ($Side): $($actual.blockedReasons -join '; ')" }
+    $blockedReasons = @($actual.blockedReasons)
+    if ($actual['executionFailure'] -clike 'execution_symbol_observation_unsupported:*') {
+        $blockedReasons += $actual.executionFailure
+    }
+    if ($blockedReasons.Count) { throw "Localization source coverage BLOCKED ($Side): $($blockedReasons -join '; ')" }
     if (-not [string]::Equals(($Recorded | ConvertTo-Json -Depth 40 -Compress), ($actual | ConvertTo-Json -Depth 40 -Compress))) {
         throw "Localization source coverage differs from independently scanned $Side bytes."
     }
@@ -218,8 +344,10 @@ function Get-LocalizationZhTwSurvival {
                     $NewCoverage.Contains('keyPaths') -and $NewCoverage.blockedReasons.Count -eq 0) { 'deleted_in_new_source' }
                 else { 'new_key_set_unproven' }
             }
-            elseif ($null -eq $old.sourceExpression -or $null -eq $new.sourceExpression -or
-                -not [string]::Equals($old.sourceExpression.canonical, $new.sourceExpression.canonical)) { 'source_changed_requires_review' }
+            elseif ($old.Contains('executionEn') -and $new.Contains('executionEn') -and
+                -not (Test-LocalizationExecutionValueEqual $old.executionEn $new.executionEn)) { 'source_changed_requires_review' }
+            elseif (-not $old.Contains('executionEn') -and ($null -eq $old.sourceExpression -or $null -eq $new.sourceExpression -or
+                -not [string]::Equals($old.sourceExpression.canonical, $new.sourceExpression.canonical))) { 'source_changed_requires_review' }
             elseif ($ReviewSimplifiedChanges -and $old['positionalLocale'] -and $new['positionalLocale'] -and
                 -not [string]::Equals($old['positionalZhCnValue'], $new['positionalZhCnValue'])) { 'positional_label_changed_requires_review' }
             elseif (-not [string]::Equals(($old['generatedBinding'] | ConvertTo-Json -Compress), ($new['generatedBinding'] | ConvertTo-Json -Compress))) { 'structure_changed_requires_review' }
@@ -275,4 +403,4 @@ function Assert-LocalizationZhTwSurvival {
     }
 }
 
-Export-ModuleMember -Function Get-LocalizationDynamicListEvidence, Get-LocalizationWorksetDynamicList, Get-LocalizationSourceCoverage, Assert-LocalizationSourceCoverage, Get-LocalizationZhTwSurvival, Assert-LocalizationZhTwSurvival
+Export-ModuleMember -Function Set-LocalizationExecutionPair, Assert-LocalizationExecutionOutput, Get-LocalizationDynamicListEvidence, Get-LocalizationWorksetDynamicList, Get-LocalizationSourceCoverage, Assert-LocalizationSourceCoverage, Get-LocalizationZhTwSurvival, Assert-LocalizationZhTwSurvival

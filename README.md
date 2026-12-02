@@ -130,6 +130,8 @@ pwsh -NoLogo -NoProfile -File ./scripts/Test-DarktideRepository.ps1 -RepositoryR
 Invoke-Pester -Path ./tests
 ```
 
+Run the manual LuaJIT execution suite with `pwsh -NoLogo -NoProfile -ExecutionPolicy Bypass -File ./tests/runtime/LuaLocalizationExecution.LuaJIT.ps1 -SelfTest -LuaJitPath <absolute-executable> -LuaJitReceiptPath <absolute-install-receipt>`. Use `-RegenerateFixtures` to refresh the synthetic Pester fixtures with the verified interpreter.
+
 Pull requests are validated by `.github/workflows/consumer-gate.yml` on Windows, Linux, and macOS. The `pull_request_target` workflow uses the immutable authority selected by `config/authority-pin.json`; the dedicated App publishes `repository-contract`, `skill-validator`, and `skill-tools` to the pull-request head. Repository-specific checks are `scripts/Test-DarktideRepository.ps1` and complete Pester discovery under `tests/`, as declared in `config/consumer-gate.json`. Routine authority upgrades change only the pin's `commit`.
 
 The transition workflow is single-use conversion scaffolding and is removed in the follow-up cleanup pull request. Repository files describe the gate but do not by themselves prove that remote App, event-policy, environment, or ruleset enforcement is enabled.

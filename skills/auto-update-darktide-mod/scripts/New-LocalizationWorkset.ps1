@@ -20,6 +20,7 @@ param(
     [long] $ExpectedMainFileId,
     [scriptblock] $HeartbeatAction,
     [scriptblock] $SyntaxCompilerForTest,
+    [scriptblock] $ExecutionEngineForTest,
     [string] $LuaJitPath,
     [switch] $PassThru,
     [string] $LuaJitReceiptPath
@@ -240,6 +241,7 @@ function New-UnitRecord {
         $decision = Get-LocalizationWorksetPositionalDecision -OldUnit $OldUnit -NewUnit $NewUnit -ReviewSimplifiedChanges:$ReviewSimplifiedChanges
         $changeType = $decision.changeType; $action = $decision.action; $blockedReason = $decision.blockedReason
     }
+    elseif ($decision = Get-LocalizationExecutionDecision $OldUnit $NewUnit) { $changeType = $decision.changeType; $action = $decision.action }
     elseif ([bool]$NewUnit.sourceExpression.isFullyLocaleResolvedExpression -and $null -eq $oldZhTw -and $null -eq $newZhTw) { $changeType = 'localized_source'; $action = 'NONE' }
     elseif ($null -eq $OldUnit) { $changeType = 'new_key'; $action = 'AI_REQUIRED' }
     elseif ($null -eq $oldZhTw -and $null -eq $newZhTw) { $changeType = 'missing_zh_tw'; $action = 'AI_REQUIRED' }
@@ -387,10 +389,17 @@ if ($existingWorkset -and @('applying', 'applied').Contains([string]$existingWor
         $proofNew = Get-LuaLocalizationDocument -Bytes $proofNewBytes -SourceId $sourceIdentity -SyntaxCompilerForTest $SyntaxCompilerForTest -LuaJitPath $LuaJitPath -LuaJitReceiptPath $LuaJitReceiptPath -MoodNames $moodNames
         $proofOutput = Get-LuaLocalizationDocument -Bytes $existingNewBytes -SourceId $sourceIdentity -SyntaxCompilerForTest $SyntaxCompilerForTest -LuaJitPath $LuaJitPath -LuaJitReceiptPath $LuaJitReceiptPath -MoodNames $moodNames
         if ($failure = Get-ScanIntegrityFailure @($proofOld, $proofNew, $proofOutput)) { Write-Result $failure; return }
+        Set-LocalizationExecutionPair $proofOld $proofNew $proofOldBytes $proofNewBytes $dynamicList $LuaJitPath $LuaJitReceiptPath -ExecutionEngineForTest $ExecutionEngineForTest
         Assert-LocalizationSourceCoverage $existingWorkset.old.coverage $proofOld 'OLD' -DynamicList $dynamicList
         Assert-LocalizationSourceCoverage $existingWorkset.new.coverage $proofNew 'NEW' $proofOld -DynamicList $dynamicList
-        $proofCoverage = Get-LocalizationSourceCoverage $proofOutput $dynamicList $proofNew
-        Assert-LocalizationSourceCoverage $proofCoverage $proofOutput 'OUTPUT' $proofNew -DynamicList $dynamicList
+        $hasOutput = [string]::Equals($existingNewSha, [string]$existingWorkset.apply.outputSha256)
+        if ($hasOutput) {
+            Assert-LocalizationExecutionOutput $proofOld $proofNew $proofOutput $existingNewBytes $dynamicList $LuaJitPath $LuaJitReceiptPath -ExecutionEngineForTest $ExecutionEngineForTest
+        }
+        if ($hasOutput -or -not $proofNew.Contains('executionProof')) {
+            $proofCoverage = Get-LocalizationSourceCoverage $proofOutput $dynamicList $proofNew
+            Assert-LocalizationSourceCoverage $proofCoverage $proofOutput 'OUTPUT' $proofNew -DynamicList $dynamicList
+        }
         $terminologyRequested = @('TerminologyRequestPath', 'ExpectedNexusId', 'ExpectedMainFileId').Where({ $PSBoundParameters.ContainsKey($_) }).Count -gt 0
         $recordedTerminology = $existingWorkset.apply.Contains('terminologyCorrection')
         if ($recordedTerminology -ne $terminologyRequested -or
@@ -419,7 +428,7 @@ if ($existingWorkset -and @('applying', 'applied').Contains([string]$existingWor
         }
         # Pending application can still contain raw NEW. Validate survival only
         # when these bytes are the recorded output, as Apply does on retry.
-        if ([string]::Equals($existingNewSha, [string]$existingWorkset.apply.outputSha256)) {
+        if ($hasOutput) {
             $newCoverage = Get-LocalizationSourceCoverage $proofNew $dynamicList $proofOld
             $reviewSimplified = [string]::Equals($existingWorkset['positionalLabelReview'], 'zh-cn-changes')
             Assert-LocalizationZhTwSurvival $proofOld.units $proofNew.units $proofOutput.units -Recorded $existingWorkset.new.zhTwSurvival `
@@ -554,6 +563,9 @@ if ($null -ne $sidecar -and $null -ne $sidecar.values) {
 }
 $reviewSimplified = if ($PSBoundParameters.ContainsKey('ReviewPositionalLabelChanges')) { [bool]$ReviewPositionalLabelChanges }
     else { $null -ne $existingWorkset -and [string]::Equals($existingWorkset['positionalLabelReview'], 'zh-cn-changes') }
+if ($null -eq $existingWorkset -or $existingWorkset.new.Contains('coverage')) {
+    Set-LocalizationExecutionPair $oldDocument $newDocument $oldBytes $newBytes $dynamicList $LuaJitPath $LuaJitReceiptPath -ExecutionEngineForTest $ExecutionEngineForTest
+}
 $records = [Collections.Generic.List[object]]::new()
 foreach ($newUnit in @($newDocument.units)) {
     $oldUnit = if ($oldById.ContainsKey([string]$newUnit.unitId)) { $oldById[[string]$newUnit.unitId] } else { $null }

@@ -5,6 +5,8 @@
 
 ## Unreleased
 
+- SYP-743 adds receipt-bound LuaJIT execution evidence, literal global localization writeback, and OLD/NEW/OUTPUT replay for worksets with opaque localization calls.
+
 - SYP-743: add the `localization-blockers-v1` structured blocker and human-decision contract to localization workset output, and serialize stdout as single-line ASCII-only JSON with non-ASCII characters escaped.
 
 - SYP-718：缺口登錄的追蹤單改指後續單 SYP-736／SYP-737／SYP-738／SYP-739，並登錄 `caller-ignores-coverage-assurance`（P2／open）。
