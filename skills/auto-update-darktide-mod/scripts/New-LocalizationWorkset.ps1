@@ -20,10 +20,10 @@ param(
     [long] $ExpectedMainFileId,
     [scriptblock] $HeartbeatAction,
     [scriptblock] $SyntaxCompilerForTest,
-    [scriptblock] $ExecutionEngineForTest,
     [string] $LuaJitPath,
     [switch] $PassThru,
-    [string] $LuaJitReceiptPath
+    [string] $LuaJitReceiptPath,
+    [string] $GameSourceRoot
 )
 
 Set-StrictMode -Version Latest
@@ -241,7 +241,11 @@ function New-UnitRecord {
         $decision = Get-LocalizationWorksetPositionalDecision -OldUnit $OldUnit -NewUnit $NewUnit -ReviewSimplifiedChanges:$ReviewSimplifiedChanges
         $changeType = $decision.changeType; $action = $decision.action; $blockedReason = $decision.blockedReason
     }
-    elseif ($decision = Get-LocalizationExecutionDecision $OldUnit $NewUnit) { $changeType = $decision.changeType; $action = $decision.action }
+    elseif ($decision = Get-LocalizationExecutionDecision $OldUnit $NewUnit) {
+        $changeType = $decision.changeType
+        $action = $decision.action
+        if ($decision.blockedReason) { $blockedReason = [string]$decision.blockedReason }
+    }
     elseif ([bool]$NewUnit.sourceExpression.isFullyLocaleResolvedExpression -and $null -eq $oldZhTw -and $null -eq $newZhTw) { $changeType = 'localized_source'; $action = 'NONE' }
     elseif ($null -eq $OldUnit) { $changeType = 'new_key'; $action = 'AI_REQUIRED' }
     elseif ($null -eq $oldZhTw -and $null -eq $newZhTw) { $changeType = 'missing_zh_tw'; $action = 'AI_REQUIRED' }
@@ -389,12 +393,14 @@ if ($existingWorkset -and @('applying', 'applied').Contains([string]$existingWor
         $proofNew = Get-LuaLocalizationDocument -Bytes $proofNewBytes -SourceId $sourceIdentity -SyntaxCompilerForTest $SyntaxCompilerForTest -LuaJitPath $LuaJitPath -LuaJitReceiptPath $LuaJitReceiptPath -MoodNames $moodNames
         $proofOutput = Get-LuaLocalizationDocument -Bytes $existingNewBytes -SourceId $sourceIdentity -SyntaxCompilerForTest $SyntaxCompilerForTest -LuaJitPath $LuaJitPath -LuaJitReceiptPath $LuaJitReceiptPath -MoodNames $moodNames
         if ($failure = Get-ScanIntegrityFailure @($proofOld, $proofNew, $proofOutput)) { Write-Result $failure; return }
-        Set-LocalizationExecutionPair $proofOld $proofNew $proofOldBytes $proofNewBytes $dynamicList $LuaJitPath $LuaJitReceiptPath -ExecutionEngineForTest $ExecutionEngineForTest
+        Set-LocalizationExecutionPair $proofOld $proofNew $proofOldBytes $proofNewBytes $dynamicList $LuaJitPath $LuaJitReceiptPath `
+            -GameSourceRoot $GameSourceRoot
         Assert-LocalizationSourceCoverage $existingWorkset.old.coverage $proofOld 'OLD' -DynamicList $dynamicList
         Assert-LocalizationSourceCoverage $existingWorkset.new.coverage $proofNew 'NEW' $proofOld -DynamicList $dynamicList
         $hasOutput = [string]::Equals($existingNewSha, [string]$existingWorkset.apply.outputSha256)
         if ($hasOutput) {
-            Assert-LocalizationExecutionOutput $proofOld $proofNew $proofOutput $existingNewBytes $dynamicList $LuaJitPath $LuaJitReceiptPath -ExecutionEngineForTest $ExecutionEngineForTest
+            Assert-LocalizationExecutionOutput $proofOld $proofNew $proofOutput $existingNewBytes $dynamicList $LuaJitPath $LuaJitReceiptPath `
+                -GameSourceRoot $GameSourceRoot -Workset $existingWorkset
         }
         if ($hasOutput -or -not $proofNew.Contains('executionProof')) {
             $proofCoverage = Get-LocalizationSourceCoverage $proofOutput $dynamicList $proofNew
@@ -564,13 +570,19 @@ if ($null -ne $sidecar -and $null -ne $sidecar.values) {
 $reviewSimplified = if ($PSBoundParameters.ContainsKey('ReviewPositionalLabelChanges')) { [bool]$ReviewPositionalLabelChanges }
     else { $null -ne $existingWorkset -and [string]::Equals($existingWorkset['positionalLabelReview'], 'zh-cn-changes') }
 if ($null -eq $existingWorkset -or $existingWorkset.new.Contains('coverage')) {
-    Set-LocalizationExecutionPair $oldDocument $newDocument $oldBytes $newBytes $dynamicList $LuaJitPath $LuaJitReceiptPath -ExecutionEngineForTest $ExecutionEngineForTest
+    Set-LocalizationExecutionPair $oldDocument $newDocument $oldBytes $newBytes $dynamicList $LuaJitPath $LuaJitReceiptPath `
+        -GameSourceRoot $GameSourceRoot
 }
 $records = [Collections.Generic.List[object]]::new()
 foreach ($newUnit in @($newDocument.units)) {
     $oldUnit = if ($oldById.ContainsKey([string]$newUnit.unitId)) { $oldById[[string]$newUnit.unitId] } else { $null }
     $shared = $null -ne $newUnit.tableOpenByte -and $sharedOffsets.Contains([long]$newUnit.tableOpenByte)
-    $records.Add((New-UnitRecord -OldUnit $oldUnit -NewUnit $newUnit -SharedNewTable:$shared -Sidecar $sidecar -ReviewSimplifiedChanges:$reviewSimplified))
+    $record = New-UnitRecord -OldUnit $oldUnit -NewUnit $newUnit -SharedNewTable:$shared -Sidecar $sidecar -ReviewSimplifiedChanges:$reviewSimplified
+    if ($newUnit.Contains('executionZhTwPostprocessed') -and [bool]$newUnit.executionZhTwPostprocessed) {
+        $record.zhTwPostprocessed = $true
+        if ($newUnit.Contains('executionFinalZhTw')) { $record.executionFinalZhTw = [string]$newUnit.executionFinalZhTw }
+    }
+    $records.Add($record)
 }
 foreach ($oldUnit in @($oldDocument.units)) {
     if (-not $newById.ContainsKey([string]$oldUnit.unitId)) {
@@ -579,6 +591,29 @@ foreach ($oldUnit in @($oldDocument.units)) {
             $record.changeType = 'blocked'; $record.action = 'BLOCKED'; $record.blockedReason = 'localization_key_no_longer_unit'
         }
         $records.Add($record)
+    }
+}
+if ($oldDocument.Contains('executionGeneratedRows') -and $newDocument.Contains('executionGeneratedRows')) {
+    foreach ($path in ($newDocument.executionGeneratedRows.Keys | Sort-Object -CaseSensitive)) {
+        if (-not $oldDocument.executionGeneratedRows.ContainsKey($path)) { throw "execution_unit_without_static_location:$path" }
+        $oldGenerated = New-LocalizationExecutionGeneratedUnit $sourceIdentity $path $oldDocument.executionGeneratedRows[$path]
+        $newGenerated = New-LocalizationExecutionGeneratedUnit $sourceIdentity $path $newDocument.executionGeneratedRows[$path]
+        if ($oldGenerated.executionEn -isnot [string] -or $newGenerated.executionEn -isnot [string] -or
+            -not [string]::Equals([string]$oldGenerated.executionEn, [string]$newGenerated.executionEn, [StringComparison]::Ordinal) -or
+            $oldGenerated.executionValues.final.ContainsKey('zh-tw') -or $newGenerated.executionValues.final.ContainsKey('zh-tw') -or
+            $oldGenerated.executionValues.construction.ContainsKey('zh-tw') -or $newGenerated.executionValues.construction.ContainsKey('zh-tw')) {
+            throw "execution_unit_without_static_location:$path"
+        }
+        $records.Add([ordered]@{
+            unitId = $newGenerated.unitId; sourceId = $newGenerated.sourceId; containerPath = $newGenerated.containerPath
+            key = $newGenerated.key; occurrence = $newGenerated.occurrence
+            old = $oldGenerated; new = $newGenerated
+            changeType = 'generated_unchanged_untranslated'; action = 'NONE'; blockedReason = $null
+            isFullyLocaleResolvedExpression = $false; tableOpenByte = $null; tableCloseByte = $null
+            startByte = $null; lengthByte = $null
+            fieldStartByte = $null; fieldLengthByte = $null; separatorStartByte = $null; separatorLengthByte = $null
+            reviewStatus = 'not-required'; suggestedZhTwExpression = $null
+        })
     }
 }
 $oldCoverage = $null
@@ -599,14 +634,15 @@ if ($null -eq $existingWorkset -or $existingWorkset.new.Contains('coverage')) {
     }
 }
 $counts = [ordered]@{}
-foreach ($name in @('unchanged', 'localized_source', 'missing_zh_tw', 'zh_tw_only_changed', 'source_changed_translation_unchanged', 'source_and_translation_changed', 'new_key', 'deleted_key', 'blocked')) {
-    $counts[$name] = @($records | Where-Object { [string]::Equals($_.changeType, $name) }).Count
+foreach ($name in @('unchanged', 'localized_source', 'missing_zh_tw', 'zh_tw_only_changed', 'source_changed_translation_unchanged', 'source_and_translation_changed', 'new_key', 'deleted_key', 'generated_unchanged_untranslated', 'blocked')) {
+    $count = @($records | Where-Object { [string]::Equals($_.changeType, $name) }).Count
+    if ($name -cne 'generated_unchanged_untranslated' -or $count -gt 0) { $counts[$name] = $count }
 }
 $workset = [ordered]@{
     schemaVersion = 1
     workflowSchemaVersion = 15
     generatorVersion = if ($existingWorkset -and $existingWorkset.generatorVersion -eq 1) { 1 } else { 2 }
-    status = if ($counts.blocked -gt 0) { 'blocked' } else { 'ready' }
+    status = if ($counts.blocked -gt 0 -or @($records | Where-Object blockedReason).Count -gt 0) { 'blocked' } else { 'ready' }
     baseOid = $resolvedBaseOid
     sourceId = $sourceIdentity
     modRelativePath = $normalizedModPath

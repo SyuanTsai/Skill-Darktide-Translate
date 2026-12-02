@@ -3069,6 +3069,57 @@ function Get-LuaAccumulatorStatementReasons {
                 continue
             }
         }
+        $endIndex = $tokens.Count - 1
+        $matchedRequireEnd = -1
+        if (($i + 6) -lt $tokens.Count -and
+            [string]::Equals($tokens[$i].text, 'local') -and $tokens[$i + 1].type -ceq 'identifier' -and
+            [string]::Equals($tokens[$i + 2].text, '=') -and [string]::Equals($tokens[$i + 3].text, 'require') -and
+            [string]::Equals($tokens[$i + 4].text, '(')) {
+            try {
+                $requireClose = Get-MatchingTokenIndex $tokens ($i + 4) '(' ')'
+                if ($requireClose -eq ($i + 6) -and $tokens[$i + 5].type -ceq 'string' -and
+                    (Test-LuaTableStatementBoundary $tokens $requireClose)) {
+                    $matchedRequireEnd = $requireClose
+                }
+            }
+            catch { $matchedRequireEnd = -1 }
+        }
+        if ($matchedRequireEnd -ge 0) {
+            $endIndex = $matchedRequireEnd
+        }
+        else {
+            for ($candidate = $i + 1; $candidate -lt $tokens.Count; $candidate++) {
+                if ([string]::Equals($tokens[$candidate].text, ';') -and
+                    $Context.layout.depths.ContainsKey($candidate) -and $Context.layout.depths[$candidate] -eq 0) {
+                    $endIndex = $candidate - 1
+                    break
+                }
+                if ($candidate -gt $i) {
+                    $previous = $tokens[$candidate - 1]
+                    $gapStart = $previous.start + $previous.length
+                    $gapLength = $tokens[$candidate].start - $gapStart
+                    if ($gapLength -gt 0) {
+                        $gap = $Context.text.Substring($gapStart, $gapLength)
+                        if ($gap.Contains("`n") -or $gap.Contains("`r")) {
+                            $endIndex = $candidate - 1
+                            break
+                        }
+                    }
+                }
+            }
+        }
+        $startChar = [int]$tokens[$i].start
+        $endChar = [int]($tokens[$endIndex].start + $tokens[$endIndex].length)
+        $rangeLength = $endChar - $startChar
+        $tokenIndexes = $i..$endIndex
+        $Context.firstUnprovenStatement = [ordered]@{
+            startByte = ConvertTo-Utf8ByteOffset -Text $Context.text -CharacterIndex $startChar -BomLength $Context.bomLength
+            lengthByte = Get-LuaUtf8ByteCount -Text $Context.text -StartIndex $startChar -CharacterCount $rangeLength
+            text = $Context.text.Substring($startChar, $rangeLength)
+            tokens = @($tokenIndexes | ForEach-Object { [string]$tokens[$_].text })
+            tokenTypes = @($tokenIndexes | ForEach-Object { [string]$tokens[$_].type })
+            complete = [bool](Test-LuaTableStatementBoundary $tokens $endIndex)
+        }
         'accumulator_statement_unproven: ' + $tokens[$i].text
         return
     }
@@ -3153,6 +3204,7 @@ function Get-LuaLocalizationDocument {
             getModTargets = [Collections.Generic.List[string]]::new()
             getModPreludes = [Collections.Generic.List[string]]::new()
             provenStatements = [Collections.Generic.Dictionary[int, int]]::new()
+            firstUnprovenStatement = $null
         }
         Add-LuaAccumulatorUnits $context
         $documentReasons = [Collections.Generic.List[string]]::new()
@@ -3352,6 +3404,9 @@ function Get-LuaLocalizationDocument {
             languageFieldsOutsideUnits = @($uncovered); methods = $methods; unprovenFields = @($context.sourceGaps)
             dynamicSources = @(if ($hasMoodList -and ($hasMoodPrefix -or
                     ($null -ne $context.references -and $context.references.ContainsKey('mood_names_zh_tw')))) { 'MoodSettings.mood_types' })
+        }
+        if ($null -ne $context.firstUnprovenStatement) {
+            $document.sourceInventory.firstUnprovenStatement = $context.firstUnprovenStatement
         }
         if ($context.moodExpanded) { $document.sourceInventory.moodExtraNames = $context.moodExtraNames }
         if ($positionalLiteralsById.Count) { $document.sourceInventory.positionalLiteralsById = $positionalLiteralsById }

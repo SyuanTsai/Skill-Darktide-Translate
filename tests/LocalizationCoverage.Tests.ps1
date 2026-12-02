@@ -2916,6 +2916,7 @@ Describe 'Localization execution cross-checks' -Tag 'ExecutionRuntime' {
 
     BeforeAll {
         . "$PSScriptRoot/LocalizationExecutionFixtureSupport.ps1"
+        . (Join-Path $PSScriptRoot 'TestSupport.ps1')
         $runtime = @{}
         $syntax = @{}
         if ($ExecutionTestRuntime) {
@@ -2924,19 +2925,97 @@ Describe 'Localization execution cross-checks' -Tag 'ExecutionRuntime' {
         } else {
             $syntax.SyntaxCompilerForTest = { 'valid' }
         }
+        $fixtureEngine = $null
         if (-not $ExecutionTestRuntime -or $null -ne $ExecutionFixtureRecords) {
-            $runtime.ExecutionEngineForTest = New-LocalizationExecutionFixtureEngine -FixtureDirectory "$PSScriptRoot/fixtures/localization-execution" `
+            $fixtureEngine = New-LocalizationExecutionFixtureEngine -FixtureDirectory "$PSScriptRoot/fixtures/localization-execution" `
                 -Runtime $ExecutionTestRuntime -Records $ExecutionFixtureRecords
         }
+        if ($runtime.ContainsKey('ExecutionEngineForTest')) { $runtime.Remove('ExecutionEngineForTest') }
+        $executionTranslationRepositoryTemplate = Join-Path $TestDrive 'execution-translation-template'
+        New-TestTranslationRepositoryTemplate -RepositoryRoot $executionTranslationRepositoryTemplate
         $scripts = "$PSScriptRoot/../skills/auto-update-darktide-mod/scripts"
         Import-Module "$scripts/LuaLocalizationScanner.psm1" -Force
         Import-Module "$scripts/LocalizationWorksetContract.psm1" -Force
         Import-Module "$scripts/LocalizationCoverage.psm1" -Force
+        Import-Module "$scripts/LuaLocalizationExecution.psm1" -Force
+        $gameSourceRoot = Join-Path $PSScriptRoot 'fixtures/game-source'
+        $gameSourcePin = Get-Content -LiteralPath (Join-Path $PSScriptRoot 'fixtures/game-source-pin.json') -Raw |
+            ConvertFrom-Json -AsHashtable
+        Set-LocalizationExecutionTestContext -Engine $fixtureEngine -Pin $gameSourcePin
+        $gameSourceRuntime = $runtime.Clone()
+        $gameSourceRuntime.GameSourceRoot = $gameSourceRoot
+        $gameSourceWorksetRuntime = $gameSourceRuntime.Clone()
+        if ($syntax.ContainsKey('SyntaxCompilerForTest')) {
+            $gameSourceWorksetRuntime.SyntaxCompilerForTest = $syntax.SyntaxCompilerForTest
+        }
         function Read-ExecutionSource([string] $Source) {
             $bytes = [Text.Encoding]::UTF8.GetBytes($Source)
             @{ bytes=$bytes; doc=(Get-LuaLocalizationDocument -SourceId test -Bytes $bytes @syntax) }
         }
+        function Invoke-GameSourceExecution([string] $Source, [string] $Root = $gameSourceRoot,
+            [Collections.IDictionary] $Pin = $gameSourcePin) {
+            Set-LocalizationExecutionTestContext -Engine $fixtureEngine -Pin $Pin
+            $parameters = @{ Bytes=[Text.Encoding]::UTF8.GetBytes($Source); GameSourceRoot=$Root }
+            if ($runtime.ContainsKey('LuaJitPath') -and $runtime['LuaJitPath']) {
+                $parameters.LuaJitPath = $runtime.LuaJitPath
+                $parameters.LuaJitReceiptPath = $runtime.LuaJitReceiptPath
+            }
+            Invoke-LuaLocalizationExecution @parameters
+        }
+        function New-ExecutionCoverageFixture([string] $Old, [string] $New) {
+            $root = Join-Path $TestDrive ([guid]::NewGuid().ToString('N'))
+            Copy-Item -LiteralPath $executionTranslationRepositoryTemplate -Destination $root -Recurse -Force
+            $mod = Join-Path $root 'mods/Example'
+            $oldPath = Join-Path $mod 'Example_localization.lua'
+            $null = [IO.Directory]::CreateDirectory($mod)
+            [IO.File]::WriteAllText($oldPath, $Old)
+            & git -C $root add -- mods
+            if ($LASTEXITCODE) { throw 'Cannot stage OLD localization in execution fixture.' }
+            & git -C $root commit --quiet -m fixture
+            if ($LASTEXITCODE) { throw 'Cannot initialize execution fixture.' }
+            $baseOid = (& git -C $root rev-parse HEAD).Trim()
+            if ($LASTEXITCODE) { throw 'Cannot resolve execution fixture base commit.' }
+            $run = Join-Path $root 'runs/review'
+            $stage = Join-Path $run 'staging/localization-workset-input/Example'
+            $null = [IO.Directory]::CreateDirectory($stage)
+            $null = [IO.Directory]::CreateDirectory((Join-Path $run 'review-artifacts'))
+            [IO.File]::WriteAllText((Join-Path $stage 'Example_localization.lua'), $New)
+            @{
+                RepositoryRoot = $root; BaseOid = $baseOid
+                ModRelativePath = 'mods/Example'; StagingModPath = $stage; SourceId = 'coverage'
+                OutputPath = Join-Path $run 'review-artifacts/localization-workset.json'
+            }
+        }
+        function Save-ExecutionCoverageWorkset($Workset, [string] $Path) {
+            $Workset | ConvertTo-Json -Depth 40 | Set-Content -LiteralPath $Path -Encoding utf8
+        }
+        function New-GameSourceFixtureRoot {
+            $root = Join-Path $TestDrive ([guid]::NewGuid().ToString('N'))
+            $null = New-Item -ItemType Directory -Path $root
+            Copy-Item -Path (Join-Path $gameSourceRoot '*') -Destination $root -Recurse
+            $root
+        }
+        function New-GeneratedGameSource([switch] $IncludeGeneratedTranslation, [switch] $StaticRed,
+            [switch] $AddNewGeneratedKey) {
+            $staticRedRow = if ($StaticRed) { 'red = { en = "Static red", ["zh-tw"] = "既有" },' } else { '' }
+            $generatedTranslation = if ($IncludeGeneratedTranslation) { ', ["zh-tw"] = "動態翻譯"' } else { '' }
+            $newGenerated = if ($AddNewGeneratedKey) { 'local newKey = "new_only"; loc[newKey] = { en = "New generated" }' } else { '' }
+            @"
+local InputUtils = require("scripts/managers/input/input_utils")
+local loc = {
+    entry = { en = "Static", ["zh-tw"] = "保留" },
+    $staticRedRow
+}
+for _, colorName in ipairs(Color.list) do
+    local values = Color[colorName](255, true)
+    loc[colorName] = { en = InputUtils.apply_color_to_input_text(string.trim(colorName), values)$generatedTranslation }
+end
+$newGenerated
+return loc
+"@
+        }
     }
+    BeforeEach { Set-LocalizationExecutionTestContext -Engine $fixtureEngine -Pin $gameSourcePin }
     # Scenario: NEW inspects a proxy or constructs the old symbolic marker as guest text.
     # Purpose: Neither side may gain proof or lose document blockers from this pair.
     It 'InterT00_Preserves blockers on protected observations and forged English' {
@@ -3160,9 +3239,9 @@ return {entry={en=Localize("loc_entry")}}
         $output = Read-ExecutionSource 'return {entry={en="Day"}}'
         { Assert-LocalizationExecutionOutput $old.doc $new.doc $output.doc $output.bytes $null @runtime } | Should -Throw '*execution_survival_failed:entry*'
     }
-    # Scenario: Execution proof sees equal English from a fully locale-resolved expression and neither side has zh-tw.
-    # Purpose: Keep the existing localized_source exemption while enforcing missing_zh_tw for literal English.
-    It 'InterT45_Preserves fully locale-resolved execution units' {
+    # Scenario: A fully locale-resolved English expression has no final zh-tw value in OUTPUT.
+    # Purpose: Preserve the localized_source exception when neither source nor output carries zh-tw.
+    It 'InterT46_Accepts localized_source output without zh-tw' {
         $old = Read-ExecutionSource 'return {entry={en=Localize("loc_entry")}}'
         $new = Read-ExecutionSource 'local t=require("scripts/utilities/ui/text"); return {entry={en=Localize("loc_entry")}}'
         Set-LocalizationExecutionPair $old.doc $new.doc $old.bytes $new.bytes $null @runtime
@@ -3170,6 +3249,588 @@ return {entry={en=Localize("loc_entry")}}
         $decision.changeType | Should -BeExactly localized_source
         $decision.action | Should -BeExactly NONE
         $output = Read-ExecutionSource 'return {entry={en=Localize("loc_entry")}}'
-        { Assert-LocalizationExecutionOutput $old.doc $new.doc $output.doc $output.bytes $null @runtime } | Should -Not -Throw
+        { Assert-LocalizationExecutionOutput $old.doc $new.doc $output.doc $output.bytes $null @runtime } |
+            Should -Not -Throw
+    }
+
+    # Scenario: A large game list drives two function calls for every generated row.
+    # Purpose: Record and replay all 600 rows within the existing interpreter budget.
+    It 'InterT74306_Generates 600 game-derived rows within the execution budget' {
+        $run = Invoke-GameSourceExecution @'
+local api = require("scripts/testmods/proxy_suite")
+local loc = {}
+for i, name in ipairs(api.list) do
+    local value = api.make(i)
+    loc[name] = { en = api.format(name, value) }
+end
+return loc
+'@
+        $run.succeeded | Should -BeTrue -Because ($run.blockers | ConvertTo-Json -Compress)
+        @($run.output.units.Keys).Count | Should -Be 600
+        @($run.output.generatedKeyWrites).Count | Should -Be 600
+        $run.output.units['return/item1'].en | Should -BeExactly 'item1:1'
+        $run.output.units['return/item600'].en | Should -BeExactly 'item600:600'
+    }
+
+    # Scenario: Library operations and aliases observe one game-owned table.
+    # Purpose: Fixture replay certifies identity, native source order and copied call arguments.
+    It 'InterT74307_Observes proxy identity and source iteration' {
+        $run = Invoke-GameSourceExecution @'
+local api=require("scripts/testmods/proxy_suite")
+assert(api.list == api.list and api.list == api.alias and api.list == api.get_list())
+assert(type(api.list) == "table" and #api.list == 600)
+assert(select(2, "x", api.list) == api.list)
+local a = unpack(api.list, 1, 2)
+local b = select(2, unpack(api.list, 1, 2))
+assert(a == "item1" and b == "item2" and rawget(api.list, 1) == a)
+assert(table.concat(api.list, ",", 1, 2) == "item1,item2")
+local p = ""
+local n = ""
+for k, v in pairs(api.map) do p = p .. k .. v .. "," end
+local k = next(api.map)
+while k do n = n .. k .. api.map[k] .. ","; k = next(api.map, k) end
+assert(p == api.order() .. "," and n == api.order() .. ",")
+local value = api.make(7)
+assert(api.format("x", value) == "x:7" and value[1] == 7 and value[2][1] == 7)
+return {entry={en="ok"}}
+'@
+        $run.succeeded | Should -BeTrue -Because ($run.blockers | ConvertTo-Json -Compress)
+        $run.output.units['return/entry'].en | Should -BeExactly 'ok'
+    }
+
+    # Scenario: A write is caught and then reverted by guest code.
+    # Purpose: The proxy records the first mutation attempt, before calls or end checks.
+    It 'InterT74308_Rejects proxy writes immediately: <Name>' -TestCases @(
+        @{ Name='assignment'; Mutation='api.list[1] = "bad"' }
+        @{ Name='rawset'; Mutation='rawset(api.list, 1, "bad")' }
+        @{ Name='insert'; Mutation='table.insert(api.list, "bad")' }
+        @{ Name='remove'; Mutation='table.remove(api.list, 1)' }
+        @{ Name='sort'; Mutation='table.sort(api.list)' }
+        @{ Name='metatable'; Mutation='setmetatable(api.list, {})' }
+        @{ Name='key metamethod'; Mutation='api.list[setmetatable({}, {__tostring=function() error("trap") end})] = "bad"' }
+    ) {
+        param($Name, $Mutation)
+        $source = 'local api=require("scripts/testmods/proxy_suite"); pcall(function() ' + $Mutation +
+            ' end); for i=1,600 do api.list[i]="item"..i end; api.list[601]=nil; return {entry={en="ok"}}'
+        $run = Invoke-GameSourceExecution $source
+        $run.succeeded | Should -BeFalse -Because $Name
+        $run.blockers[0].code | Should -BeExactly 'execution_game_data_mutated' -Because $Name
+    }
+
+    It 'InterT74309_Rejects proxy metatable inspection and proxy output' {
+        $run = Invoke-GameSourceExecution 'local api=require("scripts/testmods/proxy_suite"); return {entry={en=tostring(getmetatable(api.list))}}'
+        $run.blockers[0].code | Should -BeExactly 'execution_unsupported_call'
+        $run.blockers[0].key | Should -BeExactly 'getmetatable'
+        foreach ($value in @('api.list', '{nested=api.list}')) {
+            $run = Invoke-GameSourceExecution ('local api=require("scripts/testmods/proxy_suite"); return {entry={en=' + $value + '}}')
+            $run.blockers[0].code | Should -BeExactly 'execution_unsupported_value'
+        }
+        $key = Invoke-GameSourceExecution 'local api=require("scripts/testmods/proxy_suite"); local k=next(api.table_key()); return {entry={en=type(k)}}'
+        $key.blockers[0].code | Should -BeExactly 'execution_unsupported_value'
+    }
+
+    # Scenario: A game function changes its exported data after the module loads.
+    # Purpose: Observe the live source, then fail the once-per-run end check.
+    It 'InterT74310_Detects game-side data changes at end' {
+        $run = Invoke-GameSourceExecution 'local api=require("scripts/testmods/proxy_suite"); assert(api.state.value == 1); api.mutate(); assert(api.state.value == 2); return {entry={en="ok"}}'
+        $run.blockers[0].code | Should -BeExactly 'execution_game_data_mutated'
+        $run.blockers[0].key | Should -BeExactly 'scripts/testmods/proxy_suite.lua.state.value'
+        $equal = Invoke-GameSourceExecution 'local api=require("scripts/testmods/proxy_suite"); api.replace_state(); return {entry={en="ok"}}'
+        $equal.blockers[0].code | Should -BeExactly 'execution_game_data_mutated'
+        $equal.blockers[0].key | Should -BeExactly 'scripts/testmods/proxy_suite.lua.state'
+        $global = Invoke-GameSourceExecution 'local api=require("scripts/testmods/proxy_suite"); api.replace_color(); return {entry={en="ok"}}'
+        $global.blockers[0].code | Should -BeExactly 'execution_game_data_mutated'
+        $global.blockers[0].key | Should -BeExactly 'global.Color'
+        $returned = Invoke-GameSourceExecution 'local api=require("scripts/testmods/proxy_suite"); local data=api.get_hidden(); assert(data.value == 1); api.mutate_hidden(); assert(data.value == 2); return {entry={en="ok"}}'
+        $returned.blockers[0].code | Should -BeExactly 'execution_game_data_mutated'
+        $returned.blockers[0].key | Should -BeExactly 'scripts/testmods/proxy_suite.lua.value'
+    }
+
+    # Scenario: The preload and pinned modules add only their declared string helpers and Color global.
+    # Purpose: Verify preload order, require caching, read-only dependency evidence, and composed output.
+    It 'InterT1000_Loads pinned dependencies once inside the sandbox' {
+        $run = Invoke-GameSourceExecution @'
+local InputUtils = require("scripts/managers/input/input_utils")
+local again = require("scripts/managers/input/input_utils")
+local settings = require("scripts/ui/hud/elements/combat_feed/hud_element_combat_feed_settings")
+local words = string.split(string.trim(" one|two "), "|")
+local first = InputUtils.apply_color_to_input_text(words[1], Color.red(255, true))
+local second = again.apply_color_to_input_text(words[2], Color.red(255, true))
+return { entry={en=first .. "/" .. second} }
+'@
+        $run.succeeded | Should -BeTrue
+        $run.output.units['return/entry'].en | Should -BeExactly '[1]one/[2]two'
+        @($run.gameSource.files | ForEach-Object path) | Should -Be @(
+            'scripts/foundation/utilities/string.lua',
+            'scripts/foundation/utilities/color.lua',
+            'scripts/foundation/utilities/error.lua',
+            'scripts/managers/input/input_utils.lua',
+            'scripts/ui/hud/elements/combat_feed/hud_element_combat_feed_settings.lua'
+        )
+        $run.gameSource.commit | Should -BeExactly $gameSourcePin.commit
+        @($run.gameSource.files | Where-Object path -CEQ 'scripts/managers/input/input_utils.lua').Count | Should -Be 1
+    }
+
+    # Scenario: A pinned module is required without a source root, or the pinned file is absent or changed.
+    # Purpose: Fail closed before Lua execution and identify the unavailable dependency path.
+    It 'InterT1001_Fails closed when the game source root is not provided' {
+        $source = 'local input=require("scripts/managers/input/input_utils"); return {entry={en="ok"}}'
+        $withoutRoot = Invoke-GameSourceExecution $source $null
+        $withoutRoot.succeeded | Should -BeFalse
+        $withoutRoot.blockers[0].code | Should -BeExactly 'execution_game_source_unavailable'
+        $withoutRoot.blockers[0].key | Should -BeExactly 'scripts/managers/input/input_utils.lua'
+    }
+
+    # Scenario: A path listed in the pin is absent from the supplied source checkout.
+    # Purpose: Reject an incomplete dependency tree before invoking Lua.
+    It 'InterT1002_Fails closed when a pinned file is missing' {
+        $source = 'local input=require("scripts/managers/input/input_utils"); return {entry={en="ok"}}'
+        $missingRoot = New-GameSourceFixtureRoot
+        Remove-Item -LiteralPath (Join-Path $missingRoot 'scripts/foundation/utilities/color.lua')
+        $missing = Invoke-GameSourceExecution $source $missingRoot
+        $missing.succeeded | Should -BeFalse
+        $missing.blockers[0].code | Should -BeExactly 'execution_game_source_unavailable'
+        $missing.blockers[0].key | Should -BeExactly 'scripts/foundation/utilities/color.lua'
+    }
+
+    # Scenario: A pinned source file differs from its byte-level SHA-256.
+    # Purpose: Reject modified content before execution.
+    It 'InterT1003_Fails closed when a pinned hash differs' {
+        $source = 'local input=require("scripts/managers/input/input_utils"); return {entry={en="ok"}}'
+        $changedRoot = New-GameSourceFixtureRoot
+        Add-Content -LiteralPath (Join-Path $changedRoot 'scripts/foundation/utilities/color.lua') -Value '-- changed'
+        $changed = Invoke-GameSourceExecution $source $changedRoot
+        $changed.succeeded | Should -BeFalse
+        $changed.blockers[0].code | Should -BeExactly 'execution_game_source_unavailable'
+        $changed.blockers[0].key | Should -BeExactly 'scripts/foundation/utilities/color.lua'
+    }
+
+    # Scenario: Main code requests a Lua path absent from the dependency pin.
+    # Purpose: Preserve the existing unsupported-require boundary.
+    It 'InterT1004_Rejects a require outside the game-source pin' {
+        $outside = Invoke-GameSourceExecution 'return require("scripts/not/pinned")'
+        $outside.succeeded | Should -BeFalse
+        $outside.blockers[0].code | Should -BeExactly 'execution_unsupported_require'
+    }
+
+    # Scenario: A pinned game module writes a global not declared in the pin.
+    # Purpose: Limit game-module global writes to the explicit globals list.
+    It 'InterT1005_Rejects an undeclared game global write' {
+        $run = Invoke-GameSourceExecution "return require('scripts/testmods/write_global')"
+        $run.succeeded | Should -BeFalse
+        $run.blockers[0].code | Should -BeExactly 'execution_global_write'
+        $run.blockers[0].key | Should -BeExactly 'UnexpectedGameGlobal'
+    }
+
+    # Scenario: A pinned game module writes an extension absent from stringExtensions.
+    # Purpose: Limit additions to the sandbox string table to declared members.
+    It 'InterT1006_Rejects an undeclared string extension' {
+        $run = Invoke-GameSourceExecution "return require('scripts/testmods/write_string')"
+        $run.succeeded | Should -BeFalse
+        $run.blockers[0].code | Should -BeExactly 'execution_global_write'
+        $run.blockers[0].key | Should -BeExactly 'string.unlisted'
+    }
+
+    # Scenario: Main code reads a game global that the pin did not declare.
+    # Purpose: Keep undeclared game globals unavailable to the localization source.
+    It 'InterT1007_Hides undeclared game globals from main code' {
+        $unlisted = Invoke-GameSourceExecution 'return {entry={en=UnexpectedGameGlobal}}'
+        $unlisted.succeeded | Should -BeFalse
+        $unlisted.blockers[0].code | Should -BeExactly 'execution_unbound_global'
+    }
+
+    # Scenario: Main code reaches a stub global declared for game modules only.
+    # Purpose: Keep engine stubs inaccessible to the main localization chunk.
+    It 'InterT1008_Hides declared engine stubs from main code' {
+        $mainStub = Invoke-GameSourceExecution 'return {entry={en=Application}}'
+        $mainStub.succeeded | Should -BeFalse
+        $mainStub.blockers[0].code | Should -BeExactly 'execution_unbound_global'
+    }
+
+    # Scenario: A pinned module calls a member on the empty Application stub.
+    # Purpose: Reject non-data engine calls with a stable fail-closed blocker.
+    It 'InterT1009_Rejects calls through an engine stub' {
+        $stub = Invoke-GameSourceExecution 'return require("scripts/testmods/application")'
+        $stub.succeeded | Should -BeFalse
+        $stub.blockers[0].code | Should -BeExactly 'execution_unsupported_call'
+        $stub.blockers[0].key | Should -BeExactly 'Application.create_color'
+    }
+
+    # Scenario: OLD and NEW each generate the same untranslated color rows after construction.
+    # Purpose: Classify these safe runtime-only rows as no-op workset units.
+    It 'InterT9000_Classifies unchanged generated rows as untranslated no-ops' {
+        $source = New-GeneratedGameSource
+        $fixture = New-ExecutionCoverageFixture $source $source
+        $created = & (Join-Path $scripts 'New-LocalizationWorkset.ps1') @fixture @gameSourceWorksetRuntime -PassThru
+        $created.status | Should -BeExactly 'ready'
+        $workset = Get-Content -LiteralPath $fixture.OutputPath -Raw | ConvertFrom-Json -AsHashtable
+        $generated = @($workset.units | Where-Object changeType -CEQ 'generated_unchanged_untranslated')
+        $generated.Count | Should -Be 2
+        @($generated | Where-Object action -CNE 'NONE').Count | Should -Be 0
+        $workset.counts.generated_unchanged_untranslated | Should -Be 2
+        foreach ($unit in $generated) {
+            $unit.Contains('tableOpenByte') | Should -BeTrue
+            $unit.tableOpenByte | Should -BeNullOrEmpty
+            $unit.Contains('tableCloseByte') | Should -BeTrue
+            $unit.tableCloseByte | Should -BeNullOrEmpty
+        }
+        @($workset.new.coverage.executionProof.gameSource.files | ForEach-Object path) |
+            Should -Contain 'scripts/managers/input/input_utils.lua'
+        $merged = Join-Path $fixture.StagingModPath 'Example_localization.lua'
+        $raw = Join-Path (Split-Path -Parent $fixture.OutputPath) 'new.lua'
+        Copy-Item -LiteralPath $merged -Destination $raw
+        (& (Join-Path $scripts 'Apply-LocalizationWorkset.ps1') -WorksetPath $fixture.OutputPath @gameSourceWorksetRuntime -PassThru).result |
+            Should -BeExactly 'passed'
+        $receipt = @{ WorksetPath=$fixture.OutputPath; NewPath=$raw; MergedPath=$merged; RepositoryRoot=$fixture.RepositoryRoot
+            ExpectedBaseOid=$fixture.BaseOid; ExpectedModRelativePath='mods/Example' }
+        (& (Join-Path $scripts 'Test-LocalizationWorksetReceipt.ps1') @receipt @gameSourceWorksetRuntime -PassThru).result |
+            Should -BeExactly 'passed'
+    }
+
+    # Scenario: Static English and Traditional Chinese are changed after their literal constructors run.
+    # Purpose: Compare static source at construction time and OLD/NEW/OUTPUT survival at final values.
+    It 'InterT9001_Uses constructor values for static checks and final values for decisions' {
+        $oldSource = @'
+local InputUtils = require("scripts/managers/input/input_utils")
+local loc = { entry = { en = "Old construction", ["zh-tw"] = "舊建構翻譯", ["pt-br"] = "Velho" } }
+for _, entry in pairs(loc) do
+    entry.en = "Old final"
+    entry["zh-tw"] = "舊最終翻譯"
+    entry["pt-br"] = "Novo"
+end
+return loc
+'@
+        $newSource = @'
+local InputUtils = require("scripts/managers/input/input_utils")
+local loc = { entry = { en = "New construction", ["zh-tw"] = "新建構翻譯", ["pt-br"] = "Novo inicial" } }
+for _, entry in pairs(loc) do
+    entry.en = "New final"
+    entry["zh-tw"] = "新最終翻譯"
+    entry["pt-br"] = "Novo final"
+end
+return loc
+'@
+        $old = Read-ExecutionSource $oldSource
+        $new = Read-ExecutionSource $newSource
+        Set-LocalizationExecutionPair $old.doc $new.doc $old.bytes $new.bytes $null @gameSourceRuntime
+        $new.doc.executionProof | Should -Not -BeNullOrEmpty
+        $old.doc.executionRows[$old.doc.units[0].unitId].en | Should -BeExactly 'Old final'
+        $new.doc.executionRows[$new.doc.units[0].unitId].en | Should -BeExactly 'New final'
+        $decision = Get-LocalizationExecutionDecision $old.doc.units[0] $new.doc.units[0]
+        $decision.action | Should -BeExactly 'AI_REQUIRED'
+
+        $outputSource = @'
+local InputUtils = require("scripts/managers/input/input_utils")
+local loc = { entry = { en = "New construction", ["zh-tw"] = "新建構翻譯", ["pt-br"] = "Novo inicial" } }
+for _, entry in pairs(loc) do
+    entry.en = "New final"
+    entry["zh-tw"] = "新最終翻譯"
+    entry["pt-br"] = "Novo final"
+end
+return loc
+'@
+        $output = Read-ExecutionSource $outputSource
+        $approvedUnit = [ordered]@{ unitId=$new.doc.units[0].unitId; action='AI_REQUIRED'; reviewStatus='approved'; suggestedZhTwExpression='"新建構翻譯"' }
+        $approvedWorkset = [ordered]@{ units=@($approvedUnit) }
+        { Assert-LocalizationExecutionOutput $old.doc $new.doc $output.doc $output.bytes $null @gameSourceRuntime -Workset $approvedWorkset } |
+            Should -Not -Throw
+
+        $wrongApproval = [ordered]@{ units=@([ordered]@{ unitId=$new.doc.units[0].unitId; action='AI_REQUIRED'; reviewStatus='approved'; suggestedZhTwExpression='"錯誤建構譯文"' }) }
+        { Assert-LocalizationExecutionOutput $old.doc $new.doc $output.doc $output.bytes $null @gameSourceRuntime -Workset $wrongApproval } |
+            Should -Throw '*execution_survival_failed:entry*'
+
+        $wrongOutputSource = $outputSource.Replace('New final', 'Wrong final')
+        $wrongOutput = Read-ExecutionSource $wrongOutputSource
+        { Assert-LocalizationExecutionOutput $old.doc $new.doc $wrongOutput.doc $wrongOutput.bytes $null @gameSourceRuntime -Workset $approvedWorkset } |
+            Should -Throw '*execution_survival_failed:entry*'
+    }
+
+    # Scenario: A generated key appears only in NEW, has zh-tw on one side, or collides with a static key.
+    # Purpose: Keep the original coverage blockers and attach the generated-unit location failure.
+    It 'InterT9002_Blocks unsafe generated rows and static collisions' {
+        $base = New-GeneratedGameSource
+        $newOnly = New-GeneratedGameSource -AddNewGeneratedKey
+        $old = Read-ExecutionSource $base
+        $new = Read-ExecutionSource $newOnly
+        Set-LocalizationExecutionPair $old.doc $new.doc $old.bytes $new.bytes $null @gameSourceRuntime
+        $new.doc.executionFailure | Should -BeExactly 'execution_unit_without_static_location:new_only'
+        (Get-LocalizationSourceCoverage $new.doc $null $old.doc).blockedReasons |
+            Should -Contain 'unproven_localization_units: colorName (unsupported_generated_localization_key); newKey (unsupported_generated_localization_key)'
+
+        $translated = New-GeneratedGameSource -IncludeGeneratedTranslation
+        $oldTranslated = Read-ExecutionSource $base
+        $newTranslated = Read-ExecutionSource $translated
+        Set-LocalizationExecutionPair $oldTranslated.doc $newTranslated.doc $oldTranslated.bytes $newTranslated.bytes $null @gameSourceRuntime
+        $newTranslated.doc.executionFailure | Should -Match '^execution_unit_without_static_location:(red|blue)$'
+
+        $collision = New-GeneratedGameSource -StaticRed
+        $oldCollision = Read-ExecutionSource $collision
+        $newCollision = Read-ExecutionSource $collision
+        Set-LocalizationExecutionPair $oldCollision.doc $newCollision.doc $oldCollision.bytes $newCollision.bytes $null @gameSourceRuntime
+        $newCollision.doc.executionFailure | Should -BeExactly 'execution_unit_without_static_location:red'
+    }
+
+    # Scenario: A receipt contains a forged dependency hash after a successful generated-row workset.
+    # Purpose: Independently replay the pinned sources and reject altered game-source evidence.
+    It 'InterT9003_Rejects a receipt with a tampered game-source hash' {
+        $source = New-GeneratedGameSource
+        $fixture = New-ExecutionCoverageFixture $source $source
+        $null = & (Join-Path $scripts 'New-LocalizationWorkset.ps1') @fixture @gameSourceWorksetRuntime -PassThru
+        $merged = Join-Path $fixture.StagingModPath 'Example_localization.lua'
+        $raw = Join-Path (Split-Path -Parent $fixture.OutputPath) 'new.lua'
+        Copy-Item -LiteralPath $merged -Destination $raw
+        $null = & (Join-Path $scripts 'Apply-LocalizationWorkset.ps1') -WorksetPath $fixture.OutputPath @gameSourceWorksetRuntime -PassThru
+        $workset = Get-Content -LiteralPath $fixture.OutputPath -Raw | ConvertFrom-Json -AsHashtable
+        $workset.new.coverage.executionProof.gameSource.files[0].sha256 = '0' * 64
+        $workset.immutableContractSha256 = Get-ImmutableWorksetContractSha256 $workset
+        Save-ExecutionCoverageWorkset $workset $fixture.OutputPath
+        $receiptArguments = @{
+            WorksetPath=$fixture.OutputPath; NewPath=$raw; MergedPath=$merged
+            RepositoryRoot=$fixture.RepositoryRoot; ExpectedBaseOid=$fixture.BaseOid
+            ExpectedModRelativePath='mods/Example'; PassThru=$true
+        }
+        { & (Join-Path $scripts 'Test-LocalizationWorksetReceipt.ps1') @receiptArguments @gameSourceWorksetRuntime } |
+            Should -Throw '*Localization source coverage differs from independently scanned NEW bytes*'
+    }
+
+    # Scenario: A file begins with a comment or a scanner-proven local before its first unproven statement.
+    # Purpose: Resolve only the exact first unproven pinned require using the scanner's byte range.
+    It 'InterT9010_Uses the first unproven scanner statement for pinned require resolution' {
+        $path = 'scripts/managers/input/input_utils.lua'
+        $run = [ordered]@{ output = [ordered]@{ gameSource = [ordered]@{ files = @([ordered]@{ path=$path }) } } }
+        $module = Get-Module LocalizationCoverage
+        foreach ($source in @(
+            "-- comment before first statement`nlocal InputUtils = require(`"scripts/managers/input/input_utils`")`nlocal loc = {entry={en=`"E`", [`"zh-tw`"]=`"Z`"}}`nreturn loc",
+            "local InputUtils = require(`n    `"scripts/managers/input/input_utils`"`n)`nlocal loc = {entry={en=`"E`", [`"zh-tw`"]=`"Z`"}}`nreturn loc",
+            "local marker = true`nlocal InputUtils = require(`"scripts/managers/input/input_utils`")`nlocal loc = {entry={en=`"E`", [`"zh-tw`"]=`"Z`"}}`nreturn loc"
+        )) {
+            $bytes = [Text.Encoding]::UTF8.GetBytes($source)
+            $doc = Read-ExecutionSource $source
+            $doc.doc.sourceInventory.firstUnprovenStatement.complete | Should -BeTrue
+            $accepted = & $module { param($Document, $Bytes, $Run) Test-ExecutionFirstPinnedRequire $Document $Bytes $Run } $doc.doc $bytes $run
+            $accepted | Should -BeTrue
+        }
+        $wrongFirst = "run_before_require()`nlocal InputUtils = require(`"scripts/managers/input/input_utils`")`nlocal loc = {entry={en=`"E`", [`"zh-tw`"]=`"Z`"}}`nreturn loc"
+        $wrongBytes = [Text.Encoding]::UTF8.GetBytes($wrongFirst)
+        $wrongDocument = Read-ExecutionSource $wrongFirst
+        $wrongDocument.doc.sourceInventory.firstUnprovenStatement.complete | Should -BeTrue
+        $rejected = & $module { param($Document, $Bytes, $Run) Test-ExecutionFirstPinnedRequire $Document $Bytes $Run } $wrongDocument.doc $wrongBytes $run
+        $rejected | Should -BeFalse
+        $mismatchRun = [ordered]@{ output = [ordered]@{ gameSource = [ordered]@{ files = @([ordered]@{ path='scripts/foundation/utilities/color.lua' }) } } }
+        $validSource = "local marker = true`nlocal InputUtils = require(`"scripts/managers/input/input_utils`")`nlocal loc = {entry={en=`"E`", [`"zh-tw`"]=`"Z`"}}`nreturn loc"
+        $validDocument = Read-ExecutionSource $validSource
+        $validBytes = [Text.Encoding]::UTF8.GetBytes($validSource)
+        $mismatch = & $module { param($Document, $Bytes, $Run) Test-ExecutionFirstPinnedRequire $Document $Bytes $Run } $validDocument.doc $validBytes $mismatchRun
+        $mismatch | Should -BeFalse
+        $unlistedSource = "local Missing = require(`"scripts/not_pinned/module`")`nlocal loc = {entry={en=`"E`", [`"zh-tw`"]=`"Z`"}}`nreturn loc"
+        $unlistedDocument = Read-ExecutionSource $unlistedSource
+        $unlistedBytes = [Text.Encoding]::UTF8.GetBytes($unlistedSource)
+        $unlisted = & $module { param($Document, $Bytes, $Run) Test-ExecutionFirstPinnedRequire $Document $Bytes $Run } $unlistedDocument.doc $unlistedBytes $run
+        $unlisted | Should -BeFalse
+    }
+
+    # Scenario: Generated English values differ only by Lua type while their JSON text might look alike.
+    # Purpose: Preserve runtime types and retain the missing-static-location blocker for a number/string mismatch.
+    It 'InterT9011_Rejects generated number and string English as unequal' {
+        $oldFinal = [Collections.Generic.Dictionary[string,object]]::new([StringComparer]::Ordinal); $oldFinal.Add('en', '1')
+        $oldConstruction = [Collections.Generic.Dictionary[string,object]]::new([StringComparer]::Ordinal); $oldConstruction.Add('en', '1')
+        $newFinal = [Collections.Generic.Dictionary[string,object]]::new([StringComparer]::Ordinal); $newFinal.Add('en', 1)
+        $newConstruction = [Collections.Generic.Dictionary[string,object]]::new([StringComparer]::Ordinal); $newConstruction.Add('en', 1)
+        $oldGenerated = [Collections.Generic.Dictionary[string,object]]::new([StringComparer]::Ordinal)
+        $oldGenerated.Add('return/entry', [ordered]@{ final=$oldFinal; construction=$oldConstruction })
+        $newGenerated = [Collections.Generic.Dictionary[string,object]]::new([StringComparer]::Ordinal)
+        $newGenerated.Add('return/entry', [ordered]@{ final=$newFinal; construction=$newConstruction })
+        $rows = [Collections.Generic.Dictionary[string,object]]::new([StringComparer]::Ordinal)
+        $old = [ordered]@{ generated=$oldGenerated; generatedWrites=@('return/entry'); rows=$rows }
+        $new = [ordered]@{ generated=$newGenerated; generatedWrites=@('return/entry'); rows=$rows }
+        Test-LocalizationExecutionRowsEqual `
+            ([ordered]@{ final=[ordered]@{ en='1' }; construction=[ordered]@{ en='1' } }) `
+            ([ordered]@{ final=[ordered]@{ en=1 }; construction=[ordered]@{ en=1 } }) 'en' | Should -BeFalse
+        $module = Get-Module LocalizationCoverage
+        { & $module { param($OldInfo, $NewInfo) Assert-GeneratedExecutionPair $OldInfo $NewInfo } $old $new } |
+            Should -Throw '*execution_unit_without_static_location:entry*'
+    }
+
+    # Scenario: OUTPUT reports generated English as a number while its constructor value is a string.
+    # Purpose: Apply the same original-type and English-row validator to generated OUTPUT as raw NEW.
+    It 'InterT9017_Rejects numeric generated English in OUTPUT' {
+        $rows = [ordered]@{
+            'return/generated' = [ordered]@{
+                final = [ordered]@{ en=17 }
+                construction = [ordered]@{ en='17' }
+            }
+        }
+        $module = Get-Module LocalizationCoverage
+        { & $module { param($Rows) Assert-LocalizationExecutionGeneratedRows $Rows 'OUTPUT' } $rows } |
+            Should -Throw '*execution_unit_without_static_location:generated*'
+    }
+
+    # Scenario: Final zh-tw changes after construction while English and constructed zh-tw stay identical.
+    # Purpose: Block NONE when postprocessing changes OLD and NEW final translations, and require NONE output to match NEW.
+    It 'InterT9012_Blocks changed final zh-tw and binds NONE output to NEW' {
+        $prefix = 'local InputUtils = require("scripts/managers/input/input_utils")' + "`n"
+        $oldSource = $prefix + @'
+local loc = { entry = { en = "Same", ["zh-tw"] = "Constructed" } }
+for _, entry in pairs(loc) do
+    entry.en = "Same"
+    entry["zh-tw"] = "Old final"
+end
+return loc
+'@
+        $newSource = $oldSource.Replace('Old final', 'New final')
+        $old = Read-ExecutionSource $oldSource
+        $new = Read-ExecutionSource $newSource
+        Set-LocalizationExecutionPair $old.doc $new.doc $old.bytes $new.bytes $null @gameSourceRuntime
+        $decision = Get-LocalizationExecutionDecision $old.doc.units[0] $new.doc.units[0]
+        $decision.changeType | Should -BeExactly 'unchanged'
+        $decision.action | Should -BeExactly 'BLOCKED'
+        $decision.blockedReason | Should -BeExactly 'execution_translation_postprocess_changed:entry'
+        $blocker = Get-LocalizationBlockerDescriptor -Code execution_translation_postprocess_changed -Key entry -Scope unit
+        $blocker.stage | Should -BeExactly 'execution-proof'
+        $blocker.humanDecision | Should -BeNullOrEmpty
+        $new.doc.units[0].executionZhTwPostprocessed | Should -BeTrue
+        $new.doc.units[0].executionFinalZhTw | Should -BeExactly 'New final'
+
+        $sameFinalNew = Read-ExecutionSource $oldSource
+        Set-LocalizationExecutionPair $old.doc $sameFinalNew.doc $old.bytes $sameFinalNew.bytes $null @gameSourceRuntime
+        $noneDecision = Get-LocalizationExecutionDecision $old.doc.units[0] $sameFinalNew.doc.units[0]
+        $noneDecision.action | Should -BeExactly 'NONE'
+        $differentOutput = Read-ExecutionSource $newSource
+        { Assert-LocalizationExecutionOutput $old.doc $sameFinalNew.doc $differentOutput.doc $differentOutput.bytes $null @gameSourceRuntime } |
+            Should -Throw '*execution_survival_failed:entry*'
+        $matchingOutput = Read-ExecutionSource $oldSource
+        { Assert-LocalizationExecutionOutput $old.doc $sameFinalNew.doc $matchingOutput.doc $matchingOutput.bytes $null @gameSourceRuntime } |
+            Should -Not -Throw
+
+        $outputSource = $newSource.Replace('New final', 'Output final')
+        $output = Read-ExecutionSource $outputSource
+        { Assert-LocalizationExecutionOutput $old.doc $new.doc $output.doc $output.bytes $null @gameSourceRuntime } |
+            Should -Not -Throw
+        $output.doc.units[0].executionZhTwPostprocessed | Should -BeTrue
+        $output.doc.units[0].executionFinalZhTw | Should -BeExactly 'Output final'
+        $missingFinal = $outputSource.Replace('entry["zh-tw"] = "Output final"', 'entry["zh-tw"] = nil')
+        $missing = Read-ExecutionSource $missingFinal
+        { Assert-LocalizationExecutionOutput $old.doc $new.doc $missing.doc $missing.bytes $null @gameSourceRuntime } |
+            Should -Throw '*execution_survival_failed:*'
+        $nonStringFinal = $outputSource.Replace('entry["zh-tw"] = "Output final"', 'entry["zh-tw"] = 7')
+        $nonString = Read-ExecutionSource $nonStringFinal
+        { Assert-LocalizationExecutionOutput $old.doc $new.doc $nonString.doc $nonString.bytes $null @gameSourceRuntime } |
+            Should -Throw '*execution_survival_failed:*'
+
+        $worksetOldSource = @'
+local InputUtils = require("scripts/managers/input/input_utils")
+local loc = { entry = { en = "Same", ["zh-tw"] = "Old constructor" } }
+for _, entry in pairs(loc) do
+    entry["zh-tw"] = "post " .. entry["zh-tw"]
+end
+return loc
+'@
+        $worksetNewSource = $worksetOldSource.Replace('Old constructor', 'New constructor')
+        $fixture = New-ExecutionCoverageFixture $worksetOldSource $worksetNewSource
+        $created = & (Join-Path $scripts 'New-LocalizationWorkset.ps1') @fixture @gameSourceWorksetRuntime -PassThru
+        $created.outcome | Should -BeExactly 'ready' -Because ($created.blockers | ConvertTo-Json -Depth 10 -Compress)
+        $workset = Get-Content -LiteralPath $fixture.OutputPath -Raw | ConvertFrom-Json -AsHashtable
+        $entryRecord = $workset.units | Where-Object key -CEQ entry
+        $entryRecord.changeType | Should -BeExactly 'zh_tw_only_changed'
+        $entryRecord.action | Should -BeExactly 'RESTORE_OLD_ZH_TW'
+        $entryRecord.zhTwPostprocessed | Should -BeTrue
+        $entryRecord.executionFinalZhTw | Should -BeExactly 'post New constructor'
+        $mergedPath = Join-Path $fixture.StagingModPath 'Example_localization.lua'
+        $rawPath = Join-Path (Split-Path -Parent $fixture.OutputPath) 'new.lua'
+        Copy-Item -LiteralPath $mergedPath -Destination $rawPath
+        (& (Join-Path $scripts 'Apply-LocalizationWorkset.ps1') -WorksetPath $fixture.OutputPath @gameSourceWorksetRuntime -PassThru).result |
+            Should -BeExactly 'passed'
+        $applied = Get-Content -LiteralPath $fixture.OutputPath -Raw | ConvertFrom-Json -AsHashtable
+        $appliedEntry = $applied.units | Where-Object key -CEQ entry
+        $appliedEntry.executionFinalZhTw | Should -BeExactly 'post Old constructor'
+        $receiptArgs = @{ WorksetPath=$fixture.OutputPath; NewPath=$rawPath; MergedPath=$mergedPath; RepositoryRoot=$fixture.RepositoryRoot
+            ExpectedBaseOid=$fixture.BaseOid; ExpectedModRelativePath='mods/Example' }
+        (& (Join-Path $scripts 'Test-LocalizationWorksetReceipt.ps1') @receiptArgs @gameSourceWorksetRuntime -PassThru).result |
+            Should -BeExactly 'passed'
+    }
+
+    # Scenario: NEW keeps its constructed zh-tw but postprocessing changes the final value to English.
+    # Purpose: Prevent an unchanged static classification from hiding an English replacement of the final translation.
+    It 'InterT9014_Blocks NONE when NEW postprocessing replaces zh-tw with English' {
+        $oldValues = [ordered]@{
+            final = [ordered]@{ en='Same'; 'zh-tw'='OLD 繁中' }
+            construction = [ordered]@{ en='Same'; 'zh-tw'='構建繁中' }
+        }
+        $newValues = [ordered]@{
+            final = [ordered]@{ en='Same'; 'zh-tw'='English' }
+            construction = [ordered]@{ en='Same'; 'zh-tw'='構建繁中' }
+        }
+        $translation = [ordered]@{ canonical='"構建繁中"' }
+        $oldUnit = [ordered]@{ key='entry'; zhTwExpression=$translation; executionValues=$oldValues; executionEn='Same' }
+        $newUnit = [ordered]@{ key='entry'; zhTwExpression=$translation; executionValues=$newValues; executionEn='Same' }
+        $decision = Get-LocalizationExecutionDecision $oldUnit $newUnit
+        $decision.changeType | Should -BeExactly 'unchanged'
+        $decision.action | Should -BeExactly 'BLOCKED'
+        $decision.blockedReason | Should -BeExactly 'execution_translation_postprocess_changed:entry'
+    }
+
+    # Scenario: A generated workset English value is modified and the workset hash is recomputed.
+    # Purpose: Ensure independent receipt replay detects generated-row tampering.
+    It 'InterT9013_Rejects tampered generated English after apply' {
+        $source = New-GeneratedGameSource
+        $fixture = New-ExecutionCoverageFixture $source $source
+        $null = & (Join-Path $scripts 'New-LocalizationWorkset.ps1') @fixture @gameSourceWorksetRuntime -PassThru
+        $merged = Join-Path $fixture.StagingModPath 'Example_localization.lua'
+        $raw = Join-Path (Split-Path -Parent $fixture.OutputPath) 'new.lua'
+        Copy-Item -LiteralPath $merged -Destination $raw
+        $null = & (Join-Path $scripts 'Apply-LocalizationWorkset.ps1') -WorksetPath $fixture.OutputPath @gameSourceWorksetRuntime -PassThru
+        $workset = Get-Content -LiteralPath $fixture.OutputPath -Raw | ConvertFrom-Json -AsHashtable
+        $generated = $workset.units | Where-Object changeType -CEQ 'generated_unchanged_untranslated' | Select-Object -First 1
+        $generated.new.executionEn = 'Tampered generated value'
+        $workset.immutableContractSha256 = Get-ImmutableWorksetContractSha256 $workset
+        Save-ExecutionCoverageWorkset $workset $fixture.OutputPath
+        $receipt = @{ WorksetPath=$fixture.OutputPath; NewPath=$raw; MergedPath=$merged; RepositoryRoot=$fixture.RepositoryRoot
+            ExpectedBaseOid=$fixture.BaseOid; ExpectedModRelativePath='mods/Example' }
+        { & (Join-Path $scripts 'Test-LocalizationWorksetReceipt.ps1') @receipt @gameSourceWorksetRuntime -PassThru } |
+            Should -Throw '*execution_unit_without_static_location*'
+    }
+
+    # Scenario: The generated marker is removed and the mutable workset digest is recalculated.
+    # Purpose: Rebuild generated membership from OLD and NEW execution rows at receipt time.
+    It 'InterT9015_Rejects generated rows with a removed marker' {
+        $source = New-GeneratedGameSource
+        $fixture = New-ExecutionCoverageFixture $source $source
+        $null = & (Join-Path $scripts 'New-LocalizationWorkset.ps1') @fixture @gameSourceWorksetRuntime -PassThru
+        $merged = Join-Path $fixture.StagingModPath 'Example_localization.lua'
+        $raw = Join-Path (Split-Path -Parent $fixture.OutputPath) 'new.lua'
+        Copy-Item -LiteralPath $merged -Destination $raw
+        $null = & (Join-Path $scripts 'Apply-LocalizationWorkset.ps1') -WorksetPath $fixture.OutputPath @gameSourceWorksetRuntime -PassThru
+        $workset = Get-Content -LiteralPath $fixture.OutputPath -Raw | ConvertFrom-Json -AsHashtable
+        $generated = $workset.units | Where-Object changeType -CEQ 'generated_unchanged_untranslated' | Select-Object -First 1
+        $null = $generated.new.Remove('generatedExecution')
+        $workset.immutableContractSha256 = Get-ImmutableWorksetContractSha256 $workset
+        Save-ExecutionCoverageWorkset $workset $fixture.OutputPath
+        $receipt = @{ WorksetPath=$fixture.OutputPath; NewPath=$raw; MergedPath=$merged; RepositoryRoot=$fixture.RepositoryRoot
+            ExpectedBaseOid=$fixture.BaseOid; ExpectedModRelativePath='mods/Example' }
+        { & (Join-Path $scripts 'Test-LocalizationWorksetReceipt.ps1') @receipt @gameSourceWorksetRuntime -PassThru } |
+            Should -Throw '*execution_unit_without_static_location*'
+    }
+
+    # Scenario: A generated row's outer source position is changed and its immutable digest is recalculated.
+    # Purpose: Require generated positions to be present, null and bound to the execution proof.
+    It 'InterT9016_Rejects generated position tampering at receipt time' {
+        $source = New-GeneratedGameSource
+        $fixture = New-ExecutionCoverageFixture $source $source
+        $null = & (Join-Path $scripts 'New-LocalizationWorkset.ps1') @fixture @gameSourceWorksetRuntime -PassThru
+        $merged = Join-Path $fixture.StagingModPath 'Example_localization.lua'
+        $raw = Join-Path (Split-Path -Parent $fixture.OutputPath) 'new.lua'
+        Copy-Item -LiteralPath $merged -Destination $raw
+        $null = & (Join-Path $scripts 'Apply-LocalizationWorkset.ps1') -WorksetPath $fixture.OutputPath @gameSourceWorksetRuntime -PassThru
+        $workset = Get-Content -LiteralPath $fixture.OutputPath -Raw | ConvertFrom-Json -AsHashtable
+        $generated = $workset.units | Where-Object changeType -CEQ 'generated_unchanged_untranslated' | Select-Object -First 1
+        $generated.startByte = 0
+        $tamperedContract = Get-ImmutableWorksetContractSha256 $workset
+        $tamperedContract | Should -Not -BeExactly $workset.immutableContractSha256
+        $workset.immutableContractSha256 = $tamperedContract
+        Save-ExecutionCoverageWorkset $workset $fixture.OutputPath
+        $receipt = @{ WorksetPath=$fixture.OutputPath; NewPath=$raw; MergedPath=$merged; RepositoryRoot=$fixture.RepositoryRoot
+            ExpectedBaseOid=$fixture.BaseOid; ExpectedModRelativePath='mods/Example' }
+        { & (Join-Path $scripts 'Test-LocalizationWorksetReceipt.ps1') @receipt @gameSourceWorksetRuntime -PassThru } |
+            Should -Throw '*execution_unit_without_static_location*'
     }
 }

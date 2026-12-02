@@ -14,13 +14,13 @@ param(
     [string] $ExpectedUpstreamOid,
     [scriptblock] $HeartbeatAction,
     [scriptblock] $SyntaxCompilerForTest,
-    [scriptblock] $ExecutionEngineForTest,
     [string] $LuaJitPath,
     [switch] $PassThru,
     [string] $TerminologyRequestPath,
     [long] $ExpectedNexusId,
     [long] $ExpectedMainFileId,
-    [string] $LuaJitReceiptPath
+    [string] $LuaJitReceiptPath,
+    [string] $GameSourceRoot
 )
 
 Set-StrictMode -Version Latest
@@ -130,6 +130,9 @@ function Get-CanonicalExpression {
 
 function Get-ExpectedClassification {
     param($OldUnit, $NewUnit, [switch] $ReviewSimplifiedChanges)
+    if ($null -ne $NewUnit -and $NewUnit.Contains('generatedExecution') -and [bool]$NewUnit.generatedExecution) {
+        return [ordered]@{ changeType='generated_unchanged_untranslated'; action='NONE'; blockedReason=$null }
+    }
     $blockedReason = if ($null -ne $NewUnit -and -not [string]::IsNullOrWhiteSpace([string]$NewUnit.blockedReason)) { [string]$NewUnit.blockedReason }
         elseif ($null -ne $OldUnit -and -not [string]::IsNullOrWhiteSpace([string]$OldUnit.blockedReason)) { [string]$OldUnit.blockedReason }
         else { $null }
@@ -297,11 +300,29 @@ if ($workset.new.Contains('coverage')) {
         $oldDocument = Get-LuaLocalizationDocument -Bytes $coverageOld -SourceId $workset.sourceId -HeartbeatAction $HeartbeatAction -SyntaxCompilerForTest $SyntaxCompilerForTest -LuaJitPath $LuaJitPath -LuaJitReceiptPath $LuaJitReceiptPath -MoodNames $moodNames
     }
     $executionOldBytes = if ($bindingValueCount -eq 3) { ,$oldBytes } else { ,$coverageOld }
-    Set-LocalizationExecutionPair $oldDocument $before $executionOldBytes $newBytes $dynamicList $LuaJitPath $LuaJitReceiptPath -ExecutionEngineForTest $ExecutionEngineForTest
+    Set-LocalizationExecutionPair $oldDocument $before $executionOldBytes $newBytes $dynamicList $LuaJitPath $LuaJitReceiptPath `
+        -GameSourceRoot $GameSourceRoot
+    Assert-LocalizationExecutionGeneratedWorkset $workset $oldDocument $before
+    if ($oldDocument.Contains('executionGeneratedRows') -and $before.Contains('executionGeneratedRows')) {
+        foreach ($path in $before.executionGeneratedRows.Keys) {
+            if (-not $oldDocument.executionGeneratedRows.ContainsKey($path)) { throw "execution_unit_without_static_location:$path" }
+            $oldGenerated = New-LocalizationExecutionGeneratedUnit ([string]$workset.sourceId) $path $oldDocument.executionGeneratedRows[$path]
+            $newGenerated = New-LocalizationExecutionGeneratedUnit ([string]$workset.sourceId) $path $before.executionGeneratedRows[$path]
+            if (-not [string]::Equals([string]$oldGenerated.executionEn, [string]$newGenerated.executionEn, [StringComparison]::Ordinal) -or
+                $oldGenerated.executionValues.final.ContainsKey('zh-tw') -or $newGenerated.executionValues.final.ContainsKey('zh-tw') -or
+                $oldGenerated.executionValues.construction.ContainsKey('zh-tw') -or $newGenerated.executionValues.construction.ContainsKey('zh-tw')) {
+                throw "execution_unit_without_static_location:$path"
+            }
+            $oldById.Add([string]$oldGenerated.unitId, $oldGenerated)
+        }
+    }
     Assert-LocalizationSourceCoverage $workset.old.coverage $oldDocument 'OLD' -DynamicList $dynamicList
     Assert-LocalizationSourceCoverage $workset.new.coverage $before 'NEW' $oldDocument -DynamicList $dynamicList
     $survivalOutput = Get-LuaLocalizationDocument -Bytes $mergedBytes -SourceId $workset.sourceId -HeartbeatAction $HeartbeatAction -SyntaxCompilerForTest $SyntaxCompilerForTest -LuaJitPath $LuaJitPath -LuaJitReceiptPath $LuaJitReceiptPath -MoodNames $moodNames
-    Assert-LocalizationExecutionOutput $oldDocument $before $survivalOutput $mergedBytes $dynamicList $LuaJitPath $LuaJitReceiptPath -ExecutionEngineForTest $ExecutionEngineForTest
+    Assert-LocalizationExecutionOutput $oldDocument $before $survivalOutput $mergedBytes $dynamicList $LuaJitPath $LuaJitReceiptPath `
+        -GameSourceRoot $GameSourceRoot -Workset $workset
+    $survivalOutputById = [Collections.Generic.Dictionary[string,object]]::new([StringComparer]::Ordinal)
+    foreach ($unit in $survivalOutput.units) { $survivalOutputById[[string]$unit.unitId] = $unit }
     $outputCoverage = Get-LocalizationSourceCoverage $survivalOutput $dynamicList $before
     Assert-LocalizationSourceCoverage $outputCoverage $survivalOutput 'OUTPUT' $before -DynamicList $dynamicList
     $newCoverage = Get-LocalizationSourceCoverage $before $dynamicList $oldDocument
@@ -313,12 +334,24 @@ Assert-LocalizationWorksetPassthroughCoverage -Prefixes (@($oldPrefixes) + @($be
     -Units (@($oldUnits) + @($before.units))
 $beforeById = [Collections.Generic.Dictionary[string, object]]::new([StringComparer]::Ordinal)
 foreach ($unit in @($before.units)) { $beforeById[[string]$unit.unitId] = $unit }
+if ($before.Contains('executionGeneratedRows')) {
+    foreach ($path in $before.executionGeneratedRows.Keys) {
+        $generated = New-LocalizationExecutionGeneratedUnit ([string]$workset.sourceId) $path $before.executionGeneratedRows[$path]
+        $beforeById.Add([string]$generated.unitId, $generated)
+    }
+}
 if ($null -ne $oldDocument) { foreach ($unit in @($oldDocument.units)) { $oldById[[string]$unit.unitId] = $unit } }
 $sharedOffsets = Get-LocalizationWorksetSharedTableOffsets -Units @($before.units)
 Assert-LocalizationDocumentMetadata -Document $before -Expected $workset.new -Label 'NEW metadata differs from raw NEW evidence'
 $expectedIdentityIds = [Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
 foreach ($unit in @($before.units)) { $null = $expectedIdentityIds.Add([string]$unit.unitId) }
 if ($bindingValueCount -eq 3) { foreach ($unit in @($oldDocument.units)) { $null = $expectedIdentityIds.Add([string]$unit.unitId) } }
+if ($before.Contains('executionGeneratedRows')) {
+    foreach ($path in $before.executionGeneratedRows.Keys) {
+        $generated = New-LocalizationExecutionGeneratedUnit ([string]$workset.sourceId) $path $before.executionGeneratedRows[$path]
+        $null = $expectedIdentityIds.Add([string]$generated.unitId)
+    }
+}
 $worksetIdentityIds = [Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
 foreach ($unit in @($workset.units)) {
     $unitId = [string]$unit.unitId
@@ -334,7 +367,7 @@ if ($workset.new.Contains('coverage')) {
     Assert-LocalizationWorksetPositionalOutput $before $survivalOutput $workset.units -ReviewSimplifiedChanges:$reviewSimplified
 }
 $classificationCounts = [ordered]@{}
-foreach ($name in @('unchanged', 'localized_source', 'missing_zh_tw', 'zh_tw_only_changed', 'source_changed_translation_unchanged', 'source_and_translation_changed', 'new_key', 'deleted_key', 'blocked')) {
+foreach ($name in @('unchanged', 'localized_source', 'missing_zh_tw', 'zh_tw_only_changed', 'source_changed_translation_unchanged', 'source_and_translation_changed', 'new_key', 'deleted_key', 'generated_unchanged_untranslated', 'blocked')) {
     $classificationCounts[$name] = 0
 }
 foreach ($unit in @($workset.units)) {
@@ -347,6 +380,34 @@ foreach ($unit in @($workset.units)) {
                 -not (Test-LocalizationExecutionValueEqual $pair.recorded['executionEn'] $pair.parsed['executionEn']))) {
                 throw "Localization execution evidence differs from independently parsed bytes: $unitId"
             }
+            if ($null -ne $pair.recorded -and $pair.recorded.Contains('generatedExecution') -and
+                ($null -eq $pair.parsed -or -not $pair.parsed.Contains('generatedExecution') -or
+                    -not [string]::Equals([string]$pair.recorded.executionPath, [string]$pair.parsed.executionPath, [StringComparison]::Ordinal) -or
+                    -not [string]::Equals(($pair.recorded.executionValues | ConvertTo-Json -Depth 20 -Compress),
+                        ($pair.parsed.executionValues | ConvertTo-Json -Depth 20 -Compress), [StringComparison]::Ordinal))) {
+                throw "Localization generated execution evidence differs from independently parsed bytes: $unitId"
+            }
+        }
+    }
+    if ($before.Contains('executionProof') -and $null -ne $parsedNew -and $survivalOutputById.ContainsKey($unitId)) {
+        $parsedOutput = $survivalOutputById[$unitId]
+        $newPostprocessed = $parsedNew.Contains('executionZhTwPostprocessed') -and [bool]$parsedNew.executionZhTwPostprocessed
+        $outputPostprocessed = $parsedOutput.Contains('executionZhTwPostprocessed') -and [bool]$parsedOutput.executionZhTwPostprocessed
+        $expectedPostprocessed = $newPostprocessed -or $outputPostprocessed
+        $recordedPostprocessed = $unit.Contains('zhTwPostprocessed') -and [bool]$unit.zhTwPostprocessed
+        if ($expectedPostprocessed -ne $recordedPostprocessed) {
+            throw "Localization zh-tw postprocessing receipt differs from execution: $unitId"
+        }
+        if ($expectedPostprocessed) {
+            $finalUnit = if ($outputPostprocessed) { $parsedOutput } else { $parsedNew }
+            if (-not $unit.Contains('executionFinalZhTw') -or $unit.executionFinalZhTw -isnot [string] -or
+                -not $finalUnit.Contains('executionFinalZhTw') -or $finalUnit.executionFinalZhTw -isnot [string] -or
+                -not [string]::Equals([string]$unit.executionFinalZhTw, [string]$finalUnit.executionFinalZhTw, [StringComparison]::Ordinal)) {
+                throw "Localization final zh-tw postprocessing receipt differs from execution: $unitId"
+            }
+        }
+        elseif ($unit.Contains('executionFinalZhTw')) {
+            throw "Localization final zh-tw postprocessing receipt is unexpected: $unitId"
         }
     }
     $includeNewZhCn = $null -ne $unit.new -and $unit.new.Contains('positionalZhCnValue')
@@ -374,12 +435,17 @@ foreach ($unit in @($workset.units)) {
     }
     $classificationCounts[[string]$classification.changeType]++
 }
-$countKeys = @($workset.counts.Keys | Sort-Object)
-if (-not [string]::Equals(($countKeys -join ','), 'blocked,deleted_key,localized_source,missing_zh_tw,new_key,source_and_translation_changed,source_changed_translation_unchanged,unchanged,zh_tw_only_changed')) {
+$requiredCountNames = @('unchanged', 'localized_source', 'missing_zh_tw', 'zh_tw_only_changed',
+    'source_changed_translation_unchanged', 'source_and_translation_changed', 'new_key', 'deleted_key', 'blocked')
+$allowedCountNames = @($requiredCountNames + 'generated_unchanged_untranslated')
+$countKeys = @($workset.counts.Keys | ForEach-Object { [string]$_ })
+if (@($countKeys | Where-Object { $_ -cnotin $allowedCountNames }).Count -gt 0 -or
+    @($requiredCountNames | Where-Object { -not $workset.counts.Contains($_) }).Count -gt 0) {
     throw 'Localization workset classification counts are malformed.'
 }
 foreach ($name in $classificationCounts.Keys) {
-    if ([int]$workset.counts[$name] -ne [int]$classificationCounts[$name]) {
+    $recordedCount = if ($workset.counts.Contains($name)) { [int]$workset.counts[$name] } else { 0 }
+    if ($recordedCount -ne [int]$classificationCounts[$name]) {
         throw "Localization workset classification count differs from independent classification: $name"
     }
 }

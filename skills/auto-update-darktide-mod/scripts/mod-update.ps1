@@ -48,7 +48,8 @@ param(
     [ValidateSet('source-verified', 'localized', 'awaiting-user-merge')]
     [string] $Until = 'awaiting-user-merge',
     [switch] $PassThru,
-    [string] $LuaJitReceiptPath
+    [string] $LuaJitReceiptPath,
+    [string] $GameSourceRoot
 )
 
 Set-StrictMode -Version Latest
@@ -4022,6 +4023,7 @@ function Invoke-LocalizationWorkset {
     $generationParameters = @{
         LuaJitPath = $LuaJitPath
         LuaJitReceiptPath = $LuaJitReceiptPath
+        GameSourceRoot = $GameSourceRoot
         RepositoryRoot = [string]$State.repositoryRoot
         BaseOid = [string]$State.baseOid
         ModRelativePath = [string]$State.modRelativePath
@@ -4106,7 +4108,8 @@ function Invoke-LocalizationWorkset {
         $terminologyParameters.NewPath = $rawPath
     }
     $applier = Join-Path $PSScriptRoot 'Apply-LocalizationWorkset.ps1'
-    $applied = & $applier -LuaJitPath $LuaJitPath -LuaJitReceiptPath $LuaJitReceiptPath -WorksetPath $worksetPath @terminologyParameters -HeartbeatAction { Update-ActiveReservationHeartbeat } -PassThru
+    $applied = & $applier -LuaJitPath $LuaJitPath -LuaJitReceiptPath $LuaJitReceiptPath -GameSourceRoot $GameSourceRoot `
+        -WorksetPath $worksetPath @terminologyParameters -HeartbeatAction { Update-ActiveReservationHeartbeat } -PassThru
     if (-not [string]::Equals($applied.result, 'passed')) { throw 'Localization workset apply did not pass.' }
     $null = Assert-NoReparsePath -Path $worksetPath -Root ([string]$State.repositoryRoot) -Label 'Applied localization workset'
     $workset = Get-Content -LiteralPath $worksetPath -Raw | ConvertFrom-Json -AsHashtable
@@ -4948,7 +4951,8 @@ function Invoke-BuildCommits {
 
         $State.waitingReason = $null
         $validator = Join-Path $PSScriptRoot 'Test-ModUpdateCandidate.ps1'
-        $securityValidation = & $validator -LuaJitPath $LuaJitPath -LuaJitReceiptPath $LuaJitReceiptPath -StatePath $State.statePath -SecurityPayloadOnly -HeartbeatAction { Update-ActiveReservationHeartbeat } -PassThru
+        $securityValidation = & $validator -LuaJitPath $LuaJitPath -LuaJitReceiptPath $LuaJitReceiptPath -GameSourceRoot $GameSourceRoot `
+            -StatePath $State.statePath -SecurityPayloadOnly -HeartbeatAction { Update-ActiveReservationHeartbeat } -PassThru
         if ($securityValidation.result -ne 'passed') { throw 'Independent pre-commit payload security validation rejected the run.' }
         $State.securityPrecommitValidation = [ordered]@{
             path = $securityValidation.path; sha256 = $securityValidation.sha256; result = $securityValidation.result
@@ -5271,7 +5275,8 @@ function Invoke-Validate {
     $stage = Start-Stage -Name 'validate'
     $gateResult = $null
     if ([string]$State.candidateGate.status -cne 'passed') {
-        $gateResult = & $validator -LuaJitPath $LuaJitPath -LuaJitReceiptPath $LuaJitReceiptPath -StatePath $State.statePath -HeartbeatAction { Update-ActiveReservationHeartbeat } -PassThru
+        $gateResult = & $validator -LuaJitPath $LuaJitPath -LuaJitReceiptPath $LuaJitReceiptPath -GameSourceRoot $GameSourceRoot `
+            -StatePath $State.statePath -HeartbeatAction { Update-ActiveReservationHeartbeat } -PassThru
         $State = Read-State -Path $State.statePath
         if ($gateResult.result -ne 'passed') { throw 'Independent Final Candidate Gate rejected the candidate.' }
         if (Repair-SuccessfulCandidateGateState -State $State) {
@@ -5305,8 +5310,9 @@ function Get-PrBody {
         $approvedSpanCount = [int]$State.localizationWorkset.editCount
         $unchangedTargetCount = [int]$State.localizationWorkset.counts.unchanged
         $localizationScope = 'only program-selected zh-tw workset edits; BLOCKED=0'
-        $rows = foreach ($changeType in @('unchanged', 'localized_source', 'missing_zh_tw', 'zh_tw_only_changed', 'source_changed_translation_unchanged', 'source_and_translation_changed', 'new_key', 'deleted_key', 'blocked')) {
-            '| {0} | {1} |' -f ([string]$changeType), ([string]$($State.localizationWorkset.counts[$changeType]))
+        $rows = foreach ($changeType in @('unchanged', 'localized_source', 'missing_zh_tw', 'zh_tw_only_changed', 'source_changed_translation_unchanged', 'source_and_translation_changed', 'new_key', 'deleted_key', 'generated_unchanged_untranslated', 'blocked')) {
+            $count = if ($State.localizationWorkset.counts.Contains($changeType)) { [int]$State.localizationWorkset.counts[$changeType] } else { 0 }
+            '| {0} | {1} |' -f ([string]$changeType), $count
         }
         $localizationTable = [string]::Concat(
             [char]10,
@@ -5542,7 +5548,8 @@ function Invoke-ReviewSnapshot {
     $completed = Get-CompletedStageResult -State $State -Name 'review-snapshot'
     if ($completed) {
         $validator = Join-Path $PSScriptRoot 'Test-ModUpdateCandidate.ps1'
-        $completion = & $validator -LuaJitPath $LuaJitPath -LuaJitReceiptPath $LuaJitReceiptPath -StatePath $State.statePath -ReviewCompletion -CheckOnly -HeartbeatAction { Update-ActiveReservationHeartbeat } -PassThru
+        $completion = & $validator -LuaJitPath $LuaJitPath -LuaJitReceiptPath $LuaJitReceiptPath -GameSourceRoot $GameSourceRoot `
+            -StatePath $State.statePath -ReviewCompletion -CheckOnly -HeartbeatAction { Update-ActiveReservationHeartbeat } -PassThru
         if ($completion.result -ne 'passed') { throw 'Independent Review completion revalidation rejected the current F.' }
         $null = Assert-PublishedPrAtF -State $State
         if ($State.status -ne 'awaiting-user-merge') {
@@ -5653,7 +5660,8 @@ function Invoke-ReviewSnapshot {
     $State.reviewedOid = $State.evidenceChain.fOid
     Save-State -State $State
     $validator = Join-Path $PSScriptRoot 'Test-ModUpdateCandidate.ps1'
-    $completion = & $validator -LuaJitPath $LuaJitPath -LuaJitReceiptPath $LuaJitReceiptPath -StatePath $State.statePath -ReviewCompletion -HeartbeatAction { Update-ActiveReservationHeartbeat } -PassThru
+    $completion = & $validator -LuaJitPath $LuaJitPath -LuaJitReceiptPath $LuaJitReceiptPath -GameSourceRoot $GameSourceRoot `
+        -StatePath $State.statePath -ReviewCompletion -HeartbeatAction { Update-ActiveReservationHeartbeat } -PassThru
     if ($completion.result -ne 'passed') { throw 'Independent Review completion validation rejected the current F.' }
     $State.status = 'awaiting-user-merge'
     Complete-Stage -State $State -Context $stage -ArtifactSha256 $completion.sha256 -Data ([ordered]@{ externalReview = $State.externalReview; reviewSnapshot = $State.reviewSnapshot; localReview = $State.localReview; completionValidation = $completion })

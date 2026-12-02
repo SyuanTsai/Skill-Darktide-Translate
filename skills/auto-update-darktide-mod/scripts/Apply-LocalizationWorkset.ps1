@@ -7,7 +7,6 @@ param(
     [Parameter(Mandatory)][string] $WorksetPath,
     [scriptblock] $HeartbeatAction,
     [scriptblock] $SyntaxCompilerForTest,
-    [scriptblock] $ExecutionEngineForTest,
     [string] $LuaJitPath,
     [switch] $PassThru,
     [string] $TerminologyRequestPath,
@@ -17,7 +16,8 @@ param(
     [string] $RepositoryRoot,
     [string] $ExpectedBaseOid,
     [string] $ExpectedModRelativePath,
-    [string] $LuaJitReceiptPath
+    [string] $LuaJitReceiptPath,
+    [string] $GameSourceRoot
 )
 
 Set-StrictMode -Version Latest
@@ -166,7 +166,7 @@ function Assert-NoReparsePath {
 }
 
 function Assert-ApplyCoverage {
-    param($Workset, [byte[]] $OutputBytes, [Collections.IDictionary] $ReviewedTerminologyEdit, [switch] $VerifyRecordedOutput)
+    param($Workset, [byte[]] $OutputBytes, [Collections.IDictionary] $ReviewedTerminologyEdit, [switch] $VerifyRecordedOutput, $BeforeDocument)
     if (-not $Workset.new.Contains('coverage')) { return }
     $oldBytes = Get-LocalizationGitBlobBytes -WorkingDirectory $Workset.old.repositoryRoot -Object ($Workset.baseOid + ':' + $Workset.old.path) -HeartbeatAction $HeartbeatAction
     $inputBytes = [Convert]::FromBase64String($Workset.new.coverageInputBase64)
@@ -174,16 +174,31 @@ function Assert-ApplyCoverage {
         throw 'Localization coverage source snapshot hash mismatch.'
     }
     $old = Get-LuaLocalizationDocument -Bytes $oldBytes -SourceId $Workset.sourceId -HeartbeatAction $HeartbeatAction -SyntaxCompilerForTest $SyntaxCompilerForTest -LuaJitPath $LuaJitPath -LuaJitReceiptPath $LuaJitReceiptPath -MoodNames $moodNames
-    $inputDocument = Get-LuaLocalizationDocument -Bytes $inputBytes -SourceId $Workset.sourceId -HeartbeatAction $HeartbeatAction -SyntaxCompilerForTest $SyntaxCompilerForTest -LuaJitPath $LuaJitPath -LuaJitReceiptPath $LuaJitReceiptPath -MoodNames $moodNames
+    $inputDocument = if ($null -ne $BeforeDocument) { $BeforeDocument } else {
+        Get-LuaLocalizationDocument -Bytes $inputBytes -SourceId $Workset.sourceId -HeartbeatAction $HeartbeatAction -SyntaxCompilerForTest $SyntaxCompilerForTest -LuaJitPath $LuaJitPath -LuaJitReceiptPath $LuaJitReceiptPath -MoodNames $moodNames
+    }
+    if (-not [string]::Equals([string]$inputDocument.sha256, [string]$Workset.new.sha256, [StringComparison]::Ordinal)) {
+        throw 'Localization coverage source snapshot hash mismatch.'
+    }
     if ($Workset.new.Contains('zhTwSidecar')) {
         $old.units = @($old.units | Where-Object { -not $_['conditionalZhTwSidecar'] })
         $inputDocument.units = @($inputDocument.units | Where-Object { -not $_['conditionalZhTwSidecar'] })
     }
-    Set-LocalizationExecutionPair $old $inputDocument $oldBytes $inputBytes $dynamicList $LuaJitPath $LuaJitReceiptPath -ExecutionEngineForTest $ExecutionEngineForTest
+    Set-LocalizationExecutionPair $old $inputDocument $oldBytes $inputBytes $dynamicList $LuaJitPath $LuaJitReceiptPath `
+        -GameSourceRoot $GameSourceRoot
+    Assert-LocalizationExecutionGeneratedWorkset $Workset $old $inputDocument
     Assert-LocalizationSourceCoverage $Workset.old.coverage $old 'OLD' -DynamicList $dynamicList
     Assert-LocalizationSourceCoverage $Workset.new.coverage $inputDocument 'NEW' $old -DynamicList $dynamicList
     $ids = [Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
     foreach ($unit in (@($old.units) + @($inputDocument.units))) { $null = $ids.Add($unit.unitId) }
+    foreach ($document in @($old, $inputDocument)) {
+        if ($document.Contains('executionGeneratedRows')) {
+            foreach ($path in $document.executionGeneratedRows.Keys) {
+                $generatedId = Get-LocalizationExecutionGeneratedUnitId $Workset.sourceId $path
+                $null = $ids.Add($generatedId)
+            }
+        }
+    }
     $reviewIds = [Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
     foreach ($unit in $Workset.units) { $null = $reviewIds.Add($unit.unitId) }
     if ($reviewIds.Count -ne $Workset.units.Count -or -not $ids.SetEquals($reviewIds)) {
@@ -191,13 +206,39 @@ function Assert-ApplyCoverage {
     }
     if ($null -ne $OutputBytes) {
         $output = Get-LuaLocalizationDocument -Bytes $OutputBytes -SourceId $Workset.sourceId -HeartbeatAction $HeartbeatAction -SyntaxCompilerForTest $SyntaxCompilerForTest -LuaJitPath $LuaJitPath -LuaJitReceiptPath $LuaJitReceiptPath -MoodNames $moodNames
-        Assert-LocalizationExecutionOutput $old $inputDocument $output $OutputBytes $dynamicList $LuaJitPath $LuaJitReceiptPath -ExecutionEngineForTest $ExecutionEngineForTest
+        Assert-LocalizationExecutionOutput $old $inputDocument $output $OutputBytes $dynamicList $LuaJitPath $LuaJitReceiptPath `
+            -GameSourceRoot $GameSourceRoot -Workset $Workset
         $outputCoverage = Get-LocalizationSourceCoverage $output $dynamicList $inputDocument
         Assert-LocalizationSourceCoverage $outputCoverage $output 'OUTPUT' $inputDocument -DynamicList $dynamicList
         $newCoverage = Get-LocalizationSourceCoverage $inputDocument $dynamicList $old
         $reviewSimplified = [string]::Equals($Workset['positionalLabelReview'], 'zh-cn-changes')
         Assert-LocalizationZhTwSurvival $old.units $inputDocument.units $output.units -Recorded $Workset.new.zhTwSurvival -ReviewSimplifiedChanges:$reviewSimplified -ReviewedTerminologyEdit $ReviewedTerminologyEdit -NewCoverage $newCoverage
         Assert-LocalizationWorksetPositionalOutput $inputDocument $output $Workset.units -ReviewSimplifiedChanges:$reviewSimplified
+        $inputUnitsById = [Collections.Generic.Dictionary[string,object]]::new([StringComparer]::Ordinal)
+        foreach ($unit in $inputDocument.units) { $inputUnitsById[[string]$unit.unitId] = $unit }
+        $outputUnitsById = [Collections.Generic.Dictionary[string,object]]::new([StringComparer]::Ordinal)
+        foreach ($unit in $output.units) { $outputUnitsById[[string]$unit.unitId] = $unit }
+        foreach ($record in $Workset.units) {
+            $unitId = [string]$record.unitId
+            if (-not $inputUnitsById.ContainsKey($unitId) -or -not $outputUnitsById.ContainsKey($unitId)) { continue }
+            $inputUnit = $inputUnitsById[$unitId]
+            $outputUnit = $outputUnitsById[$unitId]
+            $inputPostprocessed = $inputUnit.Contains('executionZhTwPostprocessed') -and [bool]$inputUnit.executionZhTwPostprocessed
+            $outputPostprocessed = $outputUnit.Contains('executionZhTwPostprocessed') -and [bool]$outputUnit.executionZhTwPostprocessed
+            if ($inputPostprocessed -or $outputPostprocessed) {
+                $record.zhTwPostprocessed = $true
+                $finalUnit = if ($outputPostprocessed) { $outputUnit } else { $inputUnit }
+                if (-not $finalUnit.Contains('executionFinalZhTw') -or $finalUnit.executionFinalZhTw -isnot [string]) {
+                    throw "execution_survival_failed:$($record.key)"
+                }
+                $record.executionFinalZhTw = [string]$finalUnit.executionFinalZhTw
+            }
+            else {
+                $record.Remove('zhTwPostprocessed')
+                $record.Remove('executionFinalZhTw')
+            }
+        }
+        $Workset.immutableContractSha256 = Get-ImmutableWorksetContractSha256 -Workset $Workset
     }
     if ($VerifyRecordedOutput) {
         $plan = Get-LocalizationWorksetApplyPlan -Workset $Workset -Before $inputDocument -OriginalBytes $inputBytes `
@@ -350,7 +391,7 @@ if (-not $alreadyWritten -and -not [string]::Equals($currentSha, [string]$workse
 $reviewedLocator = if ($terminologyRequested) { $terminology.terminologyCorrection }
 $before = Get-LuaLocalizationDocument -Bytes $originalBytes -DisplayPath $stagedPath -SourceId ([string]$workset.sourceId) -HeartbeatAction $HeartbeatAction -ReviewedLocator $reviewedLocator -SyntaxCompilerForTest $SyntaxCompilerForTest -LuaJitPath $LuaJitPath -LuaJitReceiptPath $LuaJitReceiptPath -MoodNames $moodNames
 if ($LuaJitReceiptPath) { Assert-LuaJitScanIntegrity $before }
-Assert-ApplyCoverage $workset
+Assert-ApplyCoverage $workset -BeforeDocument $before
 if ($workset.new.Contains('zhTwSidecar') -or $before.Contains('zhTwSidecarPath')) {
     Assert-ApplySidecarAbsent $workset $before $recordedStagingRoot $stagedPath
     $before.units = @($before.units | Where-Object { -not $_['conditionalZhTwSidecar'] })

@@ -27,6 +27,116 @@ during the run, and `loadedSideloads`, the bound paths actually loaded in order
 of first use. The driver retains each symbolic node for the full run and
 charges each creation to the output budget.
 
+### Pinned game-source dependencies
+
+The optional `-GameSourceRoot` enables the immutable dependency set in
+`skills/auto-update-darktide-mod/assets/game-source-pin.json`. Each pin field
+has one defined purpose:
+
+- `schemaVersion` selects the supported pin format.
+- `repository`, `commit`, and `gameVersion` identify the authorized source
+  repository, revision, and game release recorded in execution evidence.
+- `files` maps every allowed repository-relative Lua path to the SHA-256 of its
+  raw Git blob. A dependency must be listed here before it can be loaded.
+- `preload` lists modules to execute, in order, before the localization chunk.
+- `globals` lists names pinned game modules may write; `exportGlobals` lists
+  the subset visible to the main chunk.
+- `stringExtensions` lists members pinned game modules may add to the sandbox
+  `string` table; `exportStringExtensions` lists the subset visible to the main
+  chunk.
+- `exportSources` maps each exported name (`global.Name` or `string.member`)
+  to the pinned file that owns it. It supplies the path used by
+  `execution_game_source_unavailable:<path>` when an export cannot be loaded.
+- `stubGlobals` lists empty engine stand-ins visible only to pinned modules.
+- `stubMemberWrites` lists stub members a pinned module may initialize once with
+  a function. Each entry is `<stubGlobals name>.<member>`.
+- `absentEngineGlobals` is a sorted, unique list of engine-device global names
+  that are absent in the controlled execution environment. Reads of these names
+  through `rawget(_G, name)` in pinned game modules always return `nil`. Any MOD
+  path that depends on their values will stop with the existing execution
+  blocker and will not produce evidence.
+- `strictMissingMembers` lists exported tables whose unknown keys must fail;
+  entries use names such as `global.Color`.
+
+The export lists must be subsets of their corresponding write lists. The
+formal pin contains no `globalTables` or `dataFunctions` fields. The driver has
+an internal, game-only `settings` data helper; it is not a pin-controlled
+export or a main-chunk capability.
+Formal workset, Apply, receipt and Candidate Gate entry points always load this
+repository pin and do not accept pin or handle parameters. Revalidation compares
+the proof's commit and every loaded file hash with the repository pin. Tests set
+synthetic pins through private module state. A caller that can run arbitrary
+PowerShell in the same process is outside this boundary's threat model.
+
+Before Lua starts, the engine reads each file once as bytes. It first hashes
+those bytes; if they do not match the pin, it replaces only CRLF pairs with LF
+and hashes that buffer. It loads the exact buffer whose hash matched, without
+re-reading the file. A lone CR is preserved and therefore cannot be normalized
+away. Missing roots, missing preloads, and missing or mismatched files fail
+closed as `execution_game_source_unavailable:<path>` at `execution-proof`.
+The sandbox `require` accepts a pinned path (with or without the `.lua` suffix)
+and retains the existing `scripts/utilities/ui/text` module; all other paths
+still fail as `execution_unsupported_require`. A pinned module executes at
+most once per run and its return value is cached.
+
+Game modules and the main chunk have distinct environments. A game module can
+write only `globals` and `stringExtensions`. The main chunk can read only
+`exportGlobals` and `exportStringExtensions`; an unexported member is not
+visible even if a game module wrote it. `_G` exists only while pinned game code
+runs as a read-only view whose reads use the same whitelist; writes fail. The
+guest environment exposes no usable `rawset`: a fail-only sentinel diagnoses an
+attempt on a game-data proxy, while all other uses remain unavailable. Stub members are writable only
+during pinned-module execution, only when listed in `stubMemberWrites`, only
+with a function, and only once per run. A previously written member resolves to
+that game function only for pinned modules; other member reads fail closed.
+The main chunk cannot read the stub, and writes from outside pinned-module
+execution fail as `execution_global_write:<stub>.<member>`. In particular, no
+native `Color(...)` constructor is provided.
+
+Exported globals, required game modules, function-returned tables and their
+nested tables are exposed to the main chunk through read-only proxies. Each
+source table has one cached proxy, so aliases preserve identity and reads see
+the current source contents. Values are read without executing source-table
+metamethods; functions are wrapped. `pairs`, `ipairs`, `next`, `rawget`,
+`unpack`, `select`, `table.concat` and the lowered length operator observe the
+source data, with the source's iteration order. Writes, including assignment,
+`rawset`, table mutators and metatable changes, immediately produce the sticky
+`execution_game_data_mutated:<path>` blocker. Inspecting a proxy's metatable is
+unsupported, and a proxy anywhere in localization output is rejected as
+`execution_unsupported_value`.
+
+The driver records each loaded module root and exported global's table contents
+and nested table identities once. A distinct table returned by a game function
+is recorded on first exposure as well, so game-owned data outside the module
+roots is covered without rescanning the full game state for every call. At the
+end of execution it compares those records with the game-owned data, including
+the current global binding, and rejects game-side changes or equal-content
+table replacements. Main-chunk
+arguments, including proxy sources, are independently copied after validation:
+nil, booleans, numbers, strings, and pure data tables are accepted. Functions in
+the argument tree are rejected as `execution_game_callback_rejected`; symbolic
+localization nodes are rejected as `execution_symbol_to_game_function`.
+Function-returned tables use the same proxy mechanism. Since
+the main chunk cannot enter a game function with a callback, main-chunk code
+does not run while game-module privileges are active. A game function or module
+load error is replaced by the sticky
+`execution_game_error:<source-path>` blocker; the original Lua error object is
+never returned to the localization chunk. Creating a localization symbol from
+game-module code fails as `execution_symbol_in_game_module:<source-path>`.
+For exports declared in `strictMissingMembers`, a missing indexed key fails as
+`execution_game_missing_member:<export-path>.<key>` without calling source
+metamethods. The pin currently applies this rule to `global.Color`.
+
+Loaded dependency paths and pinned hashes, along with the pin's commit, are
+recorded as `gameSource` in each execution proof. Workset creation, Apply,
+receipt verification, and Candidate Gate revalidation rerun the proof against
+the supplied root and compare this record.
+
+The source is used only as a read-only runtime dependency under the user's
+authorization. The repository stores the URL, pinned commit and game version,
+allowed paths, and raw-blob SHA-256 values; it does not contain game script
+content. See `THIRD_PARTY_NOTICES.md` and `PROVENANCE.md` for the source notice.
+
 The chunk environment exposes `string` excluding `dump`, `table`, `math`
 excluding `random` and `randomseed`, and the primitives `pairs`, `ipairs`,
 `next`, `select`, `type`, `tostring`, `tonumber`, `unpack`, `rawget`,
@@ -69,13 +179,51 @@ Numeric values use `%.17g`. An operation whose table semantics cannot be
 reproduced by the write recorder blocks the proof.
 
 The static scanner locates global translation spans in literal named-language
-registrations on a proven local mod. Variable registration arguments retain
-their document blocker. OLD and NEW each require an exact match between runtime
-unit paths and static locations, plus an ordinal match for literal English and
-Traditional Chinese. The workset records each side's driver SHA-256, output
-SHA-256, integrity evidence and resolved reasons under `old.coverage.executionProof`
-and `new.coverage.executionProof`. Other coverage blockers, including
-`unproven_source_fields`, prevent resolution.
+registrations on a proven local mod. When the first unproven statement is a
+literal `local name = require("path")`, it uses token pairing to include the
+closing parenthesis even when the call spans physical lines, then validates the
+statement boundary and byte range. Only a path in the pin can resolve it.
+Variable registration arguments retain their document blocker. For pinned
+game-source runs, static literal fields are compared to their constructor-time
+values, before module post-processing. Static units must match runtime paths
+and constructor-time English and Traditional Chinese. English classification
+uses construction-time values. For an otherwise `NONE` unit with an OLD record,
+OLD and NEW final `zh-tw` must also match exactly (both absent counts as equal);
+a difference keeps the classification and adds the blocker
+`execution_translation_postprocess_changed:<key>` at `execution-proof` with a
+null human decision. OUTPUT `NONE` units must retain NEW's final `zh-tw`, while
+`AI_REQUIRED` output construction `zh-tw` must equal its approved value. Other
+categories that require Traditional Chinese need a final string; the
+`localized_source/NONE` exception may have no `zh-tw` on both sides.
+Every remaining runtime unit must be a generated write observed by the audit
+recorder, with no collision against a static unit. Raw NEW and OUTPUT use the
+same generated-row validator. OLD and NEW must both contain each generated
+unit, Lua English values must be strings and match byte-for-byte at construction
+and final stages, and neither stage may contain `zh-tw`. Such a unit
+is classified as `generated_unchanged_untranslated` with action `NONE`: no
+existing Traditional Chinese can be lost, and no new untranslated content is
+introduced by the update. A NEW-only generated unit, a generated unit with
+`zh-tw` on either side, or a generated/static key collision keeps the blocker
+and adds `execution_unit_without_static_location:<key>`.
+Apply, receipt and Candidate Gate independently rebuild generated rows from
+their execution proofs instead of trusting `generatedExecution`. They verify
+the marker, path, values and all outer position fields; those fields must exist
+and be null. Generated positions are part of the immutable workset contract,
+while the static workset hash projection stays unchanged.
+
+Only after successful execution, verification of every game dependency,
+successful symbolic-observation and write-collision audits, and classification
+of every output unit as a matching static unit or eligible generated unit can
+the proof additionally resolve `unsupported_generated_localization_key`,
+`localization_accumulator_reference_unproven`, `uncovered_language_fields`,
+and `accumulator_statement_unproven` when the first unproven statement is a
+pinned-module `require`. The same detail codes may be resolved from
+`unproven_localization_units` only when every detail meets those conditions.
+`unproven_source_fields`, `mixed_io_dofile_loader`, `ambiguous_key_path`, and
+`duplicate_static_key` are never resolved by execution evidence. The workset
+records each side's driver SHA-256, output SHA-256, integrity evidence,
+`gameSource` dependency record, and resolved reasons under
+`old.coverage.executionProof` and `new.coverage.executionProof`.
 Equivalent English preserves OLD Traditional Chinese, including a restoration
 edit when raw NEW omits or replaces it. Changed English and new keys enter review.
 
@@ -90,6 +238,8 @@ Execution blockers use stage `execution-proof` and a null human decision.
 | Failure codes | Evidence needed |
 | --- | --- |
 | `execution_unavailable`, `execution_invalid_binding` | Verified executable and matching bound input bytes |
+| `execution_game_source_unavailable` | Supplied root with every pinned file matching its raw-blob SHA-256 |
+| `execution_game_error`, `execution_symbol_in_game_module`, `execution_game_data_mutated`, `execution_game_missing_member` | Successful pinned module loading, symbol-free game code, and unchanged pinned data |
 | `execution_bytecode`, `execution_invalid_source` | Valid text chunk |
 | `execution_unbound_global`, `execution_global_write`, `execution_unsupported_call`, `execution_unsupported_require`, `execution_unbound_sideload` | Supported dependencies and operations |
 | `execution_budget_exceeded`, `execution_nondeterministic` | Bounded repeatable output |

@@ -221,7 +221,7 @@ return output
 
         $first = & (Join-Path $scriptRoot 'New-LocalizationWorkset.ps1') @fixture -SourceId contract-ready -PassThru
         $second = & (Join-Path $scriptRoot 'New-LocalizationWorkset.ps1') @fixture -SourceId contract-ready -PassThru
-        $workset = Get-Content -LiteralPath $fixture.OutputPath -Raw | ConvertFrom-Json
+        $workset = Get-Content -LiteralPath $fixture.OutputPath -Raw | ConvertFrom-Json -AsHashtable
 
         $first.result | Should -BeExactly 'passed'
         $first.status | Should -BeExactly 'ready'
@@ -235,6 +235,7 @@ return output
         $workset.outcome | Should -BeExactly 'ready'
         @($workset.blockers).Count | Should -Be 0
         @($workset.humanDecisions).Count | Should -Be 0
+        $workset.counts.Contains('generated_unchanged_untranslated') | Should -BeFalse
     }
 
     # Scenario: An applied workset has its persisted blocker evidence changed without recomputing the immutable hash.
@@ -2376,10 +2377,12 @@ Describe 'Execution proof workset and independent receipt' -Tag 'ExecutionRuntim
         } else {
             $runtime.SyntaxCompilerForTest = { 'valid' }
         }
+        $fixtureEngine = $null
         if (-not $ExecutionTestRuntime -or $null -ne $ExecutionFixtureRecords) {
-            $runtime.ExecutionEngineForTest = New-LocalizationExecutionFixtureEngine -FixtureDirectory "$PSScriptRoot/fixtures/localization-execution" `
+            $fixtureEngine = New-LocalizationExecutionFixtureEngine -FixtureDirectory "$PSScriptRoot/fixtures/localization-execution" `
                 -Runtime $ExecutionTestRuntime -Records $ExecutionFixtureRecords
         }
+        if ($runtime.ContainsKey('ExecutionEngineForTest')) { $runtime.Remove('ExecutionEngineForTest') }
         $scripts = "$PSScriptRoot/../skills/auto-update-darktide-mod/scripts"
         Import-Module "$scripts/LocalizationWorksetContract.psm1" -Force
         function New-ExecutionFixture([string] $OldSource, [string] $NewSource) {
@@ -2404,6 +2407,29 @@ Describe 'Execution proof workset and independent receipt' -Tag 'ExecutionRuntim
             @{ RepositoryRoot=$repo; BaseOid=(git -C $repo rev-parse HEAD); ModRelativePath='mods/Spec'; StagingModPath=$stage; OutputPath=$path }
         }
     }
+    BeforeEach { Set-LocalizationExecutionTestContext -Engine $fixtureEngine -Pin $null }
+
+    # Scenario: A static workset unit receives the outer position fields reserved for generated rows.
+    # Purpose: Keep the static immutable-hash projection identical to its existing contract.
+    It 'InterT74300_Leaves static immutable hashes independent of generated positions' {
+        $static = [ordered]@{
+            schemaVersion=1; workflowSchemaVersion=15; generatorVersion=2; baseOid=('a' * 40)
+            sourceId='Spec'; modRelativePath='mods/Spec'; old=[ordered]@{}; new=[ordered]@{}; counts=[ordered]@{}
+            translationBinding=[ordered]@{
+                bindingVersion=1; mode='update'; modelId='fixture-model'; rulesSha256=('a' * 64)
+                glossarySha256=('b' * 64); rulesManifest=[object[]]@()
+            }
+            units=@([ordered]@{
+                unitId='static-unit'; sourceId='Spec'; containerPath='$'; key='entry'; occurrence=1
+                old=[ordered]@{}; new=[ordered]@{}; changeType='unchanged'; action='NONE'; blockedReason=$null
+            })
+        }
+        $before = Get-ImmutableWorksetContractSha256 $static
+        foreach ($field in @('tableOpenByte','tableCloseByte','startByte','lengthByte','fieldStartByte',
+                'fieldLengthByte','separatorStartByte','separatorLengthByte')) { $static.units[0][$field] = $null }
+        (Get-ImmutableWorksetContractSha256 $static) | Should -BeExactly $before
+    }
+
     # Scenario: Given a symbolic OLD unit and new registration, build a workset.
     # Purpose: Preserve verified originals and request translation for changed English and new keys.
     It 'InterT10_Classifies verified rows and writable global translations' {
@@ -2450,13 +2476,15 @@ Describe 'Execution proof workset and independent receipt' -Tag 'ExecutionRuntim
     # Scenario: Given an applied workset, rehash the immutable contract after changing a proof hash.
     # Purpose: Verify independent reconstruction even when the enclosing workset hash is consistent.
     It 'InterT30_Replays OLD NEW and OUTPUT before accepting a receipt' {
-        $fixture = New-ExecutionFixture
+        $oldSource = 'local Localize=Localize; return {stable={en=Localize("loc_stable"),["zh-tw"]="saved"},extra={en="Old " .. "extra",["zh-tw"]="舊"}}'
+        $newSource = 'local text=require("scripts/utilities/ui/text"); local Localize=Localize; return {stable={en=Localize("loc_stable"),["zh-tw"]="saved"},extra={en="New " .. "extra"}}'
+        $fixture = New-ExecutionFixture -OldSource $oldSource -NewSource $newSource
         $null = & "$scripts/New-LocalizationWorkset.ps1" @fixture @runtime -PassThru
         $path = $fixture.OutputPath
         $work = Get-Content -Raw $path | ConvertFrom-Json -AsHashtable
         foreach ($unit in $work.units | Where-Object action -eq AI_REQUIRED) {
             $unit.reviewStatus = 'approved'
-            $unit.suggestedZhTwExpression = if ($unit.key -ceq 'extra') { $unit.new.sourceExpression.raw } else { '"translated week"' }
+            $unit.suggestedZhTwExpression = '"新" .. "額外"'
         }
         $work | ConvertTo-Json -Depth 40 | Set-Content $path -Encoding utf8
         $merged = Join-Path $fixture.StagingModPath 'Spec_localization.lua'
@@ -2514,15 +2542,7 @@ Describe 'Execution proof workset and independent receipt' -Tag 'ExecutionRuntim
         { & "$scripts/Apply-LocalizationWorkset.ps1" -WorksetPath $path @runtime -PassThru } | Should -Throw $reason
         $argsReceipt = @{ WorksetPath=$path; NewPath=$raw; MergedPath=$merged; RepositoryRoot=$fixture.RepositoryRoot
             ExpectedBaseOid=$fixture.BaseOid; ExpectedModRelativePath=$fixture.ModRelativePath }
-        # Candidate Gate invokes this verifier without an explicit test engine.
-        $receiptRuntime = $runtime.Clone()
-        if ($receiptRuntime.ContainsKey('ExecutionEngineForTest')) {
-            $engine = $receiptRuntime.ExecutionEngineForTest
-            $receiptRuntime.Remove('ExecutionEngineForTest')
-            $PSDefaultParameterValues = $PSDefaultParameterValues.Clone()
-            $PSDefaultParameterValues['Test-LocalizationWorksetReceipt.ps1:ExecutionEngineForTest'] = { $engine }.GetNewClosure()
-        }
-        { & "$scripts/Test-LocalizationWorksetReceipt.ps1" @argsReceipt @receiptRuntime -PassThru } | Should -Throw $reason
+        { & "$scripts/Test-LocalizationWorksetReceipt.ps1" @argsReceipt @runtime -PassThru } | Should -Throw $reason
     }
 
     # Scenario: A guarded MOD registers global strings and builds direct and formatted Localize units.
@@ -2533,8 +2553,8 @@ local mod = get_mod("fixture"); if not mod then return end
 local Localize = Localize
 mod:add_global_localize_strings({ heading = { en = "Heading", ["zh-tw"] = "saved" } })
 return {
-    direct = { en = Localize("loc_menu") },
-    duration = { en = Localize("loc_duration") .. ": %s today" }
+    direct = { en = Localize("loc_menu"), ["zh-tw"] = "選單" },
+    duration = { en = "Duration " .. ": %s today" }
 }
 '@
         $new = $old.Replace('local Localize = Localize', 'local text = require("scripts/utilities/ui/text"); local Localize = Localize')
@@ -2544,13 +2564,13 @@ return {
         $work = Get-Content -LiteralPath $fixture.OutputPath -Raw | ConvertFrom-Json -AsHashtable
         $work.old.coverage.executionProof.outputSha256 | Should -Match '^[a-f0-9]{64}$'
         $work.new.coverage.executionProof.outputSha256 | Should -Match '^[a-f0-9]{64}$'
-        ($work.units | Where-Object key -CEQ direct).changeType | Should -BeExactly localized_source
+        ($work.units | Where-Object key -CEQ direct).changeType | Should -BeExactly unchanged
         ($work.units | Where-Object key -CEQ heading).action | Should -BeExactly RESTORE_OLD_ZH_TW
         $duration = $work.units | Where-Object key -CEQ duration
         $duration.changeType | Should -BeExactly missing_zh_tw
         $duration.action | Should -BeExactly AI_REQUIRED
         $duration.reviewStatus = 'approved'
-        $duration.suggestedZhTwExpression = 'Localize("loc_duration") .. "：%s 天"'
+        $duration.suggestedZhTwExpression = '"持續時間" .. "：%s 天"'
         $work | ConvertTo-Json -Depth 40 | Set-Content -LiteralPath $fixture.OutputPath -Encoding utf8
 
         $merged = Join-Path $fixture.StagingModPath 'Spec_localization.lua'

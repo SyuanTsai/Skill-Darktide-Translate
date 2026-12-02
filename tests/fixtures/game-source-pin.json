@@ -1,0 +1,34 @@
+{
+  "schemaVersion": 1,
+  "repository": "synthetic test fixture",
+  "commit": "synthetic-test-fixture",
+  "gameVersion": "synthetic",
+  "files": {
+    "scripts/foundation/utilities/color.lua": "025125c819852c755fb35005710ec918964648369f9974779e515c4e2fb9d7d3",
+    "scripts/foundation/utilities/error.lua": "f9429518d4fb32eea5649a264cbf8f518869296fd408389f2e6bf204c835ccd5",
+    "scripts/foundation/utilities/string.lua": "3e3fd78ab9b1c5e46100b67ae4a7fb1f0b0c373be7f0468774901566cefd4a79",
+    "scripts/managers/input/input_utils.lua": "0a0c03dbb628b0ecdf6b7aaba1c695bc3b2a4083d1e08920d74f98bcfb2e1f2b",
+    "scripts/testmods/application.lua": "15c1fecb2a9b8dc6afe5d34bc76bd82bcb9470f51fa88427288d33f30c1cd10e",
+    "scripts/testmods/proxy_suite.lua": "fee3a6fdb0ddc32ca9d59e429e1b23f5049e655f4c34655dbc78ac42782607fd",
+    "scripts/testmods/write_global.lua": "9f0dfa8a9a11ad85e3cbfd03535557c55e19bd4ff7470be662fad5f002a833e6",
+    "scripts/testmods/write_string.lua": "b3d7e71cb86c62cb94e05e9d88147b27ab0e274a9b676e502e9057c6d1be050b",
+    "scripts/ui/hud/elements/combat_feed/hud_element_combat_feed_settings.lua": "44986181a815ad1e0cf1d87f9b3c9337d7e41d8924fac38ce98fe60513666ce7"
+  },
+  "preload": [
+    "scripts/foundation/utilities/string.lua",
+    "scripts/foundation/utilities/color.lua"
+  ],
+  "globals": ["Color", "fassert"],
+  "exportGlobals": ["Color"],
+  "stringExtensions": ["split", "trim", "pad_right"],
+  "exportStringExtensions": ["split", "trim"],
+  "exportSources": {
+    "global.Color": "scripts/foundation/utilities/color.lua",
+    "string.split": "scripts/foundation/utilities/string.lua",
+    "string.trim": "scripts/foundation/utilities/string.lua"
+  },
+  "stubGlobals": ["Application"],
+  "stubMemberWrites": ["Application.error", "Application.warning"],
+  "absentEngineGlobals": ["Pad1"],
+  "strictMissingMembers": ["global.Color"]
+}

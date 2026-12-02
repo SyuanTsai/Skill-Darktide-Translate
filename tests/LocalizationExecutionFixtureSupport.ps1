@@ -1,6 +1,19 @@
 # SPDX-FileCopyrightText: 2026 SyuanTsai
 # SPDX-License-Identifier: Apache-2.0
 
+function Set-LocalizationExecutionTestContext {
+    param([AllowNull()][object] $Engine, [AllowNull()][Collections.IDictionary] $Pin)
+    $module = Get-Module -Name LuaLocalizationExecution | Select-Object -First 1
+    if ($null -eq $module) {
+        Import-Module (Join-Path $PSScriptRoot '../skills/auto-update-darktide-mod/scripts/LuaLocalizationExecution.psm1') -Force
+        $module = Get-Module -Name LuaLocalizationExecution | Select-Object -First 1
+    }
+    & $module {
+        param($Engine, $Pin)
+        Set-LuaExecutionTestSettings -Engine $Engine -Pin $Pin
+    } $Engine $Pin
+}
+
 function New-LocalizationExecutionFixtureEngine {
     param(
         [Parameter(Mandatory)][string] $FixtureDirectory,
@@ -16,7 +29,7 @@ function New-LocalizationExecutionFixtureEngine {
         $fixture = Get-Content -LiteralPath $fixturePath -Raw | ConvertFrom-Json -AsHashtable -DateKind String
         if ($fixture.schemaVersion -ne 1) { throw "Unsupported execution fixture version. $regenerate" }
     }
-    {
+    $engine = {
         param([string] $Driver, [string] $InputSha256, [byte[]] $Packet, [scriptblock] $RunProcess)
         $driverSha = (Get-FileHash -LiteralPath $Driver -Algorithm SHA256).Hash.ToLowerInvariant()
         $packetSha = [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($Packet)).ToLowerInvariant()
@@ -41,4 +54,6 @@ function New-LocalizationExecutionFixtureEngine {
         $Records[$key] = $result
         $result
     }.GetNewClosure()
+    Set-LocalizationExecutionTestContext -Engine $engine
+    $engine
 }

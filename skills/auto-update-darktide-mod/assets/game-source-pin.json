@@ -1,0 +1,64 @@
+{
+  "schemaVersion": 1,
+  "repository": "https://github.com/Aussiemon/Darktide-Source-Code",
+  "commit": "e46b8926cfa3fa35503e4b80b15aab7a804314e4",
+  "gameVersion": "1.13.4",
+  "files": {
+    "scripts/foundation/utilities/color.lua": "eeba47100bfa5919f2e062a49a02bdcedd910c698a570f1941513b8f96c011f6",
+    "scripts/foundation/utilities/error.lua": "597ba24ddc7ab47c69d80ac2cc28e6affe367cdff01c85389e053591b716f594",
+    "scripts/foundation/utilities/string.lua": "1c52360ee497aa2c8153947a7a7b71689455fdacab67da6de028d13ac8a9cf74",
+    "scripts/managers/input/input_utils.lua": "37875f0d9298b7e33eed04b45e818b159371a3c8ef4a9a3b55e4eccf6262245b",
+    "scripts/ui/hud/elements/combat_feed/hud_element_combat_feed_settings.lua": "0ad1aa033dba4486cc6b78ceeaa173d0d671f1a75de6f0519654e20589290337"
+  },
+  "preload": [
+    "scripts/foundation/utilities/string.lua",
+    "scripts/foundation/utilities/color.lua"
+  ],
+  "globals": ["Color", "COLORS_INITIALIZED", "debug_fassert", "fassert", "ferror", "release_fassert"],
+  "exportGlobals": ["Color"],
+  "stringExtensions": [
+    "chunk_from_right",
+    "decode_base64",
+    "double_dash_split",
+    "encode_base64",
+    "ends_with",
+    "fixed_split",
+    "is_snake_case",
+    "pad_right",
+    "split",
+    "split_and_trim",
+    "split_by_chunk",
+    "starts_with",
+    "trim",
+    "value_or_nil"
+  ],
+  "exportStringExtensions": ["split", "trim"],
+  "exportSources": {
+    "global.Color": "scripts/foundation/utilities/color.lua",
+    "string.split": "scripts/foundation/utilities/string.lua",
+    "string.trim": "scripts/foundation/utilities/string.lua"
+  },
+  "stubGlobals": ["Application"],
+  "stubMemberWrites": ["Application.error", "Application.warning"],
+  "absentEngineGlobals": [
+    "Keyboard",
+    "Mouse",
+    "PS5Pad1",
+    "PS5Pad2",
+    "PS5Pad3",
+    "PS5Pad4",
+    "PS5Pad5",
+    "PS5Pad6",
+    "PS5Pad7",
+    "PS5Pad8",
+    "Pad1",
+    "Pad2",
+    "Pad3",
+    "Pad4",
+    "Pad5",
+    "Pad6",
+    "Pad7",
+    "Pad8"
+  ],
+  "strictMissingMembers": ["global.Color"]
+}

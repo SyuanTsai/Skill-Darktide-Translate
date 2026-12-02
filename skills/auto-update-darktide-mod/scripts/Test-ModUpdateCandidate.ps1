@@ -12,7 +12,8 @@ param(
     [switch] $CheckOnly,
     [scriptblock] $HeartbeatAction,
     [switch] $PassThru,
-    [string] $LuaJitReceiptPath
+    [string] $LuaJitReceiptPath,
+    [string] $GameSourceRoot
 )
 
 Set-StrictMode -Version Latest
@@ -1884,14 +1885,19 @@ Add-ValidationCheck -Name 'localization-workset-boundary' -Action {
         -not [string]::Equals([string]$localizationManifest.immutableContractSha256, [string]$workset.immutableContractSha256)) {
         throw 'Schema 15 localization manifest tuple differs from Candidate state or workset evidence.'
     }
-    $classificationNames = @('unchanged', 'localized_source', 'missing_zh_tw', 'zh_tw_only_changed', 'source_changed_translation_unchanged', 'source_and_translation_changed', 'new_key', 'deleted_key', 'blocked')
-    if (@($localizationManifest.counts.Keys).Count -ne $classificationNames.Count -or @($state.localizationWorkset.counts.Keys).Count -ne $classificationNames.Count) {
-        throw 'Schema 15 localization classification counts are malformed.'
+    $classificationNames = @('unchanged', 'localized_source', 'missing_zh_tw', 'zh_tw_only_changed', 'source_changed_translation_unchanged', 'source_and_translation_changed', 'new_key', 'deleted_key', 'generated_unchanged_untranslated', 'blocked')
+    $requiredClassificationNames = @($classificationNames | Where-Object { $_ -cne 'generated_unchanged_untranslated' })
+    foreach ($counts in @($localizationManifest.counts, $state.localizationWorkset.counts, $workset.counts)) {
+        if (@($counts.Keys | Where-Object { [string]$_ -cnotin $classificationNames }).Count -gt 0 -or
+            @($requiredClassificationNames | Where-Object { -not $counts.Contains($_) }).Count -gt 0) {
+            throw 'Schema 15 localization classification counts are malformed.'
+        }
     }
     foreach ($name in $classificationNames) {
-        if (-not $localizationManifest.counts.Contains($name) -or -not $state.localizationWorkset.counts.Contains($name) -or
-            [int]$localizationManifest.counts[$name] -ne [int]$workset.counts[$name] -or
-            [int]$state.localizationWorkset.counts[$name] -ne [int]$workset.counts[$name]) {
+        $manifestCount = if ($localizationManifest.counts.Contains($name)) { [int]$localizationManifest.counts[$name] } else { 0 }
+        $stateCount = if ($state.localizationWorkset.counts.Contains($name)) { [int]$state.localizationWorkset.counts[$name] } else { 0 }
+        $worksetCount = if ($workset.counts.Contains($name)) { [int]$workset.counts[$name] } else { 0 }
+        if ($manifestCount -ne $worksetCount -or $stateCount -ne $worksetCount) {
             throw "Schema 15 localization classification count binding changed: $name"
         }
     }
@@ -1962,7 +1968,11 @@ Add-ValidationCheck -Name 'localization-workset-boundary' -Action {
                 ExpectedMainFileId = [long]$nexus.mainFileId
             }
         }
-        $receiptVerification = & $receiptVerifier -LuaJitPath $LuaJitPath -LuaJitReceiptPath $LuaJitReceiptPath -WorksetPath $worksetPath -NewPath $newPath -MergedPath $mergedPath -RunRoot ([string]$state.runRoot) -RepositoryRoot ([string]$state.repositoryRoot) -ExpectedBaseOid ([string]$chain.c0Oid) -ExpectedUpstreamOid ([string]$chain.c2Oid) -ExpectedModRelativePath ([string]$state.modRelativePath) @terminologyParameters -HeartbeatAction $HeartbeatAction -PassThru
+        $receiptVerification = & $receiptVerifier -LuaJitPath $LuaJitPath -LuaJitReceiptPath $LuaJitReceiptPath -GameSourceRoot $GameSourceRoot `
+            -WorksetPath $worksetPath -NewPath $newPath -MergedPath $mergedPath -RunRoot ([string]$state.runRoot) `
+            -RepositoryRoot ([string]$state.repositoryRoot) -ExpectedBaseOid ([string]$chain.c0Oid) `
+            -ExpectedUpstreamOid ([string]$chain.c2Oid) -ExpectedModRelativePath ([string]$state.modRelativePath) `
+            @terminologyParameters -HeartbeatAction $HeartbeatAction -PassThru
         if (-not [string]::Equals($receiptVerification.result, 'passed')) { throw 'Independent localization apply receipt verification failed.' }
         if ($terminologyParameters.Count -gt 0 -and
             -not [string]::Equals([string]$receiptVerification.terminologyCorrection.requestSha256, [string]$state.localizationWorkset.terminologyRequest.sha256)) {
