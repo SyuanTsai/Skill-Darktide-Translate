@@ -1,0 +1,53 @@
+{
+  "luaJitSha256": "a37113849fb56ad62db727a252bcd02abfd5a2ae8b1bbec6216ac2ee535f99ea",
+  "functions": [
+    {
+      "name": "math.deg",
+      "library": "math",
+      "source": "deg",
+      "lineDefined": -1
+    },
+    {
+      "name": "math.rad",
+      "library": "math",
+      "source": "rad",
+      "lineDefined": -1
+    },
+    {
+      "name": "string.len",
+      "library": "string",
+      "source": "len",
+      "lineDefined": -1
+    },
+    {
+      "name": "table.foreach",
+      "library": "table",
+      "source": "foreach",
+      "lineDefined": -1
+    },
+    {
+      "name": "table.foreachi",
+      "library": "table",
+      "source": "foreachi",
+      "lineDefined": -1
+    },
+    {
+      "name": "table.getn",
+      "library": "table",
+      "source": "getn",
+      "lineDefined": -1
+    },
+    {
+      "name": "table.move",
+      "library": "table",
+      "source": "move",
+      "lineDefined": -1
+    },
+    {
+      "name": "table.remove",
+      "library": "table",
+      "source": "remove",
+      "lineDefined": -1
+    }
+  ]
+}

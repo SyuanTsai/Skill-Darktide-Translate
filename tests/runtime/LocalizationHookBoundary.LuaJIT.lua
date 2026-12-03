@@ -22,7 +22,7 @@ assert(tonumber(empiricalCount) * tonumber(interval) == 500000000,
     "the private empirical instruction budget must remain 500 million")
 
 local setup = [[
-local driverInternalFunctions, gameFunctionOwners, mainFunctions = {}, {}, {}
+local driverInternalFunctions, trustedBuiltins, gameFunctionOwners, mainFunctions = {}, {}, {}, {}
 local mainChunkOwner = {}
 local chunkSourceOwners = { ["@hook-boundary-test"] = "game" }
 local lastGuestModule, lastGuestFunction, activeGameModule = nil, nil, "game"

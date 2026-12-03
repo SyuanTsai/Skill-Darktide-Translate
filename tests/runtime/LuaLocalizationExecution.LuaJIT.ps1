@@ -74,6 +74,7 @@ if ($SelfTest) {
     . (Join-Path $PSScriptRoot '../LocalizationFix11Cases.ps1')
     . (Join-Path $PSScriptRoot '../LocalizationFix12Cases.ps1')
     . (Join-Path $PSScriptRoot '../LocalizationFix15Cases.ps1')
+    . (Join-Path $PSScriptRoot '../LocalizationFix15bCases.ps1')
     $gameSourceRoot = Join-Path $PSScriptRoot '../fixtures/game-source'
     $gameSourcePin = Get-Content -LiteralPath (Join-Path $PSScriptRoot '../fixtures/game-source-pin.json') -Raw |
         ConvertFrom-Json -AsHashtable
@@ -163,6 +164,21 @@ if ($SelfTest) {
         $run = Invoke-LuaLocalizationExecution -Bytes $source -Sideloads @($binding) -GameSourceRoot $harness.root @runtime
         Assert-RuntimeBeExactly ($run.succeeded) $false
         Assert-RuntimeBeExactly ($run.blockers[0].code) 'execution_game_callback_rejected'
+    }
+
+    foreach ($case in @(Get-LocalizationFix15bCases)) {
+        Invoke-RuntimeCase ("InterT743Fix15b_$($case.name)") {
+            $harness = New-SyntheticGameSourceRoot $case.modules
+            if ($case.ContainsKey('exportScalar') -and $case.exportScalar) { Set-LocalizationFix12Pin $harness.pin $case }
+            $run = Run-GameSourceLua $case.source $harness.root $harness.pin
+            $success = $case.ContainsKey('success') -and $case.success
+            if ($run.succeeded -ne $success) { throw "$($case.name): $($run.blockers | ConvertTo-Json -Compress)" }
+            if ($success) { Assert-RuntimeBeExactly ($run.output.units['return/entry'].en) $case.value }
+            else {
+                Assert-RuntimeBeExactly ($run.blockers[0].code) $case.code
+                if ($case.ContainsKey('key')) { Assert-RuntimeBeExactly ($run.blockers[0].key) $case.key }
+            }
+        }
     }
 
     foreach ($case in @(Get-LocalizationFix15Cases)) {
@@ -1358,6 +1374,10 @@ if ($RegenerateFixtures) {
     $coverageData.ExecutionFixtureRecords = $records
     $inventoryCapture = [ordered]@{}
     $coverageData.ExecutionStringInventoryCapture = $inventoryCapture
+    $builtinInventoryCapture = [ordered]@{}
+    $coverageData.ExecutionBuiltinInventoryCapture = $builtinInventoryCapture
+    $builtinProbeCapture = [ordered]@{}
+    $coverageData.ExecutionBuiltinProbeCapture = $builtinProbeCapture
 }
 $config = New-PesterConfiguration
 $config.Run.Container = @(
@@ -1376,6 +1396,8 @@ if ($result.Result -cne 'Passed' -or $result.PassedCount -eq 0 -or $result.Skipp
 if ($RegenerateFixtures) {
     if ($records.Count -eq 0) { throw 'Fixture capture produced no execution results.' }
     if ($inventoryCapture.Count -eq 0) { throw 'Fixture capture produced no LuaJIT string inventory.' }
+    if ($builtinInventoryCapture.Count -eq 0) { throw 'Fixture capture produced no LuaJIT builtin inventory.' }
+    if ($builtinProbeCapture.Count -eq 0) { throw 'Fixture capture produced no LuaJIT builtin host probes.' }
     $driver = Join-Path $scripts '../assets/localization-exec-driver.lua'
     $fixture = [ordered]@{
         schemaVersion = 1
@@ -1389,6 +1411,12 @@ if ($RegenerateFixtures) {
     $inventoryPath = Join-Path $PSScriptRoot '../fixtures/localization-execution/string-library-recorded.json'
     $inventoryJson = (ConvertTo-Json -InputObject $inventoryCapture -Depth 8).Replace("`r`n", "`n")
     [IO.File]::WriteAllText($inventoryPath, $inventoryJson + [char]10)
+    $builtinInventoryPath = Join-Path $PSScriptRoot '../fixtures/localization-execution/lua-builtins-recorded.json'
+    $builtinInventoryJson = (ConvertTo-Json -InputObject $builtinInventoryCapture -Depth 8).Replace("`r`n", "`n")
+    [IO.File]::WriteAllText($builtinInventoryPath, $builtinInventoryJson + [char]10)
+    $builtinProbePath = Join-Path $PSScriptRoot '../fixtures/localization-execution/lua-builtins-probes-recorded.json'
+    $builtinProbeJson = (ConvertTo-Json -InputObject $builtinProbeCapture -Depth 8).Replace("`r`n", "`n")
+    [IO.File]::WriteAllText($builtinProbePath, $builtinProbeJson + [char]10)
     Write-Host "Recorded $($records.Count) input/packet results from verified LuaJIT."
 }
 if ($SelfTest -and $script:syntheticGameSourceRoots) {

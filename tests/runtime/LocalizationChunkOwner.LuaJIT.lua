@@ -10,7 +10,7 @@ local last = "end; registerInternalFunction(inheritGuestOwner)"
 local finish = assert(driver:find(last, first, true))
 local resolver = driver:sub(first, finish + #last - 1)
 local setup = [[
-local driverInternalFunctions, gameFunctionOwners, mainFunctions = {}, {}, {}
+local driverInternalFunctions, trustedBuiltins, gameFunctionOwners, mainFunctions = {}, {[table.remove]=true}, {}, {}
 local mainChunkSource = "@localization:main"
 local mainChunkOwner = {}
 local chunkSourceOwners = { ["@game:1"] = "a/b", ["@game:10"] = "a/b.lua", [mainChunkSource] = mainChunkOwner }
@@ -25,6 +25,12 @@ end
 local unknown = closure("@game:unknown")
 local ok, err = pcall(inheritGuestOwner, unknown, 1)
 assert(not ok and err == "execution_invalid_binding:guest_function_source", "unknown chunk did not fail closed: " .. tostring(err))
+local builtinSource = assert(debug.getinfo(table.remove, "S")).source
+local impostor = closure(builtinSource)
+assert(debug.getinfo(impostor, "S").source == builtinSource and impostor ~= table.remove)
+ok, err = pcall(inheritGuestOwner, impostor)
+assert(not ok and err == "execution_invalid_binding:guest_function_source", "builtin source impersonation passed: " .. tostring(err))
+assert(inheritGuestOwner(table.remove) == nil and not gameFunctionOwners[table.remove] and not mainFunctions[table.remove])
 local a, b, main = closure("@game:1"), closure("@game:10"), closure("@localization:main")
 assert(inheritGuestOwner(a, 1) == "a/b")
 assert(inheritGuestOwner(b, 1) == "a/b.lua")

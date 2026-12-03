@@ -14,6 +14,14 @@ local function registerInternalFunction(fn)
     return fn
 end
 driverInternalFunctions[registerInternalFunction] = true
+-- The pinned LuaJIT implements these native library members in Lua bytecode.
+-- Capture their actual identities before running any guest code. They are not
+-- driver helpers: only guest-owner resolution treats them specially.
+local trustedBuiltins = {}
+for _, fn in pairs({math.deg, math.rad, string.len, table.foreach, table.foreachi,
+                    table.getn, table.move, table.remove}) do
+    trustedBuiltins[fn] = true
+end
 local violation
 local verificationEvidence
 local verifyingPureCall = false
@@ -370,7 +378,7 @@ local function run()
     local gameCallPreviousPure = {}
     local lastGuestModule, lastGuestFunction
     local function inheritGuestOwner(fn)
-        if driverInternalFunctions[fn] then return nil end
+        if driverInternalFunctions[fn] or trustedBuiltins[fn] then return nil end
         local owner = gameFunctionOwners[fn]
         if owner or mainFunctions[fn] then return owner end
         local info = debug.getinfo(fn, "S")
@@ -391,14 +399,37 @@ local function run()
             local info = debug.getinfo(level, "Sf")
             if not info then return activeGameModule end
             if info.what == "Lua" and not driverInternalFunctions[info.func] then
-                return inheritGuestOwner(info.func)
+                local owner = inheritGuestOwner(info.func)
+                if owner or mainFunctions[info.func] then return owner end
             end
             level = level + 1
         end
     end; registerInternalFunction(currentReadModule)
+    -- A guest tail call can discard its frame before a bytecode builtin
+    -- returns. At the binding boundary, restore the remaining guest caller;
+    -- inheritGuestOwner still rejects every unregistered unknown function.
+    local function restoreGuestCallerAfterBuiltin()
+        if not activeGameModule then return end
+        local level = 2
+        while true do
+            local info = debug.getinfo(level, "Sf")
+            if not info then return end
+            if (info.what == "Lua" or (info.what == "main" and
+                (gameFunctionOwners[info.func] or mainFunctions[info.func]))) and
+                not driverInternalFunctions[info.func] then
+                local owner = inheritGuestOwner(info.func)
+                if owner or mainFunctions[info.func] then
+                    lastGuestModule, lastGuestFunction = owner, info.func
+                    return
+                end
+            end
+            level = level + 1
+        end
+    end; registerInternalFunction(restoreGuestCallerAfterBuiltin)
     -- Neither cache side should keep an otherwise unreachable returned table alive.
     local gameProxies = setmetatable({}, {__mode="kv"})
     local gameProxyRecords = setmetatable({}, {__mode="k"})
+    local gameArgumentProxyCopies = setmetatable({}, {__mode="k"})
     local function checkProxyArguments(...)
         for i = 1, select("#", ...) do
             local record = gameProxyRecords[select(i, ...)]
@@ -960,7 +991,7 @@ local function run()
         local proxy = gameProxyRecords[value]
         if proxy then
             checkAbsentGameTaint(proxy.source)
-            value, gameData = proxy.source, true
+            value, gameData = proxy.source, proxy.label
         end
         local kind = type(value)
         if kind == "function" then fail("execution_game_callback_rejected") end
@@ -969,9 +1000,13 @@ local function run()
             fail("execution_game_callback_rejected")
         end
         if active[value] then fail("execution_game_callback_rejected") end
-        if copied[value] then return copied[value] end
+        if copied[value] then
+            if gameData then gameArgumentProxyCopies[copied[value]] = gameData end
+            return copied[value]
+        end
         local result = {}
         copied[value] = result
+        if gameData then gameArgumentProxyCopies[result] = gameData end
         active[value] = true
         for key, child in next, value do
             if nodes[key] then fail("execution_symbol_to_game_function") end
@@ -1238,6 +1273,11 @@ local function run()
                     return step(...)
                 end)
             end
+            if activeGameModule and k == "len" then
+                local result = pack(fn(...))
+                restoreGuestCallerAfterBuiltin()
+                return unpackValues(result, 1, result.n)
+            end
             return fn(...)
         end)
     end
@@ -1281,6 +1321,11 @@ local function run()
         if k ~= "random" and k ~= "randomseed" then
             safeMathValues[k] = type(v) == "function" and registerInternalFunction(function(...)
                 checkProxyArguments(...)
+                if activeGameModule and (k == "deg" or k == "rad") then
+                    local result = pack(v(...))
+                    restoreGuestCallerAfterBuiltin()
+                    return unpackValues(result, 1, result.n)
+                end
                 return v(...)
             end) or v
         end
@@ -1324,6 +1369,12 @@ local function run()
             if mutators[k] and gameProxyRecords[destination] then
                 fail("execution_game_data_mutated", gameProxyRecords[destination].label)
             end
+            -- These LuaJIT bytecode mutators can now execute in a game call.
+            -- A copy originating in a game proxy remains protected at the
+            -- write boundary; ordinary argument copies keep their old checks.
+            if (k == "remove" or k == "move") and gameArgumentProxyCopies[destination] then
+                fail("execution_game_data_mutated", gameArgumentProxyCopies[destination])
+            end
             local record = gameProxyRecords[target]
             if k == "concat" and record then
                 local args = pack(...)
@@ -1332,6 +1383,11 @@ local function run()
                 end
                 args[1] = record.source
                 return v(unpackValues(args, 1, args.n))
+            end
+            if activeGameModule and (k == "foreach" or k == "foreachi" or k == "getn" or k == "move" or k == "remove") then
+                local result = pack(original(...))
+                restoreGuestCallerAfterBuiltin()
+                return unpackValues(result, 1, result.n)
             end
             return original(...)
         end)
@@ -1696,7 +1752,7 @@ local function run()
             return
         end
         local current = debug.getinfo(2, "Sf")
-        if current and current.what == "Lua" then
+        if current and current.what == "Lua" and not trustedBuiltins[current.func] then
             if event == "call" and not driverInternalFunctions[current.func] then
                 lastGuestModule = inheritGuestOwner(current.func)
                 lastGuestFunction = current.func
@@ -1708,7 +1764,7 @@ local function run()
                 while true do
                     local caller = debug.getinfo(level, "Sf")
                     if not caller then break end
-                    if caller.what == "Lua" and not driverInternalFunctions[caller.func] then
+                    if caller.what == "Lua" and not driverInternalFunctions[caller.func] and not trustedBuiltins[caller.func] then
                         lastGuestModule = inheritGuestOwner(caller.func)
                         lastGuestFunction = caller.func
                         break
@@ -1719,7 +1775,7 @@ local function run()
                 -- A tail-returned metamethod can discard the guest frame
                 -- without a separate guest return event in LuaJIT.
                 local caller = debug.getinfo(3, "Sf")
-                if caller and caller.what == "Lua" and not driverInternalFunctions[caller.func] then
+                if caller and caller.what == "Lua" and not driverInternalFunctions[caller.func] and not trustedBuiltins[caller.func] then
                     lastGuestModule = inheritGuestOwner(caller.func)
                     lastGuestFunction = caller.func
                 end

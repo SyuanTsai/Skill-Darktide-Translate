@@ -74,6 +74,27 @@ has one defined purpose:
   reads do not inherit a guest reader left by a tail call. A main `require`
   therefore receives the usual read-only proxy, and a main `rawget` follows the
   main-chunk rules.
+  Before guest execution, the driver captures the function identities of the
+  pinned LuaJIT's Lua-bytecode standard-library builtins in a separate
+  `trustedBuiltins` set. Owner resolution and hook reader tracking skip only
+  these exact functions; their source names and line numbers do not confer
+  trust. Guest callbacks called by a builtin are still resolved normally, and
+  every other unknown function source still fails closed. Builtins are not
+  registered as driver helpers and retain the ordinary taint traversal and
+  proxy-argument checks. Their existing `math`, `string`, and `table` bindings
+  remain wrapped; no additional member is exposed. When one of these bindings
+  returns to game code after a guest tail call, the binding restores the
+  remaining guest caller using registered function identities and the same
+  fail-closed owner resolver. Registered module chunks can appear as `main`
+  frames in LuaJIT and are recognized by identity. A `table.remove` or
+  `table.move` write to a game proxy or a copy of one passed to a game call
+  fails immediately as `execution_game_data_mutated`.
+  `tests/fixtures/localization-execution/lua-builtins-inventory.json` records
+  the reviewed native functions, their guest bindings and debug metadata. The
+  LuaJIT runtime test enumerates reachable standard-library tables before any
+  guest runs and compares the complete inventory and executable SHA-256; CI
+  without LuaJIT replays the SHA-bound recorded inventory. The inventory also
+  requires a normal-use test for every exposed member.
   The driver assigns each game module a unique `@game:` chunk name and records
   its exact name-to-module mapping. Main and sideload chunks use a separate
   driver-assigned name registered as main. An unknown source fails closed as

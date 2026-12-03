@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "driverSha256": "9f086389f928964b4544929d88d386df8a1be95f332b3a9e08246143f67ab828",
+  "driverSha256": "b873895bf131c06d47323345d44f1a2d44d26fd635b6c4032f375c3541af1046",
   "results": {
     "005697d825efa898fc8ba84272731bb171a251433edbe997f3a93cf402e6de00/41c49cdf9d6dc64a78a539414ae874ee45f69bda6b50670a39b90b2f1e7dbfe8": {
       "failure": "execution_unsupported_call:mod:localize"
@@ -417,6 +417,9 @@
         }
       },
       "sha256": "728cc0f762a9494f46823ce23ceff67c04883d3ee50f8a36e90813855d6ab879"
+    },
+    "095e456a98f64c05f3835f46b1579bf5f09ceadae321a1e5d9566f399623d7ef/eebc57526fec2469b5c4fb0e99617f592968a7811824b78b111bac40a18f06bd": {
+      "failure": "execution_absent_engine_global:Pad1"
     },
     "09ea8c653729abdc9b88678ad6f9e5f2c2e9aaafa050435e1febd421afa6a51a/3a0cbbfe444e578af2464b8a5a5ba694af94f9f2ab18a1437a1bd1f95fd4c965": {
       "data": {
@@ -844,6 +847,9 @@
     "13cd1a3490ce61665d26e688959bca258036d780e655df0c9647b7d9a8fe204c/eafaf997bbe93280c5c49702a1558d502c478bad6d2f51cef3da53cfeddf8f98": {
       "failure": "execution_unsupported_require:xpcall"
     },
+    "13f4b1bb35f30dbcfdb9ad6ef0f263d04229fd11816dda853fe9322623a424cb/8490d861450d956996dab369caee1912b3b52a16444b450a08b32bf1b18061e6": {
+      "failure": "execution_game_data_mutated:scripts/testmods/fix15b_data.lua.events[1]"
+    },
     "14386c4117c35cefd4b9579cdbc6758661ad2d98aa6de21fd76b47f9475cc9e6/de6a04e242a731999b2eb73a318a54d3d6e347121936eedf6330703021374614": {
       "failure": "execution_absent_engine_global:Pad1"
     },
@@ -1132,6 +1138,9 @@
         }
       },
       "sha256": "db7f6927becb6ad9a7c82b7c1c08dd56050031376d1c313eea2385716cfef52b"
+    },
+    "151a63895cfa3a013734a6c4281ca7b95cb3decf263cabdb8cdc875e4570cab1/738fc894674f12e433a85876670665158e59fe236cad6674127529311cb1ae64": {
+      "failure": "execution_absent_engine_global:Pad1"
     },
     "155e9f803aecb0b9cf9f780352c735dcbaa89126b8d1806c447260302ac14e8a/cf124cef22d5794b27b3ccb29f217604c1f0fb29e49549c8a48b012941c19205": {
       "failure": "execution_game_data_mutated:scripts/testmods/freeze_fix8.lua.extra"
@@ -1499,6 +1508,9 @@
     },
     "1e27038e1e8f2ca343f4c453b495e2e04e5d87456dec16a06686e5aef58f5049/ceb2ebe9b7c9b2201fa9344683621e46b551ef7e5ee3aee2e421305370186907": {
       "failure": "execution_unsupported_call:Application.create_color"
+    },
+    "1ef12bae0c7f1ee9718d4ad1f4b14015cfd27a67102aac33b1b52bf32bb25ee4/d1a7ffaafe46d1227488ec7c1ba933fd4fe61b8a8aacdf86cdd559853f17d55e": {
+      "failure": "execution_absent_engine_global:Pad1"
     },
     "1f3bf14adb3cecef3e1768556b36c07229a7fbb23bd376324e85aaa2710adf1c/e2e4f05b7ebbd039a1cc99b98c2ce108c384ae714785bc1a6301e4612f8bb278": {
       "failure": "execution_unbound_global:load"
@@ -2257,6 +2269,84 @@
     },
     "2c2939de764570de9fd75fd4d096f027e4306fd0d3bf6363cc5167a851e003b9/3f244a4cc994086e3981ea2da798c8d77b7467796bf7fb89c081de72a70f10f5": {
       "failure": "execution_absent_engine_global:Pad1"
+    },
+    "2c570bf080f37a59ecbb2c4d02d767740696d6d4cf19d3f8149688edb51d09ac/a223d3bea592e7925425dc8c581e90b1dadc1c36dfd40bcfb5174c627e5d009e": {
+      "data": {
+        "units": {
+          "return/entry": {
+            "en": "1:2,3"
+          }
+        },
+        "globalStrings": {},
+        "constructionUnits": {
+          "return/entry": {}
+        },
+        "constructionGlobalStrings": {},
+        "calls": [
+          "require(scripts/foundation/utilities/error)"
+        ],
+        "symbolCount": 0,
+        "loadedSideloads": [],
+        "generatedKeyWrites": [],
+        "gameSource": {
+          "commit": "synthetic-test-fixture",
+          "files": [
+            {
+              "path": "scripts/foundation/utilities/string.lua",
+              "sha256": "3e3fd78ab9b1c5e46100b67ae4a7fb1f0b0c373be7f0468774901566cefd4a79"
+            },
+            {
+              "path": "scripts/foundation/utilities/color.lua",
+              "sha256": "025125c819852c755fb35005710ec918964648369f9974779e515c4e2fb9d7d3"
+            },
+            {
+              "path": "scripts/foundation/utilities/error.lua",
+              "sha256": "f9429518d4fb32eea5649a264cbf8f518869296fd408389f2e6bf204c835ccd5"
+            }
+          ]
+        }
+      },
+      "sha256": "eda7ba6d1cfdd478720892f69b1608c1369c9784b229766273e7490a3e05db6e"
+    },
+    "2c570bf080f37a59ecbb2c4d02d767740696d6d4cf19d3f8149688edb51d09ac/e7edc387bce218d291e2b87f25a795e40189299bc84b0721fe5879e1bd7d7f67": {
+      "data": {
+        "units": {
+          "return/entry": {
+            "en": "1:2,3"
+          }
+        },
+        "globalStrings": {},
+        "constructionUnits": {
+          "return/entry": {
+            "en": "1:2,3"
+          }
+        },
+        "constructionGlobalStrings": {},
+        "calls": [
+          "require(scripts/foundation/utilities/error)"
+        ],
+        "symbolCount": 0,
+        "loadedSideloads": [],
+        "generatedKeyWrites": [],
+        "gameSource": {
+          "commit": "synthetic-test-fixture",
+          "files": [
+            {
+              "path": "scripts/foundation/utilities/string.lua",
+              "sha256": "3e3fd78ab9b1c5e46100b67ae4a7fb1f0b0c373be7f0468774901566cefd4a79"
+            },
+            {
+              "path": "scripts/foundation/utilities/color.lua",
+              "sha256": "025125c819852c755fb35005710ec918964648369f9974779e515c4e2fb9d7d3"
+            },
+            {
+              "path": "scripts/foundation/utilities/error.lua",
+              "sha256": "f9429518d4fb32eea5649a264cbf8f518869296fd408389f2e6bf204c835ccd5"
+            }
+          ]
+        }
+      },
+      "sha256": "cb5dcad76de94047ece8de37dba8b8f686ef6bdecb97be4c7eaef2cf09cb90c4"
     },
     "2c663c5888ebe77b9bb9d618504a01cd21aeaa96b9edf2717aaa36e3d0fe3fab/528ebad91048c2ab59f2615c71ba1c2329b3a114d3a5cd76213afb05f5ac3719": {
       "failure": "execution_absent_engine_global:Pad1"
@@ -9317,6 +9407,9 @@
     "3c9257657b092374a09e9550363d15992978ea1507b8066be9d182b5d7985dbb/2ce8fdf4bbf82856c3c502dedd20e1f5b4a88eda2a81ce2f7859da3481e99d7d": {
       "failure": "execution_unsupported_call:ipairs"
     },
+    "3ca8fd15ac7dfa2c1786d34f37eda59bec8264053f0c55c5c2d9873c1085b65a/e2793744bd46d4b4d77abc8885054a95d87680a146f0ca371774acbe05927f18": {
+      "failure": "execution_game_data_mutated:scripts/testmods/fix15b_data.lua.events[1]"
+    },
     "3df100f8d6deed8b5b94d8d65aebebbc7b4a6918724f2b2f7d4d9ba34379b4f2/0048c108c16131e450c4685ef0274065c7c0dcb93cc91a75dbea21690b7cc170": {
       "failure": "execution_unbound_global:load"
     },
@@ -9501,6 +9594,9 @@
     },
     "3f34f195df90eff5f3af1b1fb12c073cff0b19489e8fdb76bc36eb1eeab1386b/c1d85ba43b784d3fb74df66253c4b48f16f54be2ae3c84e631490ed1d8d5b288": {
       "failure": "execution_unsupported_call:rawget"
+    },
+    "3f91febe863d1efb415634bd11d88f62cb6f9d5fa3ac414bca032ef52206d866/5a1a4fce73ab7a6955697bc434ee91b4411dbbbf61fd047f9ebbef4fddd14b6d": {
+      "failure": "execution_game_data_mutated:scripts/testmods/fix15b_data.lua.events"
     },
     "3fae6713d5e55f19101d2afb8212113026d4f587c34fc9a5edba91ac63d76415/3ed89c54f480a17f102a442feae802c90a78b828b6aa2dbeeb2b10d34646ec72": {
       "data": {
@@ -9777,6 +9873,9 @@
     "47eb1bb1fef00e0576de016701b084f650b0371fa36656e0e4412ea4bdfa67b5/f39a0f55987bd51b6a9cbcf3846fa6a7b9149d8a4dd6b52cd6cee080fb9df34d": {
       "failure": "execution_absent_engine_global:Pad1"
     },
+    "47f1593c81516b7b120a88e916c56bb2b72503043802a95335acefe4688f8625/a363930d6622eeac7c4101c08d66e8004f89db364e183cf38134f9e76a95909a": {
+      "failure": "execution_absent_engine_global:Pad1"
+    },
     "49381658b09a7f669f587537d40630c219cba7425b248738fc95f9a1d76afe9b/0fd76fe5404c31c312599f299957d1336c0e6e7bf4bb74967467e2b45fa1b4a4": {
       "data": {
         "units": {
@@ -9841,6 +9940,710 @@
     },
     "49a93f198121ab98504e1f0c858541f62f4c725c44ad0ca7dd0e17701d008f2f/ae8ec10515209872b80068815848a1e80c5b5431f1e577622891c64d46fb8a7b": {
       "failure": "execution_unsupported_call:mod:localize"
+    },
+    "49d3dae7adc673375d85fecdab11c187141131dfb9428c53a9bcaf2ba59f5284/03825671e1befbc299f8254127515b76a5950e09218fcb5e5bdfb92c5f404772": {
+      "data": {
+        "units": {
+          "return/entry": {
+            "en": "1ok"
+          }
+        },
+        "globalStrings": {},
+        "constructionUnits": {
+          "return/entry": {}
+        },
+        "constructionGlobalStrings": {},
+        "calls": [
+          "require(scripts/foundation/utilities/error)",
+          "require(scripts/testmods/fix15b_builtin)"
+        ],
+        "symbolCount": 0,
+        "loadedSideloads": [],
+        "generatedKeyWrites": [],
+        "gameSource": {
+          "commit": "synthetic-test-fixture",
+          "files": [
+            {
+              "path": "scripts/foundation/utilities/string.lua",
+              "sha256": "3e3fd78ab9b1c5e46100b67ae4a7fb1f0b0c373be7f0468774901566cefd4a79"
+            },
+            {
+              "path": "scripts/foundation/utilities/color.lua",
+              "sha256": "025125c819852c755fb35005710ec918964648369f9974779e515c4e2fb9d7d3"
+            },
+            {
+              "path": "scripts/foundation/utilities/error.lua",
+              "sha256": "f9429518d4fb32eea5649a264cbf8f518869296fd408389f2e6bf204c835ccd5"
+            },
+            {
+              "path": "scripts/testmods/fix15b_builtin.lua",
+              "sha256": "f521bad35be65d95dee8f3c11827defd9f4b47aefebf6770408c87e21ef3ca5f"
+            }
+          ]
+        }
+      },
+      "sha256": "611d32a18f24f641b9a307d3b57ececbb411ce4926bb27c4c0a5fff4bab385e2"
+    },
+    "49d3dae7adc673375d85fecdab11c187141131dfb9428c53a9bcaf2ba59f5284/1180a6d3629cc8a9701200830fff46fe87cb4467897be3f4e236e162da24c234": {
+      "data": {
+        "units": {
+          "return/entry": {
+            "en": "3"
+          }
+        },
+        "globalStrings": {},
+        "constructionUnits": {
+          "return/entry": {
+            "en": "3"
+          }
+        },
+        "constructionGlobalStrings": {},
+        "calls": [
+          "require(scripts/foundation/utilities/error)",
+          "require(scripts/testmods/fix15b_builtin)"
+        ],
+        "symbolCount": 0,
+        "loadedSideloads": [],
+        "generatedKeyWrites": [],
+        "gameSource": {
+          "commit": "synthetic-test-fixture",
+          "files": [
+            {
+              "path": "scripts/foundation/utilities/string.lua",
+              "sha256": "3e3fd78ab9b1c5e46100b67ae4a7fb1f0b0c373be7f0468774901566cefd4a79"
+            },
+            {
+              "path": "scripts/foundation/utilities/color.lua",
+              "sha256": "025125c819852c755fb35005710ec918964648369f9974779e515c4e2fb9d7d3"
+            },
+            {
+              "path": "scripts/foundation/utilities/error.lua",
+              "sha256": "f9429518d4fb32eea5649a264cbf8f518869296fd408389f2e6bf204c835ccd5"
+            },
+            {
+              "path": "scripts/testmods/fix15b_builtin.lua",
+              "sha256": "1f8d14f82bdd0033f57bf7ff61d80307a139e6578f599f7b646eb9a21dbb3680"
+            }
+          ]
+        }
+      },
+      "sha256": "dd06ed03cda0f7085306a253e0948cb9d5478b8f7f731068f436d9e9d731a62d"
+    },
+    "49d3dae7adc673375d85fecdab11c187141131dfb9428c53a9bcaf2ba59f5284/2e994d9e9cdbcc6afbf3bcd48bddf8a279b32fce43b5c3dde7769155dfa6f73c": {
+      "data": {
+        "units": {
+          "return/entry": {
+            "en": "180"
+          }
+        },
+        "globalStrings": {},
+        "constructionUnits": {
+          "return/entry": {}
+        },
+        "constructionGlobalStrings": {},
+        "calls": [
+          "require(scripts/foundation/utilities/error)",
+          "require(scripts/testmods/fix15b_builtin)"
+        ],
+        "symbolCount": 0,
+        "loadedSideloads": [],
+        "generatedKeyWrites": [],
+        "gameSource": {
+          "commit": "synthetic-test-fixture",
+          "files": [
+            {
+              "path": "scripts/foundation/utilities/string.lua",
+              "sha256": "3e3fd78ab9b1c5e46100b67ae4a7fb1f0b0c373be7f0468774901566cefd4a79"
+            },
+            {
+              "path": "scripts/foundation/utilities/color.lua",
+              "sha256": "025125c819852c755fb35005710ec918964648369f9974779e515c4e2fb9d7d3"
+            },
+            {
+              "path": "scripts/foundation/utilities/error.lua",
+              "sha256": "f9429518d4fb32eea5649a264cbf8f518869296fd408389f2e6bf204c835ccd5"
+            },
+            {
+              "path": "scripts/testmods/fix15b_builtin.lua",
+              "sha256": "0dd13abbbf26a3560b5eb99e962f6c89e52ec1d516640dc79c45f4ef266148cc"
+            }
+          ]
+        }
+      },
+      "sha256": "b0d10400aeb1ed002d667610b121cc652e11ed192db4fc94a944bf0c2413e899"
+    },
+    "49d3dae7adc673375d85fecdab11c187141131dfb9428c53a9bcaf2ba59f5284/400f2add22694efd92e53fe119491854fc0c7504c1620ee7138ea36402994f8d": {
+      "data": {
+        "units": {
+          "return/entry": {
+            "en": "1ok"
+          }
+        },
+        "globalStrings": {},
+        "constructionUnits": {
+          "return/entry": {
+            "en": "1ok"
+          }
+        },
+        "constructionGlobalStrings": {},
+        "calls": [
+          "require(scripts/foundation/utilities/error)",
+          "require(scripts/testmods/fix15b_builtin)"
+        ],
+        "symbolCount": 0,
+        "loadedSideloads": [],
+        "generatedKeyWrites": [],
+        "gameSource": {
+          "commit": "synthetic-test-fixture",
+          "files": [
+            {
+              "path": "scripts/foundation/utilities/string.lua",
+              "sha256": "3e3fd78ab9b1c5e46100b67ae4a7fb1f0b0c373be7f0468774901566cefd4a79"
+            },
+            {
+              "path": "scripts/foundation/utilities/color.lua",
+              "sha256": "025125c819852c755fb35005710ec918964648369f9974779e515c4e2fb9d7d3"
+            },
+            {
+              "path": "scripts/foundation/utilities/error.lua",
+              "sha256": "f9429518d4fb32eea5649a264cbf8f518869296fd408389f2e6bf204c835ccd5"
+            },
+            {
+              "path": "scripts/testmods/fix15b_builtin.lua",
+              "sha256": "f521bad35be65d95dee8f3c11827defd9f4b47aefebf6770408c87e21ef3ca5f"
+            }
+          ]
+        }
+      },
+      "sha256": "aea58da06113d5bdaa5b5b8310bdc8a135da5e3b615ecb2af7bbf2091fcc2479"
+    },
+    "49d3dae7adc673375d85fecdab11c187141131dfb9428c53a9bcaf2ba59f5284/4d21de8f170a9d47dabaced9bc2f1e664af9981e97e57df0b1c87ea9de7c57c4": {
+      "data": {
+        "units": {
+          "return/entry": {
+            "en": "xok"
+          }
+        },
+        "globalStrings": {},
+        "constructionUnits": {
+          "return/entry": {}
+        },
+        "constructionGlobalStrings": {},
+        "calls": [
+          "require(scripts/foundation/utilities/error)",
+          "require(scripts/testmods/fix15b_builtin)"
+        ],
+        "symbolCount": 0,
+        "loadedSideloads": [],
+        "generatedKeyWrites": [],
+        "gameSource": {
+          "commit": "synthetic-test-fixture",
+          "files": [
+            {
+              "path": "scripts/foundation/utilities/string.lua",
+              "sha256": "3e3fd78ab9b1c5e46100b67ae4a7fb1f0b0c373be7f0468774901566cefd4a79"
+            },
+            {
+              "path": "scripts/foundation/utilities/color.lua",
+              "sha256": "025125c819852c755fb35005710ec918964648369f9974779e515c4e2fb9d7d3"
+            },
+            {
+              "path": "scripts/foundation/utilities/error.lua",
+              "sha256": "f9429518d4fb32eea5649a264cbf8f518869296fd408389f2e6bf204c835ccd5"
+            },
+            {
+              "path": "scripts/testmods/fix15b_builtin.lua",
+              "sha256": "c596cedc46d4cf308e61f0029a9f01deb82c1849f54d17b2ab207a1e3de83b64"
+            }
+          ]
+        }
+      },
+      "sha256": "7e9604941e28843c26e248494cfa211f70d7309b868d7fe1762b4fc8d90e8661"
+    },
+    "49d3dae7adc673375d85fecdab11c187141131dfb9428c53a9bcaf2ba59f5284/5dc8f86a37ff8379e9530c910b24f7addfd1965f2e774bd9e550ec24de87e0f2": {
+      "data": {
+        "units": {
+          "return/entry": {
+            "en": "1"
+          }
+        },
+        "globalStrings": {},
+        "constructionUnits": {
+          "return/entry": {
+            "en": "1"
+          }
+        },
+        "constructionGlobalStrings": {},
+        "calls": [
+          "require(scripts/foundation/utilities/error)",
+          "require(scripts/testmods/fix15b_builtin)"
+        ],
+        "symbolCount": 0,
+        "loadedSideloads": [],
+        "generatedKeyWrites": [],
+        "gameSource": {
+          "commit": "synthetic-test-fixture",
+          "files": [
+            {
+              "path": "scripts/foundation/utilities/string.lua",
+              "sha256": "3e3fd78ab9b1c5e46100b67ae4a7fb1f0b0c373be7f0468774901566cefd4a79"
+            },
+            {
+              "path": "scripts/foundation/utilities/color.lua",
+              "sha256": "025125c819852c755fb35005710ec918964648369f9974779e515c4e2fb9d7d3"
+            },
+            {
+              "path": "scripts/foundation/utilities/error.lua",
+              "sha256": "f9429518d4fb32eea5649a264cbf8f518869296fd408389f2e6bf204c835ccd5"
+            },
+            {
+              "path": "scripts/testmods/fix15b_builtin.lua",
+              "sha256": "3ee659d1d98d8b26e17748b5cc97d8993f9e45bbd171cee3b1e9aee5e2ead29d"
+            }
+          ]
+        }
+      },
+      "sha256": "9e18934c7ea655432021d857dc5ca023a33a1160a0e392c57329b5cb1d5906ed"
+    },
+    "49d3dae7adc673375d85fecdab11c187141131dfb9428c53a9bcaf2ba59f5284/6e9860ada779d2d58d21c12b523e68d39bb6b5c042bb2618382c0f324ef0477f": {
+      "data": {
+        "units": {
+          "return/entry": {
+            "en": "1"
+          }
+        },
+        "globalStrings": {},
+        "constructionUnits": {
+          "return/entry": {}
+        },
+        "constructionGlobalStrings": {},
+        "calls": [
+          "require(scripts/foundation/utilities/error)",
+          "require(scripts/testmods/fix15b_builtin)"
+        ],
+        "symbolCount": 0,
+        "loadedSideloads": [],
+        "generatedKeyWrites": [],
+        "gameSource": {
+          "commit": "synthetic-test-fixture",
+          "files": [
+            {
+              "path": "scripts/foundation/utilities/string.lua",
+              "sha256": "3e3fd78ab9b1c5e46100b67ae4a7fb1f0b0c373be7f0468774901566cefd4a79"
+            },
+            {
+              "path": "scripts/foundation/utilities/color.lua",
+              "sha256": "025125c819852c755fb35005710ec918964648369f9974779e515c4e2fb9d7d3"
+            },
+            {
+              "path": "scripts/foundation/utilities/error.lua",
+              "sha256": "f9429518d4fb32eea5649a264cbf8f518869296fd408389f2e6bf204c835ccd5"
+            },
+            {
+              "path": "scripts/testmods/fix15b_builtin.lua",
+              "sha256": "3ee659d1d98d8b26e17748b5cc97d8993f9e45bbd171cee3b1e9aee5e2ead29d"
+            }
+          ]
+        }
+      },
+      "sha256": "58b7625f6ed32c12d26e29fbbfca7e5d07aa5714e54b366cc82a637392f65c4a"
+    },
+    "49d3dae7adc673375d85fecdab11c187141131dfb9428c53a9bcaf2ba59f5284/715049aec99d7603b9d33dac254f8f01cf485df0e9fdf4a11d5430fe5171759a": {
+      "data": {
+        "units": {
+          "return/entry": {
+            "en": "xok"
+          }
+        },
+        "globalStrings": {},
+        "constructionUnits": {
+          "return/entry": {
+            "en": "xok"
+          }
+        },
+        "constructionGlobalStrings": {},
+        "calls": [
+          "require(scripts/foundation/utilities/error)",
+          "require(scripts/testmods/fix15b_builtin)"
+        ],
+        "symbolCount": 0,
+        "loadedSideloads": [],
+        "generatedKeyWrites": [],
+        "gameSource": {
+          "commit": "synthetic-test-fixture",
+          "files": [
+            {
+              "path": "scripts/foundation/utilities/string.lua",
+              "sha256": "3e3fd78ab9b1c5e46100b67ae4a7fb1f0b0c373be7f0468774901566cefd4a79"
+            },
+            {
+              "path": "scripts/foundation/utilities/color.lua",
+              "sha256": "025125c819852c755fb35005710ec918964648369f9974779e515c4e2fb9d7d3"
+            },
+            {
+              "path": "scripts/foundation/utilities/error.lua",
+              "sha256": "f9429518d4fb32eea5649a264cbf8f518869296fd408389f2e6bf204c835ccd5"
+            },
+            {
+              "path": "scripts/testmods/fix15b_builtin.lua",
+              "sha256": "c596cedc46d4cf308e61f0029a9f01deb82c1849f54d17b2ab207a1e3de83b64"
+            }
+          ]
+        }
+      },
+      "sha256": "524c95c9524df472f178cab5f36651ea729ad778f5d0997460439b6601d46a74"
+    },
+    "49d3dae7adc673375d85fecdab11c187141131dfb9428c53a9bcaf2ba59f5284/a802b23c92a516b8a8f5a4223b563b0bdd8d017aec828374583d4a22c6938178": {
+      "data": {
+        "units": {
+          "return/entry": {
+            "en": "1:2,3"
+          }
+        },
+        "globalStrings": {},
+        "constructionUnits": {
+          "return/entry": {
+            "en": "1:2,3"
+          }
+        },
+        "constructionGlobalStrings": {},
+        "calls": [
+          "require(scripts/foundation/utilities/error)",
+          "require(scripts/testmods/fix15b_builtin)"
+        ],
+        "symbolCount": 0,
+        "loadedSideloads": [],
+        "generatedKeyWrites": [],
+        "gameSource": {
+          "commit": "synthetic-test-fixture",
+          "files": [
+            {
+              "path": "scripts/foundation/utilities/string.lua",
+              "sha256": "3e3fd78ab9b1c5e46100b67ae4a7fb1f0b0c373be7f0468774901566cefd4a79"
+            },
+            {
+              "path": "scripts/foundation/utilities/color.lua",
+              "sha256": "025125c819852c755fb35005710ec918964648369f9974779e515c4e2fb9d7d3"
+            },
+            {
+              "path": "scripts/foundation/utilities/error.lua",
+              "sha256": "f9429518d4fb32eea5649a264cbf8f518869296fd408389f2e6bf204c835ccd5"
+            },
+            {
+              "path": "scripts/testmods/fix15b_builtin.lua",
+              "sha256": "19e0f3bbb6c42adb7e41cd77197a3d17eb555c796e56bfb01f7a507a5d4f6a30"
+            }
+          ]
+        }
+      },
+      "sha256": "9663653894d8d153c16f121ba89c043939690e314e9e042edf72a003393ea4e1"
+    },
+    "49d3dae7adc673375d85fecdab11c187141131dfb9428c53a9bcaf2ba59f5284/aa5b2f1c07b40d5e456012eef4b0c29db989e5b7cfc427fc76e11ecdb57ee9ec": {
+      "data": {
+        "units": {
+          "return/entry": {
+            "en": "3"
+          }
+        },
+        "globalStrings": {},
+        "constructionUnits": {
+          "return/entry": {
+            "en": "3"
+          }
+        },
+        "constructionGlobalStrings": {},
+        "calls": [
+          "require(scripts/foundation/utilities/error)",
+          "require(scripts/testmods/fix15b_builtin)"
+        ],
+        "symbolCount": 0,
+        "loadedSideloads": [],
+        "generatedKeyWrites": [],
+        "gameSource": {
+          "commit": "synthetic-test-fixture",
+          "files": [
+            {
+              "path": "scripts/foundation/utilities/string.lua",
+              "sha256": "3e3fd78ab9b1c5e46100b67ae4a7fb1f0b0c373be7f0468774901566cefd4a79"
+            },
+            {
+              "path": "scripts/foundation/utilities/color.lua",
+              "sha256": "025125c819852c755fb35005710ec918964648369f9974779e515c4e2fb9d7d3"
+            },
+            {
+              "path": "scripts/foundation/utilities/error.lua",
+              "sha256": "f9429518d4fb32eea5649a264cbf8f518869296fd408389f2e6bf204c835ccd5"
+            },
+            {
+              "path": "scripts/testmods/fix15b_builtin.lua",
+              "sha256": "e5ad037b49341ac4fe380e7b5567cdc109f3d68d1c5c326a4dd48bedb43a88a6"
+            }
+          ]
+        }
+      },
+      "sha256": "2cbf066e5d33562da71d306e954fca804733ea263e5620fa9a6df90f7fcf765c"
+    },
+    "49d3dae7adc673375d85fecdab11c187141131dfb9428c53a9bcaf2ba59f5284/b79a0f54324f6bdc26eb583bc01370d64946cf65ab40526bb98ea714c0e8b3dd": {
+      "data": {
+        "units": {
+          "return/entry": {
+            "en": "1,1,2"
+          }
+        },
+        "globalStrings": {},
+        "constructionUnits": {
+          "return/entry": {}
+        },
+        "constructionGlobalStrings": {},
+        "calls": [
+          "require(scripts/foundation/utilities/error)",
+          "require(scripts/testmods/fix15b_builtin)"
+        ],
+        "symbolCount": 0,
+        "loadedSideloads": [],
+        "generatedKeyWrites": [],
+        "gameSource": {
+          "commit": "synthetic-test-fixture",
+          "files": [
+            {
+              "path": "scripts/foundation/utilities/string.lua",
+              "sha256": "3e3fd78ab9b1c5e46100b67ae4a7fb1f0b0c373be7f0468774901566cefd4a79"
+            },
+            {
+              "path": "scripts/foundation/utilities/color.lua",
+              "sha256": "025125c819852c755fb35005710ec918964648369f9974779e515c4e2fb9d7d3"
+            },
+            {
+              "path": "scripts/foundation/utilities/error.lua",
+              "sha256": "f9429518d4fb32eea5649a264cbf8f518869296fd408389f2e6bf204c835ccd5"
+            },
+            {
+              "path": "scripts/testmods/fix15b_builtin.lua",
+              "sha256": "4c098ffc40d06fdaefa24d6ef2d29bb3d31d7641e68c6f79f65c88c6bace50d6"
+            }
+          ]
+        }
+      },
+      "sha256": "4348e1fe4917fde9c2239d425b730cdd452befc72c4436f52f2f8b5a50548c67"
+    },
+    "49d3dae7adc673375d85fecdab11c187141131dfb9428c53a9bcaf2ba59f5284/c084bb70f6b8bb5903515c399c9ddd39a52ec5576641d7b0b29e0a0ce8254301": {
+      "data": {
+        "units": {
+          "return/entry": {
+            "en": "3"
+          }
+        },
+        "globalStrings": {},
+        "constructionUnits": {
+          "return/entry": {}
+        },
+        "constructionGlobalStrings": {},
+        "calls": [
+          "require(scripts/foundation/utilities/error)",
+          "require(scripts/testmods/fix15b_builtin)"
+        ],
+        "symbolCount": 0,
+        "loadedSideloads": [],
+        "generatedKeyWrites": [],
+        "gameSource": {
+          "commit": "synthetic-test-fixture",
+          "files": [
+            {
+              "path": "scripts/foundation/utilities/string.lua",
+              "sha256": "3e3fd78ab9b1c5e46100b67ae4a7fb1f0b0c373be7f0468774901566cefd4a79"
+            },
+            {
+              "path": "scripts/foundation/utilities/color.lua",
+              "sha256": "025125c819852c755fb35005710ec918964648369f9974779e515c4e2fb9d7d3"
+            },
+            {
+              "path": "scripts/foundation/utilities/error.lua",
+              "sha256": "f9429518d4fb32eea5649a264cbf8f518869296fd408389f2e6bf204c835ccd5"
+            },
+            {
+              "path": "scripts/testmods/fix15b_builtin.lua",
+              "sha256": "e5ad037b49341ac4fe380e7b5567cdc109f3d68d1c5c326a4dd48bedb43a88a6"
+            }
+          ]
+        }
+      },
+      "sha256": "dfc8c24878044659002b305787a4bd6936a57b91e340e584912597cd3132c68a"
+    },
+    "49d3dae7adc673375d85fecdab11c187141131dfb9428c53a9bcaf2ba59f5284/cfcf24335d292c475f99a00181710520f42dce9e9670d14c05a9ff8c963816e5": {
+      "data": {
+        "units": {
+          "return/entry": {
+            "en": "1:2,3"
+          }
+        },
+        "globalStrings": {},
+        "constructionUnits": {
+          "return/entry": {}
+        },
+        "constructionGlobalStrings": {},
+        "calls": [
+          "require(scripts/foundation/utilities/error)",
+          "require(scripts/testmods/fix15b_builtin)"
+        ],
+        "symbolCount": 0,
+        "loadedSideloads": [],
+        "generatedKeyWrites": [],
+        "gameSource": {
+          "commit": "synthetic-test-fixture",
+          "files": [
+            {
+              "path": "scripts/foundation/utilities/string.lua",
+              "sha256": "3e3fd78ab9b1c5e46100b67ae4a7fb1f0b0c373be7f0468774901566cefd4a79"
+            },
+            {
+              "path": "scripts/foundation/utilities/color.lua",
+              "sha256": "025125c819852c755fb35005710ec918964648369f9974779e515c4e2fb9d7d3"
+            },
+            {
+              "path": "scripts/foundation/utilities/error.lua",
+              "sha256": "f9429518d4fb32eea5649a264cbf8f518869296fd408389f2e6bf204c835ccd5"
+            },
+            {
+              "path": "scripts/testmods/fix15b_builtin.lua",
+              "sha256": "19e0f3bbb6c42adb7e41cd77197a3d17eb555c796e56bfb01f7a507a5d4f6a30"
+            }
+          ]
+        }
+      },
+      "sha256": "f988d9532d6d2ec0cc5b0df9761710390d584b4236475866b821acffc1dcb2bc"
+    },
+    "49d3dae7adc673375d85fecdab11c187141131dfb9428c53a9bcaf2ba59f5284/d73e916abbdea8f55d050d86f55dbdb4087a9db1f1b05e22e900f5bd01bde1c6": {
+      "data": {
+        "units": {
+          "return/entry": {
+            "en": "3"
+          }
+        },
+        "globalStrings": {},
+        "constructionUnits": {
+          "return/entry": {}
+        },
+        "constructionGlobalStrings": {},
+        "calls": [
+          "require(scripts/foundation/utilities/error)",
+          "require(scripts/testmods/fix15b_builtin)"
+        ],
+        "symbolCount": 0,
+        "loadedSideloads": [],
+        "generatedKeyWrites": [],
+        "gameSource": {
+          "commit": "synthetic-test-fixture",
+          "files": [
+            {
+              "path": "scripts/foundation/utilities/string.lua",
+              "sha256": "3e3fd78ab9b1c5e46100b67ae4a7fb1f0b0c373be7f0468774901566cefd4a79"
+            },
+            {
+              "path": "scripts/foundation/utilities/color.lua",
+              "sha256": "025125c819852c755fb35005710ec918964648369f9974779e515c4e2fb9d7d3"
+            },
+            {
+              "path": "scripts/foundation/utilities/error.lua",
+              "sha256": "f9429518d4fb32eea5649a264cbf8f518869296fd408389f2e6bf204c835ccd5"
+            },
+            {
+              "path": "scripts/testmods/fix15b_builtin.lua",
+              "sha256": "1f8d14f82bdd0033f57bf7ff61d80307a139e6578f599f7b646eb9a21dbb3680"
+            }
+          ]
+        }
+      },
+      "sha256": "d26c8bc3d1e4606de5d038fbdcc32726a4d689f4c236c74234b3317c824edc90"
+    },
+    "49d3dae7adc673375d85fecdab11c187141131dfb9428c53a9bcaf2ba59f5284/dea1848790987b88e7fa61ff3465fc2a197e153aa45d2403f82ce01dc7d17e12": {
+      "data": {
+        "units": {
+          "return/entry": {
+            "en": "1,1,2"
+          }
+        },
+        "globalStrings": {},
+        "constructionUnits": {
+          "return/entry": {
+            "en": "1,1,2"
+          }
+        },
+        "constructionGlobalStrings": {},
+        "calls": [
+          "require(scripts/foundation/utilities/error)",
+          "require(scripts/testmods/fix15b_builtin)"
+        ],
+        "symbolCount": 0,
+        "loadedSideloads": [],
+        "generatedKeyWrites": [],
+        "gameSource": {
+          "commit": "synthetic-test-fixture",
+          "files": [
+            {
+              "path": "scripts/foundation/utilities/string.lua",
+              "sha256": "3e3fd78ab9b1c5e46100b67ae4a7fb1f0b0c373be7f0468774901566cefd4a79"
+            },
+            {
+              "path": "scripts/foundation/utilities/color.lua",
+              "sha256": "025125c819852c755fb35005710ec918964648369f9974779e515c4e2fb9d7d3"
+            },
+            {
+              "path": "scripts/foundation/utilities/error.lua",
+              "sha256": "f9429518d4fb32eea5649a264cbf8f518869296fd408389f2e6bf204c835ccd5"
+            },
+            {
+              "path": "scripts/testmods/fix15b_builtin.lua",
+              "sha256": "4c098ffc40d06fdaefa24d6ef2d29bb3d31d7641e68c6f79f65c88c6bace50d6"
+            }
+          ]
+        }
+      },
+      "sha256": "1054c7652fb6b3adde0390f35be1bea36b774c536041e7c0416756803f3d23e4"
+    },
+    "49d3dae7adc673375d85fecdab11c187141131dfb9428c53a9bcaf2ba59f5284/fd707074d2ce41ac6261140d60e8e447999dc88c539488e48bcd7a9e2ff20711": {
+      "data": {
+        "units": {
+          "return/entry": {
+            "en": "180"
+          }
+        },
+        "globalStrings": {},
+        "constructionUnits": {
+          "return/entry": {
+            "en": "180"
+          }
+        },
+        "constructionGlobalStrings": {},
+        "calls": [
+          "require(scripts/foundation/utilities/error)",
+          "require(scripts/testmods/fix15b_builtin)"
+        ],
+        "symbolCount": 0,
+        "loadedSideloads": [],
+        "generatedKeyWrites": [],
+        "gameSource": {
+          "commit": "synthetic-test-fixture",
+          "files": [
+            {
+              "path": "scripts/foundation/utilities/string.lua",
+              "sha256": "3e3fd78ab9b1c5e46100b67ae4a7fb1f0b0c373be7f0468774901566cefd4a79"
+            },
+            {
+              "path": "scripts/foundation/utilities/color.lua",
+              "sha256": "025125c819852c755fb35005710ec918964648369f9974779e515c4e2fb9d7d3"
+            },
+            {
+              "path": "scripts/foundation/utilities/error.lua",
+              "sha256": "f9429518d4fb32eea5649a264cbf8f518869296fd408389f2e6bf204c835ccd5"
+            },
+            {
+              "path": "scripts/testmods/fix15b_builtin.lua",
+              "sha256": "0dd13abbbf26a3560b5eb99e962f6c89e52ec1d516640dc79c45f4ef266148cc"
+            }
+          ]
+        }
+      },
+      "sha256": "52fd0aa1c954cdc4722b543e7bdc0d9eb096a41af5afc93740ec767e7330e6b3"
     },
     "49f9ce424f517ca1abefae0d56a0631352e3dac98c7e4a6134be2556759dc080/e7ece6afdd7f04ef42d88338e24bf8b16c2c15527e330410823afb60210474f4": {
       "data": {
@@ -10284,6 +11087,9 @@
     },
     "4edd53fd69e3de739e595ea92e829de7918ab394a404bc17fbfede9d848aa534/1d888342a9e0cb9493e8c5d7709d1419f7d695652351a46270d20414ae166c58": {
       "failure": "execution_unsupported_call:get_mod:optional"
+    },
+    "4edf83da81c89ec1468251cf84e358c9c558f3ad713439407ce6d03d29cd53f6/a72d0ec6665556f3093d5f5bb4661c8d1ef9e8ede5dc4f461d8ba2aa5aced1d3": {
+      "failure": "execution_absent_engine_global:Pad1"
     },
     "4ef16714f5cc86ad09c5e570dae86f3c44608d34b94a6a3bc07bb8602ef9e5b6/d2b2ec2547d4a090eb5a232c90df29fb14e88606b989ea2ce20d3a7baf0b9f77": {
       "failure": "execution_absent_engine_global:Pad1"
@@ -11307,6 +12113,9 @@
     "63f9569d5a603d436d949f372143b8024c5d257583d38dd497376513fa7ed1f8/39060f4fe62373041cb4ac515d3bdc4c8d4ab73c7cd8d2e5975f3259977c3889": {
       "failure": "execution_absent_engine_global:Pad1"
     },
+    "640cd99617b66825edb5ca57136e9190c32e8717d6713b2421205f5b1f52bc0e/ddaa47c1add05c24100eb9bbcace13db764abec0e0541269f3f0464bff050f92": {
+      "failure": "execution_absent_engine_global:Pad1"
+    },
     "6418a426a6b2e34aa4e409d378bf1f3e4dc1bfdc5157683fc61e1561a01cc139/a001facd9ec3fea024123b8b7b39666e27d0ce8a839159b15522fa2c8153e683": {
       "failure": "execution_game_argument_mutated:scripts/testmods/fix8b.lua.fill"
     },
@@ -11505,6 +12314,84 @@
     },
     "683e0ae368b44d98f3cea60ef8104f1666e76fdbb8cad0c0fb4d3eb7e2bf731c/65eb67e33d1f1d3ce7e4b517567d0c51a2637b901d611974f6ff226a94a43566": {
       "failure": "execution_game_data_mutated:Application.warning"
+    },
+    "6858b30d742c5ffd0aa3c79ca9dce92df3bb402c7dd1feb89e5f93e25705e22e/ad054cd7da8172ca677f7e231fd4753ab80fcf1f58bfed5ff9a81a789122aff4": {
+      "data": {
+        "units": {
+          "return/entry": {
+            "en": "3:1,2"
+          }
+        },
+        "globalStrings": {},
+        "constructionUnits": {
+          "return/entry": {
+            "en": "3:1,2"
+          }
+        },
+        "constructionGlobalStrings": {},
+        "calls": [
+          "require(scripts/foundation/utilities/error)"
+        ],
+        "symbolCount": 0,
+        "loadedSideloads": [],
+        "generatedKeyWrites": [],
+        "gameSource": {
+          "commit": "synthetic-test-fixture",
+          "files": [
+            {
+              "path": "scripts/foundation/utilities/string.lua",
+              "sha256": "3e3fd78ab9b1c5e46100b67ae4a7fb1f0b0c373be7f0468774901566cefd4a79"
+            },
+            {
+              "path": "scripts/foundation/utilities/color.lua",
+              "sha256": "025125c819852c755fb35005710ec918964648369f9974779e515c4e2fb9d7d3"
+            },
+            {
+              "path": "scripts/foundation/utilities/error.lua",
+              "sha256": "f9429518d4fb32eea5649a264cbf8f518869296fd408389f2e6bf204c835ccd5"
+            }
+          ]
+        }
+      },
+      "sha256": "d759286bd3411309037a173598b0ba480bef850a0b67e2cb678716da43fbb85f"
+    },
+    "6858b30d742c5ffd0aa3c79ca9dce92df3bb402c7dd1feb89e5f93e25705e22e/c266149b5761bb3fe55480df6ef4f91096b2dacbf7cd99e0bb3853b349a2afdd": {
+      "data": {
+        "units": {
+          "return/entry": {
+            "en": "3:1,2"
+          }
+        },
+        "globalStrings": {},
+        "constructionUnits": {
+          "return/entry": {}
+        },
+        "constructionGlobalStrings": {},
+        "calls": [
+          "require(scripts/foundation/utilities/error)"
+        ],
+        "symbolCount": 0,
+        "loadedSideloads": [],
+        "generatedKeyWrites": [],
+        "gameSource": {
+          "commit": "synthetic-test-fixture",
+          "files": [
+            {
+              "path": "scripts/foundation/utilities/string.lua",
+              "sha256": "3e3fd78ab9b1c5e46100b67ae4a7fb1f0b0c373be7f0468774901566cefd4a79"
+            },
+            {
+              "path": "scripts/foundation/utilities/color.lua",
+              "sha256": "025125c819852c755fb35005710ec918964648369f9974779e515c4e2fb9d7d3"
+            },
+            {
+              "path": "scripts/foundation/utilities/error.lua",
+              "sha256": "f9429518d4fb32eea5649a264cbf8f518869296fd408389f2e6bf204c835ccd5"
+            }
+          ]
+        }
+      },
+      "sha256": "5134cc4fe7ceada17954d786db8e27d7a1c4db3834789eafc66d825f2e8723ee"
     },
     "687aaa297684fa19ebc66f6e55d8447c7295d7b7e97aa396ca75b9d311dbd5f3/dd4ad05a6a5c9ca1a4de63a195176b77ca1ca629ba014cbaea5bfde5896f91c3": {
       "failure": "execution_game_data_mutated:scripts/testmods/proxy_suite.lua.list"
@@ -12457,6 +13344,9 @@
       },
       "sha256": "6a6521a208ba244e67718f2d46700b9fbd3b9debebfbe344b1717ee370894944"
     },
+    "71ca102c64404ff5e8d5e8969f529e78cd341169b791534056271b06e3b375f7/0a6641bd2970471c96b1908c1feb17b14b990fc84b88953aedb2dd2271d52a90": {
+      "failure": "execution_absent_engine_global:Pad1"
+    },
     "71f5287958236745307d55ae02ca3a03a5d7f18b4bf0a9e2f9e689aef2dedfb8/0f51a16c1414dd18134dd216bd8a01fb4f7d2423f11d23636b2098d529ff0686": {
       "data": {
         "units": {
@@ -12575,6 +13465,84 @@
         }
       },
       "sha256": "2b8b54e67d7c056a5b6ba45269b296979c8f83055eea43c2f8a90234ea2b1d99"
+    },
+    "73d3831d9183342c987f780ff6c13a6eb2adfc6a187edecde7ce54aef6be1fa6/1b4333dc9235f65051b09a5cf85d6e5aa3dc39ccb544d5f720ac5d47827e3762": {
+      "data": {
+        "units": {
+          "return/entry": {
+            "en": "1,1,2"
+          }
+        },
+        "globalStrings": {},
+        "constructionUnits": {
+          "return/entry": {
+            "en": "1,1,2"
+          }
+        },
+        "constructionGlobalStrings": {},
+        "calls": [
+          "require(scripts/foundation/utilities/error)"
+        ],
+        "symbolCount": 0,
+        "loadedSideloads": [],
+        "generatedKeyWrites": [],
+        "gameSource": {
+          "commit": "synthetic-test-fixture",
+          "files": [
+            {
+              "path": "scripts/foundation/utilities/string.lua",
+              "sha256": "3e3fd78ab9b1c5e46100b67ae4a7fb1f0b0c373be7f0468774901566cefd4a79"
+            },
+            {
+              "path": "scripts/foundation/utilities/color.lua",
+              "sha256": "025125c819852c755fb35005710ec918964648369f9974779e515c4e2fb9d7d3"
+            },
+            {
+              "path": "scripts/foundation/utilities/error.lua",
+              "sha256": "f9429518d4fb32eea5649a264cbf8f518869296fd408389f2e6bf204c835ccd5"
+            }
+          ]
+        }
+      },
+      "sha256": "29b02c74d839df53850fb73a8b853f120a2056cf0ba515e8a28bbf81cda7ab50"
+    },
+    "73d3831d9183342c987f780ff6c13a6eb2adfc6a187edecde7ce54aef6be1fa6/21f99cbc6a423c8b5fc977f4e032edebcb01c7fd0778a66b1a485837f9538af6": {
+      "data": {
+        "units": {
+          "return/entry": {
+            "en": "1,1,2"
+          }
+        },
+        "globalStrings": {},
+        "constructionUnits": {
+          "return/entry": {}
+        },
+        "constructionGlobalStrings": {},
+        "calls": [
+          "require(scripts/foundation/utilities/error)"
+        ],
+        "symbolCount": 0,
+        "loadedSideloads": [],
+        "generatedKeyWrites": [],
+        "gameSource": {
+          "commit": "synthetic-test-fixture",
+          "files": [
+            {
+              "path": "scripts/foundation/utilities/string.lua",
+              "sha256": "3e3fd78ab9b1c5e46100b67ae4a7fb1f0b0c373be7f0468774901566cefd4a79"
+            },
+            {
+              "path": "scripts/foundation/utilities/color.lua",
+              "sha256": "025125c819852c755fb35005710ec918964648369f9974779e515c4e2fb9d7d3"
+            },
+            {
+              "path": "scripts/foundation/utilities/error.lua",
+              "sha256": "f9429518d4fb32eea5649a264cbf8f518869296fd408389f2e6bf204c835ccd5"
+            }
+          ]
+        }
+      },
+      "sha256": "4755fb205eba3329a08416da6563f4d1b5d21df3b7d1cdfc223f5885ce31ccb8"
     },
     "7449fc1a42ce560d2d5aa52aeb74062378d0f6ba10cd24d96c9fa95ad770b1b0/03f9806ca40800a22a377a114f347b54fe57b69065fb4ac64a759e5a572755d8": {
       "failure": "execution_unsupported_require:xpcall"
@@ -12949,6 +13917,84 @@
         }
       },
       "sha256": "06d543776b1abf5a1bed8f28d113ee018c4b30b2bcc5389549d083022693aeb4"
+    },
+    "7a5d989d762b115830c5cc8ad4a7127faee57ca426aec358e568fad40116fc12/4e80403c5dbc79c7d9d43dc002920701832a34796cbec57d2374595ffe9ccf8c": {
+      "data": {
+        "units": {
+          "return/entry": {
+            "en": "nil:0"
+          }
+        },
+        "globalStrings": {},
+        "constructionUnits": {
+          "return/entry": {
+            "en": "nil:0"
+          }
+        },
+        "constructionGlobalStrings": {},
+        "calls": [
+          "require(scripts/foundation/utilities/error)"
+        ],
+        "symbolCount": 0,
+        "loadedSideloads": [],
+        "generatedKeyWrites": [],
+        "gameSource": {
+          "commit": "synthetic-test-fixture",
+          "files": [
+            {
+              "path": "scripts/foundation/utilities/string.lua",
+              "sha256": "3e3fd78ab9b1c5e46100b67ae4a7fb1f0b0c373be7f0468774901566cefd4a79"
+            },
+            {
+              "path": "scripts/foundation/utilities/color.lua",
+              "sha256": "025125c819852c755fb35005710ec918964648369f9974779e515c4e2fb9d7d3"
+            },
+            {
+              "path": "scripts/foundation/utilities/error.lua",
+              "sha256": "f9429518d4fb32eea5649a264cbf8f518869296fd408389f2e6bf204c835ccd5"
+            }
+          ]
+        }
+      },
+      "sha256": "f46da33cbcb51498ca0df763cbe126c9e389686070f003ec43a282599c44bcad"
+    },
+    "7a5d989d762b115830c5cc8ad4a7127faee57ca426aec358e568fad40116fc12/9af8cb0af02619e21f2658405d629760db0fabad246dc6585039c5b63b8a9635": {
+      "data": {
+        "units": {
+          "return/entry": {
+            "en": "nil:0"
+          }
+        },
+        "globalStrings": {},
+        "constructionUnits": {
+          "return/entry": {}
+        },
+        "constructionGlobalStrings": {},
+        "calls": [
+          "require(scripts/foundation/utilities/error)"
+        ],
+        "symbolCount": 0,
+        "loadedSideloads": [],
+        "generatedKeyWrites": [],
+        "gameSource": {
+          "commit": "synthetic-test-fixture",
+          "files": [
+            {
+              "path": "scripts/foundation/utilities/string.lua",
+              "sha256": "3e3fd78ab9b1c5e46100b67ae4a7fb1f0b0c373be7f0468774901566cefd4a79"
+            },
+            {
+              "path": "scripts/foundation/utilities/color.lua",
+              "sha256": "025125c819852c755fb35005710ec918964648369f9974779e515c4e2fb9d7d3"
+            },
+            {
+              "path": "scripts/foundation/utilities/error.lua",
+              "sha256": "f9429518d4fb32eea5649a264cbf8f518869296fd408389f2e6bf204c835ccd5"
+            }
+          ]
+        }
+      },
+      "sha256": "f0394a01dd5814db511bbb1fd191058d56c41a36b44d26230ce12d53520a7178"
     },
     "7ab397f2586bd2b818c783b81b549c4a6105c83b6e6393e8f0b820c7dce48b43/073c625c5e7c890e11b8a855ded2d75706ad24e502be2998154ffd2ee6b5fdbb": {
       "failure": "execution_absent_engine_global:Pad1"
@@ -13730,6 +14776,9 @@
     "8377fe8b1bf0a8d241b1b809f3a473fec326b80b07b5ee93efc00ea80b63b965/b0da80ac48b66b1c2fb2bb3925349e585cc21878b4b1a7a396533c7f3d1471eb": {
       "failure": "execution_absent_engine_global:Pad1"
     },
+    "83c1c7e19c7f3ee59fc92a5c676a6fe8c20407536b4735f6eb8ee6ba8a85e6a7/d840273504ce4c5f08a27baaa776b8debbb9f84078c2e6e7cc8abebb5f26060d": {
+      "failure": "execution_game_data_mutated:scripts/testmods/fix15b_data.lua.events"
+    },
     "858647085a6d3b842ee85625f57f792e398445034a87f48300465a00111885ec/4e8a7dafb4a4c455c0450fe2afa5e62174da097ee3092f50e1aaedcb3c283cd1": {
       "data": {
         "units": {
@@ -14287,6 +15336,9 @@
     "8c31899ba65f01882e803afa3f0a4624574cb1e4ce1b20bb2e89319b43d0d02b/5fa0db3a638be1917e56fb2b8d0f811befc63b812b58da1bd2ef0f5bb5fa0c21": {
       "failure": "execution_unbound_global:_G.loadfile"
     },
+    "8cb527a581bf3207e3069142df51ce8ee9917ec2b996fd8aacf14323ec3c3b69/edc03b1784c06df2bd55831ae7838548b289b2d814fdb479afb5209f5a6b86ff": {
+      "failure": "execution_absent_engine_global:Pad1"
+    },
     "8d31d3f847f438f20e1c7186a8025f59c52af2eb418e05dd6d979a35b4c4ca9e/6d5b7187c650a6f06a9df574f64ff503badf77a6e980dcd6edb74777815914cb": {
       "failure": "execution_absent_engine_global:Pad1"
     },
@@ -14747,6 +15799,84 @@
       },
       "sha256": "0e8149da4881dd9150e854624a7e6d7c40b1244b1fdd2a67d98fb327621258bf"
     },
+    "975ca8c3bc3f3f249c2ef4862a450071604d2afe413dd4a60167fa6125a51759/9abefbb5dfc91a85d2e968edaa63797451d2db555240b10253923c53dd164484": {
+      "data": {
+        "units": {
+          "return/entry": {
+            "en": "1"
+          }
+        },
+        "globalStrings": {},
+        "constructionUnits": {
+          "return/entry": {
+            "en": "1"
+          }
+        },
+        "constructionGlobalStrings": {},
+        "calls": [
+          "require(scripts/foundation/utilities/error)"
+        ],
+        "symbolCount": 0,
+        "loadedSideloads": [],
+        "generatedKeyWrites": [],
+        "gameSource": {
+          "commit": "synthetic-test-fixture",
+          "files": [
+            {
+              "path": "scripts/foundation/utilities/string.lua",
+              "sha256": "3e3fd78ab9b1c5e46100b67ae4a7fb1f0b0c373be7f0468774901566cefd4a79"
+            },
+            {
+              "path": "scripts/foundation/utilities/color.lua",
+              "sha256": "025125c819852c755fb35005710ec918964648369f9974779e515c4e2fb9d7d3"
+            },
+            {
+              "path": "scripts/foundation/utilities/error.lua",
+              "sha256": "f9429518d4fb32eea5649a264cbf8f518869296fd408389f2e6bf204c835ccd5"
+            }
+          ]
+        }
+      },
+      "sha256": "9fc2ed3a126e44d89b004fc0d95ef10a9f0a5f2a1716357d52204d081e9c808e"
+    },
+    "975ca8c3bc3f3f249c2ef4862a450071604d2afe413dd4a60167fa6125a51759/bd8b60b7f105c0a98e3cac7d6b2c59b8c36fa349740c4390a83047794ef9de69": {
+      "data": {
+        "units": {
+          "return/entry": {
+            "en": "1"
+          }
+        },
+        "globalStrings": {},
+        "constructionUnits": {
+          "return/entry": {}
+        },
+        "constructionGlobalStrings": {},
+        "calls": [
+          "require(scripts/foundation/utilities/error)"
+        ],
+        "symbolCount": 0,
+        "loadedSideloads": [],
+        "generatedKeyWrites": [],
+        "gameSource": {
+          "commit": "synthetic-test-fixture",
+          "files": [
+            {
+              "path": "scripts/foundation/utilities/string.lua",
+              "sha256": "3e3fd78ab9b1c5e46100b67ae4a7fb1f0b0c373be7f0468774901566cefd4a79"
+            },
+            {
+              "path": "scripts/foundation/utilities/color.lua",
+              "sha256": "025125c819852c755fb35005710ec918964648369f9974779e515c4e2fb9d7d3"
+            },
+            {
+              "path": "scripts/foundation/utilities/error.lua",
+              "sha256": "f9429518d4fb32eea5649a264cbf8f518869296fd408389f2e6bf204c835ccd5"
+            }
+          ]
+        }
+      },
+      "sha256": "5b90e0a1faa951bb90bfaac3e4ee4a9444d25939196d461656be4bcd7fa51019"
+    },
     "98c5b81c0a404bfe5aa10f4a52d3ccb8a80664e5334b1cff8e479fbfce6e2f74/989a0c600ce4dd60844a5dac105d7a4983e069fc5ff46ba151bf5c6482627e47": {
       "failure": "execution_absent_engine_global:Pad1"
     },
@@ -14944,6 +16074,84 @@
     "9c26569843f8b17f7140cdadd85a3103b19729717bd76eeced88b5386078ff46/7ba6c82ef44d5e6b9839bcdb9c5287484251a772b9fa21bbefd674e4fd98587a": {
       "failure": "execution_unsupported_value:return/entry.en"
     },
+    "9c650fd88f55b79760f4d482046dc5c36ad95841f3c2acf9ee1824518ce99365/87f786040ba783650bb98692812b863b2b03ffefd24fc15c9121c6f0a47c03ac": {
+      "data": {
+        "units": {
+          "return/entry": {
+            "en": "180"
+          }
+        },
+        "globalStrings": {},
+        "constructionUnits": {
+          "return/entry": {
+            "en": "180"
+          }
+        },
+        "constructionGlobalStrings": {},
+        "calls": [
+          "require(scripts/foundation/utilities/error)"
+        ],
+        "symbolCount": 0,
+        "loadedSideloads": [],
+        "generatedKeyWrites": [],
+        "gameSource": {
+          "commit": "synthetic-test-fixture",
+          "files": [
+            {
+              "path": "scripts/foundation/utilities/string.lua",
+              "sha256": "3e3fd78ab9b1c5e46100b67ae4a7fb1f0b0c373be7f0468774901566cefd4a79"
+            },
+            {
+              "path": "scripts/foundation/utilities/color.lua",
+              "sha256": "025125c819852c755fb35005710ec918964648369f9974779e515c4e2fb9d7d3"
+            },
+            {
+              "path": "scripts/foundation/utilities/error.lua",
+              "sha256": "f9429518d4fb32eea5649a264cbf8f518869296fd408389f2e6bf204c835ccd5"
+            }
+          ]
+        }
+      },
+      "sha256": "faaf6248caef368751ac39a732f7f42be49239d833e77d3c95e2992ad76aa7cb"
+    },
+    "9c650fd88f55b79760f4d482046dc5c36ad95841f3c2acf9ee1824518ce99365/e8da4215f67e18db6300d138047eb355ba8e039d279803d20ba257f1e3a916e6": {
+      "data": {
+        "units": {
+          "return/entry": {
+            "en": "180"
+          }
+        },
+        "globalStrings": {},
+        "constructionUnits": {
+          "return/entry": {}
+        },
+        "constructionGlobalStrings": {},
+        "calls": [
+          "require(scripts/foundation/utilities/error)"
+        ],
+        "symbolCount": 0,
+        "loadedSideloads": [],
+        "generatedKeyWrites": [],
+        "gameSource": {
+          "commit": "synthetic-test-fixture",
+          "files": [
+            {
+              "path": "scripts/foundation/utilities/string.lua",
+              "sha256": "3e3fd78ab9b1c5e46100b67ae4a7fb1f0b0c373be7f0468774901566cefd4a79"
+            },
+            {
+              "path": "scripts/foundation/utilities/color.lua",
+              "sha256": "025125c819852c755fb35005710ec918964648369f9974779e515c4e2fb9d7d3"
+            },
+            {
+              "path": "scripts/foundation/utilities/error.lua",
+              "sha256": "f9429518d4fb32eea5649a264cbf8f518869296fd408389f2e6bf204c835ccd5"
+            }
+          ]
+        }
+      },
+      "sha256": "3b7bb1781eb6f542756ac704307ae7d801ab7bd6d3212e8674f3f56cad7f7f1d"
+    },
     "9c96b13e4ee4a89145cbb4bf46fb4d0c8f1368bb032c9ca503023697e893b516/8f632b2a62ac24eaea50e72e9d07ef966df062a88295f21f4e5da9e649848efb": {
       "failure": "execution_absent_engine_global:Pad1"
     },
@@ -15046,6 +16254,84 @@
     },
     "9d3445e89be235bc1f375b0c8eefe1a15c6ff791b53ef4a68673b209fe4045e1/b2b557e739d892edac663c8153e72dd3eaa2183ae221a6290cc0040c7eac097f": {
       "failure": "execution_unsupported_value:return/entry.en"
+    },
+    "9f484f5dc769e25217b82515aa6d08b4e49ecf7d58975db380e48a0acf18890c/1407307fb170aeb0882ae502fcc0df747fcafa5617d8fba6ab8e5340976cd5a1": {
+      "data": {
+        "units": {
+          "return/entry": {
+            "en": "1ok"
+          }
+        },
+        "globalStrings": {},
+        "constructionUnits": {
+          "return/entry": {}
+        },
+        "constructionGlobalStrings": {},
+        "calls": [
+          "require(scripts/foundation/utilities/error)"
+        ],
+        "symbolCount": 0,
+        "loadedSideloads": [],
+        "generatedKeyWrites": [],
+        "gameSource": {
+          "commit": "synthetic-test-fixture",
+          "files": [
+            {
+              "path": "scripts/foundation/utilities/string.lua",
+              "sha256": "3e3fd78ab9b1c5e46100b67ae4a7fb1f0b0c373be7f0468774901566cefd4a79"
+            },
+            {
+              "path": "scripts/foundation/utilities/color.lua",
+              "sha256": "025125c819852c755fb35005710ec918964648369f9974779e515c4e2fb9d7d3"
+            },
+            {
+              "path": "scripts/foundation/utilities/error.lua",
+              "sha256": "f9429518d4fb32eea5649a264cbf8f518869296fd408389f2e6bf204c835ccd5"
+            }
+          ]
+        }
+      },
+      "sha256": "6759aaad1d344357694fa8297963f11f636953dd45a8fbd911fe474888070b46"
+    },
+    "9f484f5dc769e25217b82515aa6d08b4e49ecf7d58975db380e48a0acf18890c/679db97bf0fbd73c5f42fc65b0a4428262f71289d5530a35851a21d40441e4b8": {
+      "data": {
+        "units": {
+          "return/entry": {
+            "en": "1ok"
+          }
+        },
+        "globalStrings": {},
+        "constructionUnits": {
+          "return/entry": {
+            "en": "1ok"
+          }
+        },
+        "constructionGlobalStrings": {},
+        "calls": [
+          "require(scripts/foundation/utilities/error)"
+        ],
+        "symbolCount": 0,
+        "loadedSideloads": [],
+        "generatedKeyWrites": [],
+        "gameSource": {
+          "commit": "synthetic-test-fixture",
+          "files": [
+            {
+              "path": "scripts/foundation/utilities/string.lua",
+              "sha256": "3e3fd78ab9b1c5e46100b67ae4a7fb1f0b0c373be7f0468774901566cefd4a79"
+            },
+            {
+              "path": "scripts/foundation/utilities/color.lua",
+              "sha256": "025125c819852c755fb35005710ec918964648369f9974779e515c4e2fb9d7d3"
+            },
+            {
+              "path": "scripts/foundation/utilities/error.lua",
+              "sha256": "f9429518d4fb32eea5649a264cbf8f518869296fd408389f2e6bf204c835ccd5"
+            }
+          ]
+        }
+      },
+      "sha256": "87464f1d93ab4d765f1db83fa3ea7ec083fe28c0ce2f74708f098e98e71a1e00"
     },
     "a0aa3273805505624babf1d31e13a1fa02f414b8b013958b0813d87a28ca1806/4325d565b774d986768b38446925e76c27f4be9dc2840e4d2e51c89a4466f9be": {
       "data": {
@@ -15814,6 +17100,84 @@
       },
       "sha256": "6e0516bb0d149900556ca0caf0fbfb8d88da6884a664f6b699966d5e45430f9a"
     },
+    "ad21d5ba01e515edbbbc438c01f3203bf7f14c5df8f3a755f20cd0cba7ac8194/07b927b5b9a3502e687e61c212adcf7617f808264d015d1ba14f7ebdcda8bf15": {
+      "data": {
+        "units": {
+          "return/entry": {
+            "en": "3"
+          }
+        },
+        "globalStrings": {},
+        "constructionUnits": {
+          "return/entry": {
+            "en": "3"
+          }
+        },
+        "constructionGlobalStrings": {},
+        "calls": [
+          "require(scripts/foundation/utilities/error)"
+        ],
+        "symbolCount": 0,
+        "loadedSideloads": [],
+        "generatedKeyWrites": [],
+        "gameSource": {
+          "commit": "synthetic-test-fixture",
+          "files": [
+            {
+              "path": "scripts/foundation/utilities/string.lua",
+              "sha256": "3e3fd78ab9b1c5e46100b67ae4a7fb1f0b0c373be7f0468774901566cefd4a79"
+            },
+            {
+              "path": "scripts/foundation/utilities/color.lua",
+              "sha256": "025125c819852c755fb35005710ec918964648369f9974779e515c4e2fb9d7d3"
+            },
+            {
+              "path": "scripts/foundation/utilities/error.lua",
+              "sha256": "f9429518d4fb32eea5649a264cbf8f518869296fd408389f2e6bf204c835ccd5"
+            }
+          ]
+        }
+      },
+      "sha256": "4630b2a020208cc35f154e53e75aa6d9877676a86c2c2b2719c24af3d9f722c1"
+    },
+    "ad21d5ba01e515edbbbc438c01f3203bf7f14c5df8f3a755f20cd0cba7ac8194/78c3bc6de5e9c2f1ad32db6d8c0b81be78afa5dba5a494a54639d0503caab576": {
+      "data": {
+        "units": {
+          "return/entry": {
+            "en": "3"
+          }
+        },
+        "globalStrings": {},
+        "constructionUnits": {
+          "return/entry": {}
+        },
+        "constructionGlobalStrings": {},
+        "calls": [
+          "require(scripts/foundation/utilities/error)"
+        ],
+        "symbolCount": 0,
+        "loadedSideloads": [],
+        "generatedKeyWrites": [],
+        "gameSource": {
+          "commit": "synthetic-test-fixture",
+          "files": [
+            {
+              "path": "scripts/foundation/utilities/string.lua",
+              "sha256": "3e3fd78ab9b1c5e46100b67ae4a7fb1f0b0c373be7f0468774901566cefd4a79"
+            },
+            {
+              "path": "scripts/foundation/utilities/color.lua",
+              "sha256": "025125c819852c755fb35005710ec918964648369f9974779e515c4e2fb9d7d3"
+            },
+            {
+              "path": "scripts/foundation/utilities/error.lua",
+              "sha256": "f9429518d4fb32eea5649a264cbf8f518869296fd408389f2e6bf204c835ccd5"
+            }
+          ]
+        }
+      },
+      "sha256": "f228ef4af76e80a14f1ee9fdd65d992fe62386cbfc2afb1e11d5e0ff3a1cd1e1"
+    },
     "ad50422f96736dd89614c847c75771732bdc2c654401417b95913bc9ead4a50a/e616723ba23c0fd347a8fe771edc314d17daa157fe344f64c735915ee647fab6": {
       "failure": "execution_game_argument_mutated:scripts/testmods/fix8d_arg_mutations.lua.nested_metatable"
     },
@@ -16237,6 +17601,9 @@
       },
       "sha256": "e2d3c886ec245f772f527c71dfbef921028bc4a83d5ee80a6f1c61d4e82cf53e"
     },
+    "b2a0b641cf142749290c176da080ae8ef79b78ffee2df246c4cab16126e776c7/5608ae28966ad6e4422c2ae8b8dc470f8f74ffffa1caab2bf4a1f58b71d0036f": {
+      "failure": "execution_game_data_mutated:scripts/testmods/fix15b_data.lua.events"
+    },
     "b2e4e46db67c7d29a0521cb43b928842e7251b14e04cc822f6988ce4313b977a/54b6f9f0b4892d0d73ea0b34b7771870091add9a245bbb8418915c9cf61147af": {
       "failure": "execution_game_argument_mutated:scripts/testmods/fix8d_arg_mutations.lua.add"
     },
@@ -16249,6 +17616,84 @@
     },
     "b3f9f6a3603f1a613af4faf37e8226671eeb7cf5d3092d1ce163fde4386a5b50/fdc02975d01bfb3c3f4c68dfdffd0972ec5f770180d3f7d309d7782b9344122c": {
       "failure": "execution_unsupported_call:next"
+    },
+    "b4a281db4a620c6a866655fe8c35dede5d05a3f593a661197fcc099a453e4cce/0393cd2cffcd53d7be331b5ebbd7479aa71454d7feed2719cb166ff3219ebbc1": {
+      "data": {
+        "units": {
+          "return/entry": {
+            "en": "3"
+          }
+        },
+        "globalStrings": {},
+        "constructionUnits": {
+          "return/entry": {
+            "en": "3"
+          }
+        },
+        "constructionGlobalStrings": {},
+        "calls": [
+          "require(scripts/foundation/utilities/error)"
+        ],
+        "symbolCount": 0,
+        "loadedSideloads": [],
+        "generatedKeyWrites": [],
+        "gameSource": {
+          "commit": "synthetic-test-fixture",
+          "files": [
+            {
+              "path": "scripts/foundation/utilities/string.lua",
+              "sha256": "3e3fd78ab9b1c5e46100b67ae4a7fb1f0b0c373be7f0468774901566cefd4a79"
+            },
+            {
+              "path": "scripts/foundation/utilities/color.lua",
+              "sha256": "025125c819852c755fb35005710ec918964648369f9974779e515c4e2fb9d7d3"
+            },
+            {
+              "path": "scripts/foundation/utilities/error.lua",
+              "sha256": "f9429518d4fb32eea5649a264cbf8f518869296fd408389f2e6bf204c835ccd5"
+            }
+          ]
+        }
+      },
+      "sha256": "4630b2a020208cc35f154e53e75aa6d9877676a86c2c2b2719c24af3d9f722c1"
+    },
+    "b4a281db4a620c6a866655fe8c35dede5d05a3f593a661197fcc099a453e4cce/58f4242d6a45ff27804b649110ddddbfe9d7bf0b1555e53bb13940f7405c0888": {
+      "data": {
+        "units": {
+          "return/entry": {
+            "en": "3"
+          }
+        },
+        "globalStrings": {},
+        "constructionUnits": {
+          "return/entry": {}
+        },
+        "constructionGlobalStrings": {},
+        "calls": [
+          "require(scripts/foundation/utilities/error)"
+        ],
+        "symbolCount": 0,
+        "loadedSideloads": [],
+        "generatedKeyWrites": [],
+        "gameSource": {
+          "commit": "synthetic-test-fixture",
+          "files": [
+            {
+              "path": "scripts/foundation/utilities/string.lua",
+              "sha256": "3e3fd78ab9b1c5e46100b67ae4a7fb1f0b0c373be7f0468774901566cefd4a79"
+            },
+            {
+              "path": "scripts/foundation/utilities/color.lua",
+              "sha256": "025125c819852c755fb35005710ec918964648369f9974779e515c4e2fb9d7d3"
+            },
+            {
+              "path": "scripts/foundation/utilities/error.lua",
+              "sha256": "f9429518d4fb32eea5649a264cbf8f518869296fd408389f2e6bf204c835ccd5"
+            }
+          ]
+        }
+      },
+      "sha256": "f228ef4af76e80a14f1ee9fdd65d992fe62386cbfc2afb1e11d5e0ff3a1cd1e1"
     },
     "b521ed6c88ad912adcfc79615aed29b0ef4f4ed896657cc4f6fb6dfd0da6eaed/96f822c50073d331a1fde73b34070294e0c71eb878867e5a1babd21029cf7f10": {
       "failure": "execution_absent_engine_global:Pad1"
@@ -17604,6 +19049,9 @@
     "c34522a7fad2156732ad66e9f744852acd37eb26fbe40b3d6cbf59f0d979a920/496b887fb21659335762b0afaa55475d26c91a31e7b31fde210fc6721d6ccd7c": {
       "failure": "execution_absent_engine_global:Pad1"
     },
+    "c34b31dc634722bcad97a4acf2f09498635c391e6aad18d8ac644553781d3161/24c9ddd244d7daf210e2efeb5064222606b36cd35e9d0b209d5136503af6f327": {
+      "failure": "execution_game_data_mutated:scripts/testmods/fix15b_data.lua.events[1]"
+    },
     "c34c930bca4f7a0fc39e0d99ab0053da249a9d98ad073fd3582b273a1e8c5594/46c2bc5ff7461540ace9dc8833405618d1240ea9a9c13c04bff265ca056bdba2": {
       "failure": "execution_absent_engine_global:Pad1"
     },
@@ -18024,6 +19472,995 @@
         }
       },
       "sha256": "e65e0ef6aac961721b6e077b846a5ff5272f78bc0df2c18a9f8b61865c85c897"
+    },
+    "c5cb027abcedc6081d064c3a213663d92113e6106bc2f6f23e660436bf76b81e/3a08c2ebba154419eb6f6b00247ae8364c14fbf0ec5704844ee4ab733f12d6cf": {
+      "failure": "execution_game_data_mutated:scripts/testmods/fix15b_data.lua.events[1]"
+    },
+    "c5f754d8c2500d2a02bdf8028df652c4930c558a4fae5a8ea860173823d00e3d/1253b4fd53ad07e85a6b1431c3d6e612d5eba40bdc215708912545db73db687b": {
+      "data": {
+        "units": {
+          "return/entry": {
+            "en": "clean"
+          }
+        },
+        "globalStrings": {},
+        "constructionUnits": {
+          "return/entry": {
+            "en": "clean"
+          }
+        },
+        "constructionGlobalStrings": {},
+        "calls": [
+          "require(scripts/foundation/utilities/error)",
+          "require(scripts/testmods/fix15b_callback_a)",
+          "require(scripts/testmods/fix15b_callback_b)"
+        ],
+        "symbolCount": 0,
+        "loadedSideloads": [],
+        "generatedKeyWrites": [],
+        "gameSource": {
+          "commit": "synthetic-test-fixture",
+          "files": [
+            {
+              "path": "scripts/foundation/utilities/string.lua",
+              "sha256": "3e3fd78ab9b1c5e46100b67ae4a7fb1f0b0c373be7f0468774901566cefd4a79"
+            },
+            {
+              "path": "scripts/foundation/utilities/color.lua",
+              "sha256": "025125c819852c755fb35005710ec918964648369f9974779e515c4e2fb9d7d3"
+            },
+            {
+              "path": "scripts/foundation/utilities/error.lua",
+              "sha256": "f9429518d4fb32eea5649a264cbf8f518869296fd408389f2e6bf204c835ccd5"
+            },
+            {
+              "path": "scripts/testmods/fix15b_callback_a.lua",
+              "sha256": "3c56f00fd0d2f1b5987fe6b662c438f1c25d08206d15ea33937358714086c5dd"
+            },
+            {
+              "path": "scripts/testmods/fix15b_callback_b.lua",
+              "sha256": "c2d28914c585adc4333dbe75dd7ae8a35f746d7b45d188de33acda6162dde7be"
+            }
+          ]
+        }
+      },
+      "sha256": "4a70eb9e07555d7824365940d46600af8e2e126c64f7322043d53c9d85cfe26d"
+    },
+    "c5f754d8c2500d2a02bdf8028df652c4930c558a4fae5a8ea860173823d00e3d/190ebf83d6b304a1ec6398d6ae1c34ec7dfd071227e208bae62a000d4a5b0c7f": {
+      "data": {
+        "units": {
+          "return/entry": {
+            "en": "clean"
+          }
+        },
+        "globalStrings": {},
+        "constructionUnits": {
+          "return/entry": {}
+        },
+        "constructionGlobalStrings": {},
+        "calls": [
+          "require(scripts/foundation/utilities/error)",
+          "require(scripts/testmods/fix15b_callback_a)",
+          "require(scripts/testmods/fix15b_callback_b)"
+        ],
+        "symbolCount": 0,
+        "loadedSideloads": [],
+        "generatedKeyWrites": [],
+        "gameSource": {
+          "commit": "synthetic-test-fixture",
+          "files": [
+            {
+              "path": "scripts/foundation/utilities/string.lua",
+              "sha256": "3e3fd78ab9b1c5e46100b67ae4a7fb1f0b0c373be7f0468774901566cefd4a79"
+            },
+            {
+              "path": "scripts/foundation/utilities/color.lua",
+              "sha256": "025125c819852c755fb35005710ec918964648369f9974779e515c4e2fb9d7d3"
+            },
+            {
+              "path": "scripts/foundation/utilities/error.lua",
+              "sha256": "f9429518d4fb32eea5649a264cbf8f518869296fd408389f2e6bf204c835ccd5"
+            },
+            {
+              "path": "scripts/testmods/fix15b_callback_a.lua",
+              "sha256": "3c56f00fd0d2f1b5987fe6b662c438f1c25d08206d15ea33937358714086c5dd"
+            },
+            {
+              "path": "scripts/testmods/fix15b_callback_b.lua",
+              "sha256": "3ba52cf28d81f43e77c65e82e611f099aeee8ff8dd768e049be6015b27e2f9b5"
+            }
+          ]
+        }
+      },
+      "sha256": "60f10cebc1fa3a5ea2aa1b5c096e27ccc23c634015ff72f135ae4a3ad6f79ebd"
+    },
+    "c5f754d8c2500d2a02bdf8028df652c4930c558a4fae5a8ea860173823d00e3d/1f1021cb01feaf0f4faa4b3238e8b39996226549b5fe1adf25b66668bf35dc3a": {
+      "data": {
+        "units": {
+          "return/entry": {
+            "en": "clean"
+          }
+        },
+        "globalStrings": {},
+        "constructionUnits": {
+          "return/entry": {
+            "en": "clean"
+          }
+        },
+        "constructionGlobalStrings": {},
+        "calls": [
+          "require(scripts/foundation/utilities/error)",
+          "require(scripts/testmods/fix15b_callback_a)",
+          "require(scripts/testmods/fix15b_callback_b)"
+        ],
+        "symbolCount": 0,
+        "loadedSideloads": [],
+        "generatedKeyWrites": [],
+        "gameSource": {
+          "commit": "synthetic-test-fixture",
+          "files": [
+            {
+              "path": "scripts/foundation/utilities/string.lua",
+              "sha256": "3e3fd78ab9b1c5e46100b67ae4a7fb1f0b0c373be7f0468774901566cefd4a79"
+            },
+            {
+              "path": "scripts/foundation/utilities/color.lua",
+              "sha256": "025125c819852c755fb35005710ec918964648369f9974779e515c4e2fb9d7d3"
+            },
+            {
+              "path": "scripts/foundation/utilities/error.lua",
+              "sha256": "f9429518d4fb32eea5649a264cbf8f518869296fd408389f2e6bf204c835ccd5"
+            },
+            {
+              "path": "scripts/testmods/fix15b_callback_a.lua",
+              "sha256": "d242b00b718a9a2d23f6f2f3991bba06a5e7dfc3b33f192dcdf6b9c08487e384"
+            },
+            {
+              "path": "scripts/testmods/fix15b_callback_b.lua",
+              "sha256": "74670aa7b2429030129ddad4789eaef107753bf56a2ef8fb4e4e219a79ddf390"
+            }
+          ]
+        }
+      },
+      "sha256": "932f955423ee3c78de971f0515b4d0d7297afd8c727a48650b834feb3a0ab4ef"
+    },
+    "c5f754d8c2500d2a02bdf8028df652c4930c558a4fae5a8ea860173823d00e3d/2156144e7f5da6c53f11b19b314f7d84dc2ce9ed5482ab1256d54038946cdcc7": {
+      "data": {
+        "units": {
+          "return/entry": {
+            "en": "clean"
+          }
+        },
+        "globalStrings": {},
+        "constructionUnits": {
+          "return/entry": {}
+        },
+        "constructionGlobalStrings": {},
+        "calls": [
+          "require(scripts/foundation/utilities/error)",
+          "require(scripts/testmods/fix15b_callback_a)",
+          "require(scripts/testmods/fix15b_callback_b)"
+        ],
+        "symbolCount": 0,
+        "loadedSideloads": [],
+        "generatedKeyWrites": [],
+        "gameSource": {
+          "commit": "synthetic-test-fixture",
+          "files": [
+            {
+              "path": "scripts/foundation/utilities/string.lua",
+              "sha256": "3e3fd78ab9b1c5e46100b67ae4a7fb1f0b0c373be7f0468774901566cefd4a79"
+            },
+            {
+              "path": "scripts/foundation/utilities/color.lua",
+              "sha256": "025125c819852c755fb35005710ec918964648369f9974779e515c4e2fb9d7d3"
+            },
+            {
+              "path": "scripts/foundation/utilities/error.lua",
+              "sha256": "f9429518d4fb32eea5649a264cbf8f518869296fd408389f2e6bf204c835ccd5"
+            },
+            {
+              "path": "scripts/testmods/fix15b_callback_a.lua",
+              "sha256": "3c56f00fd0d2f1b5987fe6b662c438f1c25d08206d15ea33937358714086c5dd"
+            },
+            {
+              "path": "scripts/testmods/fix15b_callback_b.lua",
+              "sha256": "c2d28914c585adc4333dbe75dd7ae8a35f746d7b45d188de33acda6162dde7be"
+            }
+          ]
+        }
+      },
+      "sha256": "fd082a709bd99f7858857c350c52af84619a30a59ac629da7f5ef128db77a22e"
+    },
+    "c5f754d8c2500d2a02bdf8028df652c4930c558a4fae5a8ea860173823d00e3d/232d9f57de73d44f166267255a73e68d210fb2bccb6c3301c31c3566471762bf": {
+      "data": {
+        "units": {
+          "return/entry": {
+            "en": "clean"
+          }
+        },
+        "globalStrings": {},
+        "constructionUnits": {
+          "return/entry": {
+            "en": "clean"
+          }
+        },
+        "constructionGlobalStrings": {},
+        "calls": [
+          "require(scripts/foundation/utilities/error)",
+          "require(scripts/testmods/fix15b_callback_a)",
+          "require(scripts/testmods/fix15b_callback_b)"
+        ],
+        "symbolCount": 0,
+        "loadedSideloads": [],
+        "generatedKeyWrites": [],
+        "gameSource": {
+          "commit": "synthetic-test-fixture",
+          "files": [
+            {
+              "path": "scripts/foundation/utilities/string.lua",
+              "sha256": "3e3fd78ab9b1c5e46100b67ae4a7fb1f0b0c373be7f0468774901566cefd4a79"
+            },
+            {
+              "path": "scripts/foundation/utilities/color.lua",
+              "sha256": "025125c819852c755fb35005710ec918964648369f9974779e515c4e2fb9d7d3"
+            },
+            {
+              "path": "scripts/foundation/utilities/error.lua",
+              "sha256": "f9429518d4fb32eea5649a264cbf8f518869296fd408389f2e6bf204c835ccd5"
+            },
+            {
+              "path": "scripts/testmods/fix15b_callback_a.lua",
+              "sha256": "3c56f00fd0d2f1b5987fe6b662c438f1c25d08206d15ea33937358714086c5dd"
+            },
+            {
+              "path": "scripts/testmods/fix15b_callback_b.lua",
+              "sha256": "35cf9cf71277e65e82a2b0a05e08509e3bedb87016e0d112fa8dd5dd7b35c7c4"
+            }
+          ]
+        }
+      },
+      "sha256": "164c9e1b461ca73d089ee2ad9c24cc46d0a067c93e6b52ee3f424693e936aa96"
+    },
+    "c5f754d8c2500d2a02bdf8028df652c4930c558a4fae5a8ea860173823d00e3d/2c62d5670c2740dadb2ec44c5bd062ae93d42977e635e5a5b8fae375a16ed6eb": {
+      "failure": "execution_absent_engine_global:Pad1"
+    },
+    "c5f754d8c2500d2a02bdf8028df652c4930c558a4fae5a8ea860173823d00e3d/33da22a81ef956fb3998da917c817eb2a7c2dcfadf3c9382348c09539d07e35f": {
+      "data": {
+        "units": {
+          "return/entry": {
+            "en": "clean"
+          }
+        },
+        "globalStrings": {},
+        "constructionUnits": {
+          "return/entry": {
+            "en": "clean"
+          }
+        },
+        "constructionGlobalStrings": {},
+        "calls": [
+          "require(scripts/foundation/utilities/error)",
+          "require(scripts/testmods/fix15b_callback_a)",
+          "require(scripts/testmods/fix15b_callback_b)"
+        ],
+        "symbolCount": 0,
+        "loadedSideloads": [],
+        "generatedKeyWrites": [],
+        "gameSource": {
+          "commit": "synthetic-test-fixture",
+          "files": [
+            {
+              "path": "scripts/foundation/utilities/string.lua",
+              "sha256": "3e3fd78ab9b1c5e46100b67ae4a7fb1f0b0c373be7f0468774901566cefd4a79"
+            },
+            {
+              "path": "scripts/foundation/utilities/color.lua",
+              "sha256": "025125c819852c755fb35005710ec918964648369f9974779e515c4e2fb9d7d3"
+            },
+            {
+              "path": "scripts/foundation/utilities/error.lua",
+              "sha256": "f9429518d4fb32eea5649a264cbf8f518869296fd408389f2e6bf204c835ccd5"
+            },
+            {
+              "path": "scripts/testmods/fix15b_callback_a.lua",
+              "sha256": "3c56f00fd0d2f1b5987fe6b662c438f1c25d08206d15ea33937358714086c5dd"
+            },
+            {
+              "path": "scripts/testmods/fix15b_callback_b.lua",
+              "sha256": "d5a3119dd0988b0c57ad7827db51e5bc78a38ebcb60eaa0a4d5ec8c5aa3d28c9"
+            }
+          ]
+        }
+      },
+      "sha256": "4e2d4384bd7b5caa4f2c441d093e44aba9cc304a563215ac2765951dfdb3f509"
+    },
+    "c5f754d8c2500d2a02bdf8028df652c4930c558a4fae5a8ea860173823d00e3d/64c074da302d0f7189c8d72f2b53c3895d8485cdabfdea0e0115513057a59ab8": {
+      "data": {
+        "units": {
+          "return/entry": {
+            "en": "clean"
+          }
+        },
+        "globalStrings": {},
+        "constructionUnits": {
+          "return/entry": {}
+        },
+        "constructionGlobalStrings": {},
+        "calls": [
+          "require(scripts/foundation/utilities/error)",
+          "require(scripts/testmods/fix15b_callback_a)",
+          "require(scripts/testmods/fix15b_callback_b)"
+        ],
+        "symbolCount": 0,
+        "loadedSideloads": [],
+        "generatedKeyWrites": [],
+        "gameSource": {
+          "commit": "synthetic-test-fixture",
+          "files": [
+            {
+              "path": "scripts/foundation/utilities/string.lua",
+              "sha256": "3e3fd78ab9b1c5e46100b67ae4a7fb1f0b0c373be7f0468774901566cefd4a79"
+            },
+            {
+              "path": "scripts/foundation/utilities/color.lua",
+              "sha256": "025125c819852c755fb35005710ec918964648369f9974779e515c4e2fb9d7d3"
+            },
+            {
+              "path": "scripts/foundation/utilities/error.lua",
+              "sha256": "f9429518d4fb32eea5649a264cbf8f518869296fd408389f2e6bf204c835ccd5"
+            },
+            {
+              "path": "scripts/testmods/fix15b_callback_a.lua",
+              "sha256": "3c56f00fd0d2f1b5987fe6b662c438f1c25d08206d15ea33937358714086c5dd"
+            },
+            {
+              "path": "scripts/testmods/fix15b_callback_b.lua",
+              "sha256": "74670aa7b2429030129ddad4789eaef107753bf56a2ef8fb4e4e219a79ddf390"
+            }
+          ]
+        }
+      },
+      "sha256": "b08dc32f3d917158ae3f680aed431a3d044a54b4a39bf4cb3e514223ffdb5c27"
+    },
+    "c5f754d8c2500d2a02bdf8028df652c4930c558a4fae5a8ea860173823d00e3d/650d4eda629535e488b3f32bccb6b134d1bd7c69afd914acee558b500c812a1d": {
+      "data": {
+        "units": {
+          "return/entry": {
+            "en": "clean"
+          }
+        },
+        "globalStrings": {},
+        "constructionUnits": {
+          "return/entry": {
+            "en": "clean"
+          }
+        },
+        "constructionGlobalStrings": {},
+        "calls": [
+          "require(scripts/foundation/utilities/error)",
+          "require(scripts/testmods/fix15b_callback_a)",
+          "require(scripts/testmods/fix15b_callback_b)"
+        ],
+        "symbolCount": 0,
+        "loadedSideloads": [],
+        "generatedKeyWrites": [],
+        "gameSource": {
+          "commit": "synthetic-test-fixture",
+          "files": [
+            {
+              "path": "scripts/foundation/utilities/string.lua",
+              "sha256": "3e3fd78ab9b1c5e46100b67ae4a7fb1f0b0c373be7f0468774901566cefd4a79"
+            },
+            {
+              "path": "scripts/foundation/utilities/color.lua",
+              "sha256": "025125c819852c755fb35005710ec918964648369f9974779e515c4e2fb9d7d3"
+            },
+            {
+              "path": "scripts/foundation/utilities/error.lua",
+              "sha256": "f9429518d4fb32eea5649a264cbf8f518869296fd408389f2e6bf204c835ccd5"
+            },
+            {
+              "path": "scripts/testmods/fix15b_callback_a.lua",
+              "sha256": "3c56f00fd0d2f1b5987fe6b662c438f1c25d08206d15ea33937358714086c5dd"
+            },
+            {
+              "path": "scripts/testmods/fix15b_callback_b.lua",
+              "sha256": "3ba52cf28d81f43e77c65e82e611f099aeee8ff8dd768e049be6015b27e2f9b5"
+            }
+          ]
+        }
+      },
+      "sha256": "516989b4455463748421b193b9fbad2fb6336e41f140045125f97e0fdda41258"
+    },
+    "c5f754d8c2500d2a02bdf8028df652c4930c558a4fae5a8ea860173823d00e3d/82fe73e63970c5e9e9feb0341d6c5f577d1e288a8534d890b382cd91d498b6fc": {
+      "data": {
+        "units": {
+          "return/entry": {
+            "en": "clean"
+          }
+        },
+        "globalStrings": {},
+        "constructionUnits": {
+          "return/entry": {}
+        },
+        "constructionGlobalStrings": {},
+        "calls": [
+          "require(scripts/foundation/utilities/error)",
+          "require(scripts/testmods/fix15b_callback_a)",
+          "require(scripts/testmods/fix15b_callback_b)"
+        ],
+        "symbolCount": 0,
+        "loadedSideloads": [],
+        "generatedKeyWrites": [],
+        "gameSource": {
+          "commit": "synthetic-test-fixture",
+          "files": [
+            {
+              "path": "scripts/foundation/utilities/string.lua",
+              "sha256": "3e3fd78ab9b1c5e46100b67ae4a7fb1f0b0c373be7f0468774901566cefd4a79"
+            },
+            {
+              "path": "scripts/foundation/utilities/color.lua",
+              "sha256": "025125c819852c755fb35005710ec918964648369f9974779e515c4e2fb9d7d3"
+            },
+            {
+              "path": "scripts/foundation/utilities/error.lua",
+              "sha256": "f9429518d4fb32eea5649a264cbf8f518869296fd408389f2e6bf204c835ccd5"
+            },
+            {
+              "path": "scripts/testmods/fix15b_callback_a.lua",
+              "sha256": "3c56f00fd0d2f1b5987fe6b662c438f1c25d08206d15ea33937358714086c5dd"
+            },
+            {
+              "path": "scripts/testmods/fix15b_callback_b.lua",
+              "sha256": "491aa08b1394c76d706586b834d9ba832170aa53beb71cdf4b1a85a24315da76"
+            }
+          ]
+        }
+      },
+      "sha256": "c7ee7925aa325a3084e189233665ee8a9bd4cfb500191e87a520309c9ac60c8c"
+    },
+    "c5f754d8c2500d2a02bdf8028df652c4930c558a4fae5a8ea860173823d00e3d/8e112d8b83b2740cebd93a56099dfd5ed33e494010cea10da1f8fd0da1fd6334": {
+      "data": {
+        "units": {
+          "return/entry": {
+            "en": "clean"
+          }
+        },
+        "globalStrings": {},
+        "constructionUnits": {
+          "return/entry": {}
+        },
+        "constructionGlobalStrings": {},
+        "calls": [
+          "require(scripts/foundation/utilities/error)",
+          "require(scripts/testmods/fix15b_callback_a)",
+          "require(scripts/testmods/fix15b_callback_b)"
+        ],
+        "symbolCount": 0,
+        "loadedSideloads": [],
+        "generatedKeyWrites": [],
+        "gameSource": {
+          "commit": "synthetic-test-fixture",
+          "files": [
+            {
+              "path": "scripts/foundation/utilities/string.lua",
+              "sha256": "3e3fd78ab9b1c5e46100b67ae4a7fb1f0b0c373be7f0468774901566cefd4a79"
+            },
+            {
+              "path": "scripts/foundation/utilities/color.lua",
+              "sha256": "025125c819852c755fb35005710ec918964648369f9974779e515c4e2fb9d7d3"
+            },
+            {
+              "path": "scripts/foundation/utilities/error.lua",
+              "sha256": "f9429518d4fb32eea5649a264cbf8f518869296fd408389f2e6bf204c835ccd5"
+            },
+            {
+              "path": "scripts/testmods/fix15b_callback_a.lua",
+              "sha256": "d242b00b718a9a2d23f6f2f3991bba06a5e7dfc3b33f192dcdf6b9c08487e384"
+            },
+            {
+              "path": "scripts/testmods/fix15b_callback_b.lua",
+              "sha256": "74670aa7b2429030129ddad4789eaef107753bf56a2ef8fb4e4e219a79ddf390"
+            }
+          ]
+        }
+      },
+      "sha256": "96962459455973aa9731bfabe8c018fa307fdb5f5caf942ad5b7235f255ec2ff"
+    },
+    "c5f754d8c2500d2a02bdf8028df652c4930c558a4fae5a8ea860173823d00e3d/930f1a97b7df9a4e8c0ef29f6baceca7ed25f2cb48149e7d899b1b90ffe7a012": {
+      "data": {
+        "units": {
+          "return/entry": {
+            "en": "clean"
+          }
+        },
+        "globalStrings": {},
+        "constructionUnits": {
+          "return/entry": {}
+        },
+        "constructionGlobalStrings": {},
+        "calls": [
+          "require(scripts/foundation/utilities/error)",
+          "require(scripts/testmods/fix15b_callback_a)",
+          "require(scripts/testmods/fix15b_callback_b)"
+        ],
+        "symbolCount": 0,
+        "loadedSideloads": [],
+        "generatedKeyWrites": [],
+        "gameSource": {
+          "commit": "synthetic-test-fixture",
+          "files": [
+            {
+              "path": "scripts/foundation/utilities/string.lua",
+              "sha256": "3e3fd78ab9b1c5e46100b67ae4a7fb1f0b0c373be7f0468774901566cefd4a79"
+            },
+            {
+              "path": "scripts/foundation/utilities/color.lua",
+              "sha256": "025125c819852c755fb35005710ec918964648369f9974779e515c4e2fb9d7d3"
+            },
+            {
+              "path": "scripts/foundation/utilities/error.lua",
+              "sha256": "f9429518d4fb32eea5649a264cbf8f518869296fd408389f2e6bf204c835ccd5"
+            },
+            {
+              "path": "scripts/testmods/fix15b_callback_a.lua",
+              "sha256": "162d0e1d3e376c2d15b632df0f35ee5cc2b3b3e424045755c8e2ef436c97f0a7"
+            },
+            {
+              "path": "scripts/testmods/fix15b_callback_b.lua",
+              "sha256": "74670aa7b2429030129ddad4789eaef107753bf56a2ef8fb4e4e219a79ddf390"
+            }
+          ]
+        }
+      },
+      "sha256": "3b980e804660e65be6d9440e511835d8976309ebf27b4d5be0e9fc89b8b1180d"
+    },
+    "c5f754d8c2500d2a02bdf8028df652c4930c558a4fae5a8ea860173823d00e3d/a04c86f6725df384bce39e992734db9dd6a48cee5c82b674e0bbc061c6818d7c": {
+      "data": {
+        "units": {
+          "return/entry": {
+            "en": "clean"
+          }
+        },
+        "globalStrings": {},
+        "constructionUnits": {
+          "return/entry": {
+            "en": "clean"
+          }
+        },
+        "constructionGlobalStrings": {},
+        "calls": [
+          "require(scripts/foundation/utilities/error)",
+          "require(scripts/testmods/fix15b_callback_a)",
+          "require(scripts/testmods/fix15b_callback_b)"
+        ],
+        "symbolCount": 0,
+        "loadedSideloads": [],
+        "generatedKeyWrites": [],
+        "gameSource": {
+          "commit": "synthetic-test-fixture",
+          "files": [
+            {
+              "path": "scripts/foundation/utilities/string.lua",
+              "sha256": "3e3fd78ab9b1c5e46100b67ae4a7fb1f0b0c373be7f0468774901566cefd4a79"
+            },
+            {
+              "path": "scripts/foundation/utilities/color.lua",
+              "sha256": "025125c819852c755fb35005710ec918964648369f9974779e515c4e2fb9d7d3"
+            },
+            {
+              "path": "scripts/foundation/utilities/error.lua",
+              "sha256": "f9429518d4fb32eea5649a264cbf8f518869296fd408389f2e6bf204c835ccd5"
+            },
+            {
+              "path": "scripts/testmods/fix15b_callback_a.lua",
+              "sha256": "3c56f00fd0d2f1b5987fe6b662c438f1c25d08206d15ea33937358714086c5dd"
+            },
+            {
+              "path": "scripts/testmods/fix15b_callback_b.lua",
+              "sha256": "dd3f4a8dff19eae5485d1e278d2753660ea17f907647c1f1dcf6b770d51fbbf5"
+            }
+          ]
+        }
+      },
+      "sha256": "b382246f16fadf2f923e4ef550cc2793544fc6d0de7807a29ecb884ff7a39096"
+    },
+    "c5f754d8c2500d2a02bdf8028df652c4930c558a4fae5a8ea860173823d00e3d/a113378da510c868dedb9db594bd929d2c4fdacb9ee90cc297aeec077f2e32e5": {
+      "failure": "execution_absent_engine_global:Pad1"
+    },
+    "c5f754d8c2500d2a02bdf8028df652c4930c558a4fae5a8ea860173823d00e3d/aafaecbd8d20c0eb4959f558a3748783a0ffbf176cd787efca159f8d8b450073": {
+      "data": {
+        "units": {
+          "return/entry": {
+            "en": "clean"
+          }
+        },
+        "globalStrings": {},
+        "constructionUnits": {
+          "return/entry": {}
+        },
+        "constructionGlobalStrings": {},
+        "calls": [
+          "require(scripts/foundation/utilities/error)",
+          "require(scripts/testmods/fix15b_callback_a)",
+          "require(scripts/testmods/fix15b_callback_b)"
+        ],
+        "symbolCount": 0,
+        "loadedSideloads": [],
+        "generatedKeyWrites": [],
+        "gameSource": {
+          "commit": "synthetic-test-fixture",
+          "files": [
+            {
+              "path": "scripts/foundation/utilities/string.lua",
+              "sha256": "3e3fd78ab9b1c5e46100b67ae4a7fb1f0b0c373be7f0468774901566cefd4a79"
+            },
+            {
+              "path": "scripts/foundation/utilities/color.lua",
+              "sha256": "025125c819852c755fb35005710ec918964648369f9974779e515c4e2fb9d7d3"
+            },
+            {
+              "path": "scripts/foundation/utilities/error.lua",
+              "sha256": "f9429518d4fb32eea5649a264cbf8f518869296fd408389f2e6bf204c835ccd5"
+            },
+            {
+              "path": "scripts/testmods/fix15b_callback_a.lua",
+              "sha256": "3c56f00fd0d2f1b5987fe6b662c438f1c25d08206d15ea33937358714086c5dd"
+            },
+            {
+              "path": "scripts/testmods/fix15b_callback_b.lua",
+              "sha256": "35cf9cf71277e65e82a2b0a05e08509e3bedb87016e0d112fa8dd5dd7b35c7c4"
+            }
+          ]
+        }
+      },
+      "sha256": "dc5427a9fdd72929cb15ab31ae0fdb9cb771cab76b52756cf47d293bd57ad5fc"
+    },
+    "c5f754d8c2500d2a02bdf8028df652c4930c558a4fae5a8ea860173823d00e3d/b17271ba6e33fd8ca22900f880563ec012ecf90c2933a55ffe348be0d968b90b": {
+      "data": {
+        "units": {
+          "return/entry": {
+            "en": "clean"
+          }
+        },
+        "globalStrings": {},
+        "constructionUnits": {
+          "return/entry": {
+            "en": "clean"
+          }
+        },
+        "constructionGlobalStrings": {},
+        "calls": [
+          "require(scripts/foundation/utilities/error)",
+          "require(scripts/testmods/fix15b_callback_a)",
+          "require(scripts/testmods/fix15b_callback_b)"
+        ],
+        "symbolCount": 0,
+        "loadedSideloads": [],
+        "generatedKeyWrites": [],
+        "gameSource": {
+          "commit": "synthetic-test-fixture",
+          "files": [
+            {
+              "path": "scripts/foundation/utilities/string.lua",
+              "sha256": "3e3fd78ab9b1c5e46100b67ae4a7fb1f0b0c373be7f0468774901566cefd4a79"
+            },
+            {
+              "path": "scripts/foundation/utilities/color.lua",
+              "sha256": "025125c819852c755fb35005710ec918964648369f9974779e515c4e2fb9d7d3"
+            },
+            {
+              "path": "scripts/foundation/utilities/error.lua",
+              "sha256": "f9429518d4fb32eea5649a264cbf8f518869296fd408389f2e6bf204c835ccd5"
+            },
+            {
+              "path": "scripts/testmods/fix15b_callback_a.lua",
+              "sha256": "3c56f00fd0d2f1b5987fe6b662c438f1c25d08206d15ea33937358714086c5dd"
+            },
+            {
+              "path": "scripts/testmods/fix15b_callback_b.lua",
+              "sha256": "74670aa7b2429030129ddad4789eaef107753bf56a2ef8fb4e4e219a79ddf390"
+            }
+          ]
+        }
+      },
+      "sha256": "db4331e49d9a374325e97157d64f6db01dc874eed3022ae74aa82dbd7dd30f6a"
+    },
+    "c5f754d8c2500d2a02bdf8028df652c4930c558a4fae5a8ea860173823d00e3d/d39d09675e149a7634f7dc8e15f856b8597ea8da599179e55da25dcc1b372a33": {
+      "data": {
+        "units": {
+          "return/entry": {
+            "en": "clean"
+          }
+        },
+        "globalStrings": {},
+        "constructionUnits": {
+          "return/entry": {}
+        },
+        "constructionGlobalStrings": {},
+        "calls": [
+          "require(scripts/foundation/utilities/error)",
+          "require(scripts/testmods/fix15b_callback_a)",
+          "require(scripts/testmods/fix15b_callback_b)"
+        ],
+        "symbolCount": 0,
+        "loadedSideloads": [],
+        "generatedKeyWrites": [],
+        "gameSource": {
+          "commit": "synthetic-test-fixture",
+          "files": [
+            {
+              "path": "scripts/foundation/utilities/string.lua",
+              "sha256": "3e3fd78ab9b1c5e46100b67ae4a7fb1f0b0c373be7f0468774901566cefd4a79"
+            },
+            {
+              "path": "scripts/foundation/utilities/color.lua",
+              "sha256": "025125c819852c755fb35005710ec918964648369f9974779e515c4e2fb9d7d3"
+            },
+            {
+              "path": "scripts/foundation/utilities/error.lua",
+              "sha256": "f9429518d4fb32eea5649a264cbf8f518869296fd408389f2e6bf204c835ccd5"
+            },
+            {
+              "path": "scripts/testmods/fix15b_callback_a.lua",
+              "sha256": "3c56f00fd0d2f1b5987fe6b662c438f1c25d08206d15ea33937358714086c5dd"
+            },
+            {
+              "path": "scripts/testmods/fix15b_callback_b.lua",
+              "sha256": "dd3f4a8dff19eae5485d1e278d2753660ea17f907647c1f1dcf6b770d51fbbf5"
+            }
+          ]
+        }
+      },
+      "sha256": "d98cab8428fa37f6d27fa816b1e3593db4b34a8b970be0dad5c30bba9adb008f"
+    },
+    "c5f754d8c2500d2a02bdf8028df652c4930c558a4fae5a8ea860173823d00e3d/d56b0cc05f825d169a667661e16b2fd6d8a3fc3c54f11142e9d7868a0f17004c": {
+      "data": {
+        "units": {
+          "return/entry": {
+            "en": "clean"
+          }
+        },
+        "globalStrings": {},
+        "constructionUnits": {
+          "return/entry": {}
+        },
+        "constructionGlobalStrings": {},
+        "calls": [
+          "require(scripts/foundation/utilities/error)",
+          "require(scripts/testmods/fix15b_callback_a)",
+          "require(scripts/testmods/fix15b_callback_b)"
+        ],
+        "symbolCount": 0,
+        "loadedSideloads": [],
+        "generatedKeyWrites": [],
+        "gameSource": {
+          "commit": "synthetic-test-fixture",
+          "files": [
+            {
+              "path": "scripts/foundation/utilities/string.lua",
+              "sha256": "3e3fd78ab9b1c5e46100b67ae4a7fb1f0b0c373be7f0468774901566cefd4a79"
+            },
+            {
+              "path": "scripts/foundation/utilities/color.lua",
+              "sha256": "025125c819852c755fb35005710ec918964648369f9974779e515c4e2fb9d7d3"
+            },
+            {
+              "path": "scripts/foundation/utilities/error.lua",
+              "sha256": "f9429518d4fb32eea5649a264cbf8f518869296fd408389f2e6bf204c835ccd5"
+            },
+            {
+              "path": "scripts/testmods/fix15b_callback_a.lua",
+              "sha256": "3c56f00fd0d2f1b5987fe6b662c438f1c25d08206d15ea33937358714086c5dd"
+            },
+            {
+              "path": "scripts/testmods/fix15b_callback_b.lua",
+              "sha256": "d5a3119dd0988b0c57ad7827db51e5bc78a38ebcb60eaa0a4d5ec8c5aa3d28c9"
+            }
+          ]
+        }
+      },
+      "sha256": "f84124815fbf5049963d6b18fe0db5dd5861c423c69c225e9686b94138d9b30e"
+    },
+    "c5f754d8c2500d2a02bdf8028df652c4930c558a4fae5a8ea860173823d00e3d/db152e0fb0b803975c656b38217d423b38aebc0f6c268ebb019f61ce3933a626": {
+      "data": {
+        "units": {
+          "return/entry": {
+            "en": "clean"
+          }
+        },
+        "globalStrings": {},
+        "constructionUnits": {
+          "return/entry": {
+            "en": "clean"
+          }
+        },
+        "constructionGlobalStrings": {},
+        "calls": [
+          "require(scripts/foundation/utilities/error)",
+          "require(scripts/testmods/fix15b_callback_a)",
+          "require(scripts/testmods/fix15b_callback_b)"
+        ],
+        "symbolCount": 0,
+        "loadedSideloads": [],
+        "generatedKeyWrites": [],
+        "gameSource": {
+          "commit": "synthetic-test-fixture",
+          "files": [
+            {
+              "path": "scripts/foundation/utilities/string.lua",
+              "sha256": "3e3fd78ab9b1c5e46100b67ae4a7fb1f0b0c373be7f0468774901566cefd4a79"
+            },
+            {
+              "path": "scripts/foundation/utilities/color.lua",
+              "sha256": "025125c819852c755fb35005710ec918964648369f9974779e515c4e2fb9d7d3"
+            },
+            {
+              "path": "scripts/foundation/utilities/error.lua",
+              "sha256": "f9429518d4fb32eea5649a264cbf8f518869296fd408389f2e6bf204c835ccd5"
+            },
+            {
+              "path": "scripts/testmods/fix15b_callback_a.lua",
+              "sha256": "162d0e1d3e376c2d15b632df0f35ee5cc2b3b3e424045755c8e2ef436c97f0a7"
+            },
+            {
+              "path": "scripts/testmods/fix15b_callback_b.lua",
+              "sha256": "74670aa7b2429030129ddad4789eaef107753bf56a2ef8fb4e4e219a79ddf390"
+            }
+          ]
+        }
+      },
+      "sha256": "733c9510d013a2bd46666f13a0167e7fa4a36884fec404375d64af3995fcd61e"
+    },
+    "c5f754d8c2500d2a02bdf8028df652c4930c558a4fae5a8ea860173823d00e3d/dbaaaaec57cc864fa7f0326d0c9e602b1df2441303e2472c6469d9f321b5d1b0": {
+      "data": {
+        "units": {
+          "return/entry": {
+            "en": "clean"
+          }
+        },
+        "globalStrings": {},
+        "constructionUnits": {
+          "return/entry": {}
+        },
+        "constructionGlobalStrings": {},
+        "calls": [
+          "require(scripts/foundation/utilities/error)",
+          "require(scripts/testmods/fix15b_callback_a)",
+          "require(scripts/testmods/fix15b_callback_b)"
+        ],
+        "symbolCount": 0,
+        "loadedSideloads": [],
+        "generatedKeyWrites": [],
+        "gameSource": {
+          "commit": "synthetic-test-fixture",
+          "files": [
+            {
+              "path": "scripts/foundation/utilities/string.lua",
+              "sha256": "3e3fd78ab9b1c5e46100b67ae4a7fb1f0b0c373be7f0468774901566cefd4a79"
+            },
+            {
+              "path": "scripts/foundation/utilities/color.lua",
+              "sha256": "025125c819852c755fb35005710ec918964648369f9974779e515c4e2fb9d7d3"
+            },
+            {
+              "path": "scripts/foundation/utilities/error.lua",
+              "sha256": "f9429518d4fb32eea5649a264cbf8f518869296fd408389f2e6bf204c835ccd5"
+            },
+            {
+              "path": "scripts/testmods/fix15b_callback_a.lua",
+              "sha256": "3c56f00fd0d2f1b5987fe6b662c438f1c25d08206d15ea33937358714086c5dd"
+            },
+            {
+              "path": "scripts/testmods/fix15b_callback_b.lua",
+              "sha256": "d6e1699b2aa4d4bac5eb611e358e0915860f6ea801c4e5f3a8f56f61508c1c18"
+            }
+          ]
+        }
+      },
+      "sha256": "7af9b505c15a4bb5da75b62b96738d7adfe0bb36ae8de202288b79054b619dad"
+    },
+    "c5f754d8c2500d2a02bdf8028df652c4930c558a4fae5a8ea860173823d00e3d/ed90c9a0262be498a20838632e32340a6816d42da397ce6e35563da3140c2427": {
+      "data": {
+        "units": {
+          "return/entry": {
+            "en": "clean"
+          }
+        },
+        "globalStrings": {},
+        "constructionUnits": {
+          "return/entry": {
+            "en": "clean"
+          }
+        },
+        "constructionGlobalStrings": {},
+        "calls": [
+          "require(scripts/foundation/utilities/error)",
+          "require(scripts/testmods/fix15b_callback_a)",
+          "require(scripts/testmods/fix15b_callback_b)"
+        ],
+        "symbolCount": 0,
+        "loadedSideloads": [],
+        "generatedKeyWrites": [],
+        "gameSource": {
+          "commit": "synthetic-test-fixture",
+          "files": [
+            {
+              "path": "scripts/foundation/utilities/string.lua",
+              "sha256": "3e3fd78ab9b1c5e46100b67ae4a7fb1f0b0c373be7f0468774901566cefd4a79"
+            },
+            {
+              "path": "scripts/foundation/utilities/color.lua",
+              "sha256": "025125c819852c755fb35005710ec918964648369f9974779e515c4e2fb9d7d3"
+            },
+            {
+              "path": "scripts/foundation/utilities/error.lua",
+              "sha256": "f9429518d4fb32eea5649a264cbf8f518869296fd408389f2e6bf204c835ccd5"
+            },
+            {
+              "path": "scripts/testmods/fix15b_callback_a.lua",
+              "sha256": "3c56f00fd0d2f1b5987fe6b662c438f1c25d08206d15ea33937358714086c5dd"
+            },
+            {
+              "path": "scripts/testmods/fix15b_callback_b.lua",
+              "sha256": "491aa08b1394c76d706586b834d9ba832170aa53beb71cdf4b1a85a24315da76"
+            }
+          ]
+        }
+      },
+      "sha256": "0a032d3cd59dca513952829c4f1c49d5d5aa38536655afa50f4daacdd12cb3a8"
+    },
+    "c5f754d8c2500d2a02bdf8028df652c4930c558a4fae5a8ea860173823d00e3d/fef9f1db6a36bda4880dd8f3e263ab55e85fc0a79e03d12e8d504647b9f82fee": {
+      "data": {
+        "units": {
+          "return/entry": {
+            "en": "clean"
+          }
+        },
+        "globalStrings": {},
+        "constructionUnits": {
+          "return/entry": {
+            "en": "clean"
+          }
+        },
+        "constructionGlobalStrings": {},
+        "calls": [
+          "require(scripts/foundation/utilities/error)",
+          "require(scripts/testmods/fix15b_callback_a)",
+          "require(scripts/testmods/fix15b_callback_b)"
+        ],
+        "symbolCount": 0,
+        "loadedSideloads": [],
+        "generatedKeyWrites": [],
+        "gameSource": {
+          "commit": "synthetic-test-fixture",
+          "files": [
+            {
+              "path": "scripts/foundation/utilities/string.lua",
+              "sha256": "3e3fd78ab9b1c5e46100b67ae4a7fb1f0b0c373be7f0468774901566cefd4a79"
+            },
+            {
+              "path": "scripts/foundation/utilities/color.lua",
+              "sha256": "025125c819852c755fb35005710ec918964648369f9974779e515c4e2fb9d7d3"
+            },
+            {
+              "path": "scripts/foundation/utilities/error.lua",
+              "sha256": "f9429518d4fb32eea5649a264cbf8f518869296fd408389f2e6bf204c835ccd5"
+            },
+            {
+              "path": "scripts/testmods/fix15b_callback_a.lua",
+              "sha256": "3c56f00fd0d2f1b5987fe6b662c438f1c25d08206d15ea33937358714086c5dd"
+            },
+            {
+              "path": "scripts/testmods/fix15b_callback_b.lua",
+              "sha256": "d6e1699b2aa4d4bac5eb611e358e0915860f6ea801c4e5f3a8f56f61508c1c18"
+            }
+          ]
+        }
+      },
+      "sha256": "a53a2aa4e475a402619494878e93a80f329748e47a0f8a2bd10198693797d69f"
     },
     "c79fadf3430f43810b9603890758e04a693e6cff4c2512f52e62ff4435768a7a/6d50f4cf8e0c9afd26ae662cbe103e2d759954ef43d4bd64249067a3f23e7f0c": {
       "failure": "execution_absent_engine_global:Pad1"
@@ -18943,6 +21380,9 @@
     },
     "cf8ed55ddeed32673ec86e3efef1df86caf73f64abb563f20246544c31ce9e77/6f288fa37177b6bb305cda6cbcf676f9aa4a214d3f4d650365eadaa9df807baf": {
       "failure": "execution_unit_without_static_location:feature"
+    },
+    "cfa2f252fd40128a52980b92b8b67de50365ac03cf2db4437ecd61b9e06334c0/f0e0931aa16bd93a6305ce67ca1f208205a6b5dc12c275537a3f269da531d3d6": {
+      "failure": "execution_game_data_mutated:scripts/testmods/fix15b_data.lua.events"
     },
     "d00134030c544f0599f249994c858860d2171696e877550e1ae39d48a9879165/5ea70384717245acbc47fc48e703ac58b520cd17c42a25e5336ecd3401d67130": {
       "failure": "execution_unbound_global:xpcall"
@@ -26440,6 +28880,9 @@
       },
       "sha256": "5f9c1bea354fbab492348992561799deb049c3020745ff851892e782870b23fc"
     },
+    "d7349ba9bf07a7942bb0ca0417f4b6d78b9d6ca44e79901435a396c4632b8c12/9f6149c92039aab58ebf84567bec82262ee6ddcee3f245e6c3bf300fde7bc56f": {
+      "failure": "execution_game_data_mutated:scripts/testmods/fix15b_data.lua.events"
+    },
     "d7ef45f6493dadbcaff2b49c107e995b5868d759de7d766c3b04e7c42f575c6b/bd8700ff28e2a7d03cc7d4aeb22664075faf25589d588440c7193cf755fba0c4": {
       "failure": "execution_unbound_global:debug"
     },
@@ -26703,6 +29146,9 @@
         }
       },
       "sha256": "3ac6e5336b8c0a134c51e5d6bbbaf38c4f84080b77df9bab6aa4b593155c9a35"
+    },
+    "daa9811796901ff4143702b4c42a64155769708de97061dc4f9b8318281d016f/c28aa23baf7b6aa935c706b5d421bacbbe108207898f6dd6f9a39cb197982caf": {
+      "failure": "execution_absent_engine_global:Pad1"
     },
     "dbcc73d89bdaab047423a52effbf6c1c8830e3c6aa9df39ef5a62dbef532cf8d/89f262eacfc26a0528b1bf7e16a02249d14a8467194cbf2953f87e4f73c916bd": {
       "failure": "execution_unsupported_call:rawget"
@@ -27018,8 +29464,721 @@
     "e01d3d018cc4335c79b371e45b7d9118306eb10874cc6360d93ecd0dde4c88c3/2fd3e170bf1bfdfad53d536937866ea96bf7f8f17f341c7377cd28a3583e6bcc": {
       "failure": "execution_absent_engine_global:Pad1"
     },
+    "e24a83beead5a4665561959c8804308aa10ff5caf1bdbd3846a9a6b131fde72b/106de554c561fc61941b59ac93efbde90084feb2e42b714d2b9ce35d4fe7f7ed": {
+      "failure": "execution_game_data_mutated:scripts/testmods/fix15b_data.lua.events"
+    },
     "e267c83bab6224f97d8a1576f68fc4d242b10ad95823dd93ab2f97c560c15633/59124d3856b9f8d4871a87a7183cdbacc969209b360852e6b1763847c75ed8d1": {
       "failure": "execution_unsupported_call:pairs"
+    },
+    "e38d03b37206b160db6d94d08624e3a3b5fbf655dfb4003d9ad035d36c7a7342/037c358e560de840dd3a9fde27ade451febaff072f7d78308185766e99861759": {
+      "data": {
+        "units": {
+          "return/entry": {
+            "en": "3"
+          }
+        },
+        "globalStrings": {},
+        "constructionUnits": {
+          "return/entry": {}
+        },
+        "constructionGlobalStrings": {},
+        "calls": [
+          "require(scripts/foundation/utilities/error)",
+          "require(scripts/testmods/fix15b_builtin)"
+        ],
+        "symbolCount": 0,
+        "loadedSideloads": [],
+        "generatedKeyWrites": [],
+        "gameSource": {
+          "commit": "synthetic-test-fixture",
+          "files": [
+            {
+              "path": "scripts/foundation/utilities/string.lua",
+              "sha256": "3e3fd78ab9b1c5e46100b67ae4a7fb1f0b0c373be7f0468774901566cefd4a79"
+            },
+            {
+              "path": "scripts/foundation/utilities/color.lua",
+              "sha256": "025125c819852c755fb35005710ec918964648369f9974779e515c4e2fb9d7d3"
+            },
+            {
+              "path": "scripts/foundation/utilities/error.lua",
+              "sha256": "f9429518d4fb32eea5649a264cbf8f518869296fd408389f2e6bf204c835ccd5"
+            },
+            {
+              "path": "scripts/testmods/fix15b_builtin.lua",
+              "sha256": "e5ad037b49341ac4fe380e7b5567cdc109f3d68d1c5c326a4dd48bedb43a88a6"
+            }
+          ]
+        }
+      },
+      "sha256": "dfc8c24878044659002b305787a4bd6936a57b91e340e584912597cd3132c68a"
+    },
+    "e38d03b37206b160db6d94d08624e3a3b5fbf655dfb4003d9ad035d36c7a7342/0e3ba586f7c57ff5457bc1799ea89e68f833bbbd48ccdc35e07effc1d603b369": {
+      "data": {
+        "units": {
+          "return/entry": {
+            "en": "180"
+          }
+        },
+        "globalStrings": {},
+        "constructionUnits": {
+          "return/entry": {
+            "en": "180"
+          }
+        },
+        "constructionGlobalStrings": {},
+        "calls": [
+          "require(scripts/foundation/utilities/error)",
+          "require(scripts/testmods/fix15b_builtin)"
+        ],
+        "symbolCount": 0,
+        "loadedSideloads": [],
+        "generatedKeyWrites": [],
+        "gameSource": {
+          "commit": "synthetic-test-fixture",
+          "files": [
+            {
+              "path": "scripts/foundation/utilities/string.lua",
+              "sha256": "3e3fd78ab9b1c5e46100b67ae4a7fb1f0b0c373be7f0468774901566cefd4a79"
+            },
+            {
+              "path": "scripts/foundation/utilities/color.lua",
+              "sha256": "025125c819852c755fb35005710ec918964648369f9974779e515c4e2fb9d7d3"
+            },
+            {
+              "path": "scripts/foundation/utilities/error.lua",
+              "sha256": "f9429518d4fb32eea5649a264cbf8f518869296fd408389f2e6bf204c835ccd5"
+            },
+            {
+              "path": "scripts/testmods/fix15b_builtin.lua",
+              "sha256": "0dd13abbbf26a3560b5eb99e962f6c89e52ec1d516640dc79c45f4ef266148cc"
+            }
+          ]
+        }
+      },
+      "sha256": "52fd0aa1c954cdc4722b543e7bdc0d9eb096a41af5afc93740ec767e7330e6b3"
+    },
+    "e38d03b37206b160db6d94d08624e3a3b5fbf655dfb4003d9ad035d36c7a7342/1a212ff1a73ecc1c50384bfce3d2a83c2ff91d3c1affa8d6aaffb75e1b75ad6a": {
+      "data": {
+        "units": {
+          "return/entry": {
+            "en": "1:2,3"
+          }
+        },
+        "globalStrings": {},
+        "constructionUnits": {
+          "return/entry": {}
+        },
+        "constructionGlobalStrings": {},
+        "calls": [
+          "require(scripts/foundation/utilities/error)",
+          "require(scripts/testmods/fix15b_builtin)"
+        ],
+        "symbolCount": 0,
+        "loadedSideloads": [],
+        "generatedKeyWrites": [],
+        "gameSource": {
+          "commit": "synthetic-test-fixture",
+          "files": [
+            {
+              "path": "scripts/foundation/utilities/string.lua",
+              "sha256": "3e3fd78ab9b1c5e46100b67ae4a7fb1f0b0c373be7f0468774901566cefd4a79"
+            },
+            {
+              "path": "scripts/foundation/utilities/color.lua",
+              "sha256": "025125c819852c755fb35005710ec918964648369f9974779e515c4e2fb9d7d3"
+            },
+            {
+              "path": "scripts/foundation/utilities/error.lua",
+              "sha256": "f9429518d4fb32eea5649a264cbf8f518869296fd408389f2e6bf204c835ccd5"
+            },
+            {
+              "path": "scripts/testmods/fix15b_builtin.lua",
+              "sha256": "19e0f3bbb6c42adb7e41cd77197a3d17eb555c796e56bfb01f7a507a5d4f6a30"
+            }
+          ]
+        }
+      },
+      "sha256": "f988d9532d6d2ec0cc5b0df9761710390d584b4236475866b821acffc1dcb2bc"
+    },
+    "e38d03b37206b160db6d94d08624e3a3b5fbf655dfb4003d9ad035d36c7a7342/331063d31a1369ab053ca8284a37096f82bb8307c7ee32665f9f57c531aeff32": {
+      "data": {
+        "units": {
+          "return/entry": {
+            "en": "xok"
+          }
+        },
+        "globalStrings": {},
+        "constructionUnits": {
+          "return/entry": {}
+        },
+        "constructionGlobalStrings": {},
+        "calls": [
+          "require(scripts/foundation/utilities/error)",
+          "require(scripts/testmods/fix15b_builtin)"
+        ],
+        "symbolCount": 0,
+        "loadedSideloads": [],
+        "generatedKeyWrites": [],
+        "gameSource": {
+          "commit": "synthetic-test-fixture",
+          "files": [
+            {
+              "path": "scripts/foundation/utilities/string.lua",
+              "sha256": "3e3fd78ab9b1c5e46100b67ae4a7fb1f0b0c373be7f0468774901566cefd4a79"
+            },
+            {
+              "path": "scripts/foundation/utilities/color.lua",
+              "sha256": "025125c819852c755fb35005710ec918964648369f9974779e515c4e2fb9d7d3"
+            },
+            {
+              "path": "scripts/foundation/utilities/error.lua",
+              "sha256": "f9429518d4fb32eea5649a264cbf8f518869296fd408389f2e6bf204c835ccd5"
+            },
+            {
+              "path": "scripts/testmods/fix15b_builtin.lua",
+              "sha256": "c596cedc46d4cf308e61f0029a9f01deb82c1849f54d17b2ab207a1e3de83b64"
+            }
+          ]
+        }
+      },
+      "sha256": "7e9604941e28843c26e248494cfa211f70d7309b868d7fe1762b4fc8d90e8661"
+    },
+    "e38d03b37206b160db6d94d08624e3a3b5fbf655dfb4003d9ad035d36c7a7342/45f9e4433922568de17cfa823c2b14edf388eba19c05105bcca27190f972dc31": {
+      "data": {
+        "units": {
+          "return/entry": {
+            "en": "1"
+          }
+        },
+        "globalStrings": {},
+        "constructionUnits": {
+          "return/entry": {
+            "en": "1"
+          }
+        },
+        "constructionGlobalStrings": {},
+        "calls": [
+          "require(scripts/foundation/utilities/error)",
+          "require(scripts/testmods/fix15b_builtin)"
+        ],
+        "symbolCount": 0,
+        "loadedSideloads": [],
+        "generatedKeyWrites": [],
+        "gameSource": {
+          "commit": "synthetic-test-fixture",
+          "files": [
+            {
+              "path": "scripts/foundation/utilities/string.lua",
+              "sha256": "3e3fd78ab9b1c5e46100b67ae4a7fb1f0b0c373be7f0468774901566cefd4a79"
+            },
+            {
+              "path": "scripts/foundation/utilities/color.lua",
+              "sha256": "025125c819852c755fb35005710ec918964648369f9974779e515c4e2fb9d7d3"
+            },
+            {
+              "path": "scripts/foundation/utilities/error.lua",
+              "sha256": "f9429518d4fb32eea5649a264cbf8f518869296fd408389f2e6bf204c835ccd5"
+            },
+            {
+              "path": "scripts/testmods/fix15b_builtin.lua",
+              "sha256": "3ee659d1d98d8b26e17748b5cc97d8993f9e45bbd171cee3b1e9aee5e2ead29d"
+            }
+          ]
+        }
+      },
+      "sha256": "9e18934c7ea655432021d857dc5ca023a33a1160a0e392c57329b5cb1d5906ed"
+    },
+    "e38d03b37206b160db6d94d08624e3a3b5fbf655dfb4003d9ad035d36c7a7342/4f847b03b7c43cab6554b061eb3fbc08b53653b89f31acdceacf292bfe448e61": {
+      "data": {
+        "units": {
+          "return/entry": {
+            "en": "1"
+          }
+        },
+        "globalStrings": {},
+        "constructionUnits": {
+          "return/entry": {}
+        },
+        "constructionGlobalStrings": {},
+        "calls": [
+          "require(scripts/foundation/utilities/error)",
+          "require(scripts/testmods/fix15b_builtin)"
+        ],
+        "symbolCount": 0,
+        "loadedSideloads": [],
+        "generatedKeyWrites": [],
+        "gameSource": {
+          "commit": "synthetic-test-fixture",
+          "files": [
+            {
+              "path": "scripts/foundation/utilities/string.lua",
+              "sha256": "3e3fd78ab9b1c5e46100b67ae4a7fb1f0b0c373be7f0468774901566cefd4a79"
+            },
+            {
+              "path": "scripts/foundation/utilities/color.lua",
+              "sha256": "025125c819852c755fb35005710ec918964648369f9974779e515c4e2fb9d7d3"
+            },
+            {
+              "path": "scripts/foundation/utilities/error.lua",
+              "sha256": "f9429518d4fb32eea5649a264cbf8f518869296fd408389f2e6bf204c835ccd5"
+            },
+            {
+              "path": "scripts/testmods/fix15b_builtin.lua",
+              "sha256": "3ee659d1d98d8b26e17748b5cc97d8993f9e45bbd171cee3b1e9aee5e2ead29d"
+            }
+          ]
+        }
+      },
+      "sha256": "58b7625f6ed32c12d26e29fbbfca7e5d07aa5714e54b366cc82a637392f65c4a"
+    },
+    "e38d03b37206b160db6d94d08624e3a3b5fbf655dfb4003d9ad035d36c7a7342/53c4c9f5f889e5a55a8f16a0687c718f56680c3c9eb812135f1739e4b90016ff": {
+      "failure": "execution_absent_engine_global:Pad1"
+    },
+    "e38d03b37206b160db6d94d08624e3a3b5fbf655dfb4003d9ad035d36c7a7342/5f657af18b2e03ed5dfb59ee69bdecd8d78350254728f73e7ae83dbb8a04e275": {
+      "data": {
+        "units": {
+          "return/entry": {
+            "en": "1,1,2"
+          }
+        },
+        "globalStrings": {},
+        "constructionUnits": {
+          "return/entry": {}
+        },
+        "constructionGlobalStrings": {},
+        "calls": [
+          "require(scripts/foundation/utilities/error)",
+          "require(scripts/testmods/fix15b_builtin)"
+        ],
+        "symbolCount": 0,
+        "loadedSideloads": [],
+        "generatedKeyWrites": [],
+        "gameSource": {
+          "commit": "synthetic-test-fixture",
+          "files": [
+            {
+              "path": "scripts/foundation/utilities/string.lua",
+              "sha256": "3e3fd78ab9b1c5e46100b67ae4a7fb1f0b0c373be7f0468774901566cefd4a79"
+            },
+            {
+              "path": "scripts/foundation/utilities/color.lua",
+              "sha256": "025125c819852c755fb35005710ec918964648369f9974779e515c4e2fb9d7d3"
+            },
+            {
+              "path": "scripts/foundation/utilities/error.lua",
+              "sha256": "f9429518d4fb32eea5649a264cbf8f518869296fd408389f2e6bf204c835ccd5"
+            },
+            {
+              "path": "scripts/testmods/fix15b_builtin.lua",
+              "sha256": "4c098ffc40d06fdaefa24d6ef2d29bb3d31d7641e68c6f79f65c88c6bace50d6"
+            }
+          ]
+        }
+      },
+      "sha256": "4348e1fe4917fde9c2239d425b730cdd452befc72c4436f52f2f8b5a50548c67"
+    },
+    "e38d03b37206b160db6d94d08624e3a3b5fbf655dfb4003d9ad035d36c7a7342/6c042e32dd63dbf492b8647d9a8a2af4600b5aeb75ac6099446540972a1cde88": {
+      "data": {
+        "units": {
+          "return/entry": {
+            "en": "180"
+          }
+        },
+        "globalStrings": {},
+        "constructionUnits": {
+          "return/entry": {}
+        },
+        "constructionGlobalStrings": {},
+        "calls": [
+          "require(scripts/foundation/utilities/error)",
+          "require(scripts/testmods/fix15b_builtin)"
+        ],
+        "symbolCount": 0,
+        "loadedSideloads": [],
+        "generatedKeyWrites": [],
+        "gameSource": {
+          "commit": "synthetic-test-fixture",
+          "files": [
+            {
+              "path": "scripts/foundation/utilities/string.lua",
+              "sha256": "3e3fd78ab9b1c5e46100b67ae4a7fb1f0b0c373be7f0468774901566cefd4a79"
+            },
+            {
+              "path": "scripts/foundation/utilities/color.lua",
+              "sha256": "025125c819852c755fb35005710ec918964648369f9974779e515c4e2fb9d7d3"
+            },
+            {
+              "path": "scripts/foundation/utilities/error.lua",
+              "sha256": "f9429518d4fb32eea5649a264cbf8f518869296fd408389f2e6bf204c835ccd5"
+            },
+            {
+              "path": "scripts/testmods/fix15b_builtin.lua",
+              "sha256": "0dd13abbbf26a3560b5eb99e962f6c89e52ec1d516640dc79c45f4ef266148cc"
+            }
+          ]
+        }
+      },
+      "sha256": "b0d10400aeb1ed002d667610b121cc652e11ed192db4fc94a944bf0c2413e899"
+    },
+    "e38d03b37206b160db6d94d08624e3a3b5fbf655dfb4003d9ad035d36c7a7342/6e0fd79ce45027bea9a3e6c8cbacf91d62120430154e1468559706873a4c256c": {
+      "failure": "execution_absent_engine_global:Pad1"
+    },
+    "e38d03b37206b160db6d94d08624e3a3b5fbf655dfb4003d9ad035d36c7a7342/717f8dec4bdca51e3e22df6e2c1709ce52d21ccfd411005e51c46a0d59a63819": {
+      "data": {
+        "units": {
+          "return/entry": {
+            "en": "3"
+          }
+        },
+        "globalStrings": {},
+        "constructionUnits": {
+          "return/entry": {
+            "en": "3"
+          }
+        },
+        "constructionGlobalStrings": {},
+        "calls": [
+          "require(scripts/foundation/utilities/error)",
+          "require(scripts/testmods/fix15b_builtin)"
+        ],
+        "symbolCount": 0,
+        "loadedSideloads": [],
+        "generatedKeyWrites": [],
+        "gameSource": {
+          "commit": "synthetic-test-fixture",
+          "files": [
+            {
+              "path": "scripts/foundation/utilities/string.lua",
+              "sha256": "3e3fd78ab9b1c5e46100b67ae4a7fb1f0b0c373be7f0468774901566cefd4a79"
+            },
+            {
+              "path": "scripts/foundation/utilities/color.lua",
+              "sha256": "025125c819852c755fb35005710ec918964648369f9974779e515c4e2fb9d7d3"
+            },
+            {
+              "path": "scripts/foundation/utilities/error.lua",
+              "sha256": "f9429518d4fb32eea5649a264cbf8f518869296fd408389f2e6bf204c835ccd5"
+            },
+            {
+              "path": "scripts/testmods/fix15b_builtin.lua",
+              "sha256": "1f8d14f82bdd0033f57bf7ff61d80307a139e6578f599f7b646eb9a21dbb3680"
+            }
+          ]
+        }
+      },
+      "sha256": "dd06ed03cda0f7085306a253e0948cb9d5478b8f7f731068f436d9e9d731a62d"
+    },
+    "e38d03b37206b160db6d94d08624e3a3b5fbf655dfb4003d9ad035d36c7a7342/7f913627c95fd20ac16c0362771362bebfa6ec084901638271958b93b3e5b6af": {
+      "data": {
+        "units": {
+          "return/entry": {
+            "en": "1ok"
+          }
+        },
+        "globalStrings": {},
+        "constructionUnits": {
+          "return/entry": {}
+        },
+        "constructionGlobalStrings": {},
+        "calls": [
+          "require(scripts/foundation/utilities/error)",
+          "require(scripts/testmods/fix15b_builtin)"
+        ],
+        "symbolCount": 0,
+        "loadedSideloads": [],
+        "generatedKeyWrites": [],
+        "gameSource": {
+          "commit": "synthetic-test-fixture",
+          "files": [
+            {
+              "path": "scripts/foundation/utilities/string.lua",
+              "sha256": "3e3fd78ab9b1c5e46100b67ae4a7fb1f0b0c373be7f0468774901566cefd4a79"
+            },
+            {
+              "path": "scripts/foundation/utilities/color.lua",
+              "sha256": "025125c819852c755fb35005710ec918964648369f9974779e515c4e2fb9d7d3"
+            },
+            {
+              "path": "scripts/foundation/utilities/error.lua",
+              "sha256": "f9429518d4fb32eea5649a264cbf8f518869296fd408389f2e6bf204c835ccd5"
+            },
+            {
+              "path": "scripts/testmods/fix15b_builtin.lua",
+              "sha256": "f521bad35be65d95dee8f3c11827defd9f4b47aefebf6770408c87e21ef3ca5f"
+            }
+          ]
+        }
+      },
+      "sha256": "611d32a18f24f641b9a307d3b57ececbb411ce4926bb27c4c0a5fff4bab385e2"
+    },
+    "e38d03b37206b160db6d94d08624e3a3b5fbf655dfb4003d9ad035d36c7a7342/96b09b0bd0388ab2bbf13dc56c063926d8d4bc240f4d6d39d7ff2b88a3729192": {
+      "data": {
+        "units": {
+          "return/entry": {
+            "en": "1ok"
+          }
+        },
+        "globalStrings": {},
+        "constructionUnits": {
+          "return/entry": {
+            "en": "1ok"
+          }
+        },
+        "constructionGlobalStrings": {},
+        "calls": [
+          "require(scripts/foundation/utilities/error)",
+          "require(scripts/testmods/fix15b_builtin)"
+        ],
+        "symbolCount": 0,
+        "loadedSideloads": [],
+        "generatedKeyWrites": [],
+        "gameSource": {
+          "commit": "synthetic-test-fixture",
+          "files": [
+            {
+              "path": "scripts/foundation/utilities/string.lua",
+              "sha256": "3e3fd78ab9b1c5e46100b67ae4a7fb1f0b0c373be7f0468774901566cefd4a79"
+            },
+            {
+              "path": "scripts/foundation/utilities/color.lua",
+              "sha256": "025125c819852c755fb35005710ec918964648369f9974779e515c4e2fb9d7d3"
+            },
+            {
+              "path": "scripts/foundation/utilities/error.lua",
+              "sha256": "f9429518d4fb32eea5649a264cbf8f518869296fd408389f2e6bf204c835ccd5"
+            },
+            {
+              "path": "scripts/testmods/fix15b_builtin.lua",
+              "sha256": "f521bad35be65d95dee8f3c11827defd9f4b47aefebf6770408c87e21ef3ca5f"
+            }
+          ]
+        }
+      },
+      "sha256": "aea58da06113d5bdaa5b5b8310bdc8a135da5e3b615ecb2af7bbf2091fcc2479"
+    },
+    "e38d03b37206b160db6d94d08624e3a3b5fbf655dfb4003d9ad035d36c7a7342/a4b732629f2371f8eec1354a3ab87ac104521e2bff0551b6b5f7c55a4c3ebae9": {
+      "data": {
+        "units": {
+          "return/entry": {
+            "en": "3"
+          }
+        },
+        "globalStrings": {},
+        "constructionUnits": {
+          "return/entry": {}
+        },
+        "constructionGlobalStrings": {},
+        "calls": [
+          "require(scripts/foundation/utilities/error)",
+          "require(scripts/testmods/fix15b_builtin)"
+        ],
+        "symbolCount": 0,
+        "loadedSideloads": [],
+        "generatedKeyWrites": [],
+        "gameSource": {
+          "commit": "synthetic-test-fixture",
+          "files": [
+            {
+              "path": "scripts/foundation/utilities/string.lua",
+              "sha256": "3e3fd78ab9b1c5e46100b67ae4a7fb1f0b0c373be7f0468774901566cefd4a79"
+            },
+            {
+              "path": "scripts/foundation/utilities/color.lua",
+              "sha256": "025125c819852c755fb35005710ec918964648369f9974779e515c4e2fb9d7d3"
+            },
+            {
+              "path": "scripts/foundation/utilities/error.lua",
+              "sha256": "f9429518d4fb32eea5649a264cbf8f518869296fd408389f2e6bf204c835ccd5"
+            },
+            {
+              "path": "scripts/testmods/fix15b_builtin.lua",
+              "sha256": "1f8d14f82bdd0033f57bf7ff61d80307a139e6578f599f7b646eb9a21dbb3680"
+            }
+          ]
+        }
+      },
+      "sha256": "d26c8bc3d1e4606de5d038fbdcc32726a4d689f4c236c74234b3317c824edc90"
+    },
+    "e38d03b37206b160db6d94d08624e3a3b5fbf655dfb4003d9ad035d36c7a7342/d1bc11304c8adf2e55c93e75eef713af91c0cf64d6be28a944c5abb5052656de": {
+      "data": {
+        "units": {
+          "return/entry": {
+            "en": "xok"
+          }
+        },
+        "globalStrings": {},
+        "constructionUnits": {
+          "return/entry": {
+            "en": "xok"
+          }
+        },
+        "constructionGlobalStrings": {},
+        "calls": [
+          "require(scripts/foundation/utilities/error)",
+          "require(scripts/testmods/fix15b_builtin)"
+        ],
+        "symbolCount": 0,
+        "loadedSideloads": [],
+        "generatedKeyWrites": [],
+        "gameSource": {
+          "commit": "synthetic-test-fixture",
+          "files": [
+            {
+              "path": "scripts/foundation/utilities/string.lua",
+              "sha256": "3e3fd78ab9b1c5e46100b67ae4a7fb1f0b0c373be7f0468774901566cefd4a79"
+            },
+            {
+              "path": "scripts/foundation/utilities/color.lua",
+              "sha256": "025125c819852c755fb35005710ec918964648369f9974779e515c4e2fb9d7d3"
+            },
+            {
+              "path": "scripts/foundation/utilities/error.lua",
+              "sha256": "f9429518d4fb32eea5649a264cbf8f518869296fd408389f2e6bf204c835ccd5"
+            },
+            {
+              "path": "scripts/testmods/fix15b_builtin.lua",
+              "sha256": "c596cedc46d4cf308e61f0029a9f01deb82c1849f54d17b2ab207a1e3de83b64"
+            }
+          ]
+        }
+      },
+      "sha256": "524c95c9524df472f178cab5f36651ea729ad778f5d0997460439b6601d46a74"
+    },
+    "e38d03b37206b160db6d94d08624e3a3b5fbf655dfb4003d9ad035d36c7a7342/d9b04baa8a19a085a73095592fc49415b8523c3f322f6ebd7b0d9494a06dbafc": {
+      "data": {
+        "units": {
+          "return/entry": {
+            "en": "1:2,3"
+          }
+        },
+        "globalStrings": {},
+        "constructionUnits": {
+          "return/entry": {
+            "en": "1:2,3"
+          }
+        },
+        "constructionGlobalStrings": {},
+        "calls": [
+          "require(scripts/foundation/utilities/error)",
+          "require(scripts/testmods/fix15b_builtin)"
+        ],
+        "symbolCount": 0,
+        "loadedSideloads": [],
+        "generatedKeyWrites": [],
+        "gameSource": {
+          "commit": "synthetic-test-fixture",
+          "files": [
+            {
+              "path": "scripts/foundation/utilities/string.lua",
+              "sha256": "3e3fd78ab9b1c5e46100b67ae4a7fb1f0b0c373be7f0468774901566cefd4a79"
+            },
+            {
+              "path": "scripts/foundation/utilities/color.lua",
+              "sha256": "025125c819852c755fb35005710ec918964648369f9974779e515c4e2fb9d7d3"
+            },
+            {
+              "path": "scripts/foundation/utilities/error.lua",
+              "sha256": "f9429518d4fb32eea5649a264cbf8f518869296fd408389f2e6bf204c835ccd5"
+            },
+            {
+              "path": "scripts/testmods/fix15b_builtin.lua",
+              "sha256": "19e0f3bbb6c42adb7e41cd77197a3d17eb555c796e56bfb01f7a507a5d4f6a30"
+            }
+          ]
+        }
+      },
+      "sha256": "9663653894d8d153c16f121ba89c043939690e314e9e042edf72a003393ea4e1"
+    },
+    "e38d03b37206b160db6d94d08624e3a3b5fbf655dfb4003d9ad035d36c7a7342/eea7610b2f121aee41bed8d815910376665993abd63df4b8245d8ce791e152a5": {
+      "data": {
+        "units": {
+          "return/entry": {
+            "en": "1,1,2"
+          }
+        },
+        "globalStrings": {},
+        "constructionUnits": {
+          "return/entry": {
+            "en": "1,1,2"
+          }
+        },
+        "constructionGlobalStrings": {},
+        "calls": [
+          "require(scripts/foundation/utilities/error)",
+          "require(scripts/testmods/fix15b_builtin)"
+        ],
+        "symbolCount": 0,
+        "loadedSideloads": [],
+        "generatedKeyWrites": [],
+        "gameSource": {
+          "commit": "synthetic-test-fixture",
+          "files": [
+            {
+              "path": "scripts/foundation/utilities/string.lua",
+              "sha256": "3e3fd78ab9b1c5e46100b67ae4a7fb1f0b0c373be7f0468774901566cefd4a79"
+            },
+            {
+              "path": "scripts/foundation/utilities/color.lua",
+              "sha256": "025125c819852c755fb35005710ec918964648369f9974779e515c4e2fb9d7d3"
+            },
+            {
+              "path": "scripts/foundation/utilities/error.lua",
+              "sha256": "f9429518d4fb32eea5649a264cbf8f518869296fd408389f2e6bf204c835ccd5"
+            },
+            {
+              "path": "scripts/testmods/fix15b_builtin.lua",
+              "sha256": "4c098ffc40d06fdaefa24d6ef2d29bb3d31d7641e68c6f79f65c88c6bace50d6"
+            }
+          ]
+        }
+      },
+      "sha256": "1054c7652fb6b3adde0390f35be1bea36b774c536041e7c0416756803f3d23e4"
+    },
+    "e38d03b37206b160db6d94d08624e3a3b5fbf655dfb4003d9ad035d36c7a7342/fb18bb9314e0e7a974693c84a572dbe382738e9e0462a77087749756f9d160d1": {
+      "data": {
+        "units": {
+          "return/entry": {
+            "en": "3"
+          }
+        },
+        "globalStrings": {},
+        "constructionUnits": {
+          "return/entry": {
+            "en": "3"
+          }
+        },
+        "constructionGlobalStrings": {},
+        "calls": [
+          "require(scripts/foundation/utilities/error)",
+          "require(scripts/testmods/fix15b_builtin)"
+        ],
+        "symbolCount": 0,
+        "loadedSideloads": [],
+        "generatedKeyWrites": [],
+        "gameSource": {
+          "commit": "synthetic-test-fixture",
+          "files": [
+            {
+              "path": "scripts/foundation/utilities/string.lua",
+              "sha256": "3e3fd78ab9b1c5e46100b67ae4a7fb1f0b0c373be7f0468774901566cefd4a79"
+            },
+            {
+              "path": "scripts/foundation/utilities/color.lua",
+              "sha256": "025125c819852c755fb35005710ec918964648369f9974779e515c4e2fb9d7d3"
+            },
+            {
+              "path": "scripts/foundation/utilities/error.lua",
+              "sha256": "f9429518d4fb32eea5649a264cbf8f518869296fd408389f2e6bf204c835ccd5"
+            },
+            {
+              "path": "scripts/testmods/fix15b_builtin.lua",
+              "sha256": "e5ad037b49341ac4fe380e7b5567cdc109f3d68d1c5c326a4dd48bedb43a88a6"
+            }
+          ]
+        }
+      },
+      "sha256": "2cbf066e5d33562da71d306e954fca804733ea263e5620fa9a6df90f7fcf765c"
     },
     "e3db037247e979747d17bae8326afcfc90b8cf3ab965243b7c91d8a870649013/9561f1ffd24719daecc77a8d479cb4d8dd779dac6f12ad5c0e3e2945655f27ac": {
       "data": {
@@ -27491,6 +30650,9 @@
       },
       "sha256": "65bec7c0f03ea20dfb18489dd4960a1a09951a7119a5d125568065e01678f0df"
     },
+    "ec4a3f469b0f18d52937b5deeea2a4b9b5fca5111a3f77182ceed23f4406b3c6/b6e68830bf1002653d40fb274cf888c6e193fcd3f00cd6ca0c8901bd6f7293b5": {
+      "failure": "execution_game_argument_mutated:scripts/testmods/fix15b_builtin.lua.remove"
+    },
     "ec904dd9fce8a5356f06c6403f92dbaa3b692c538edd3f8a2d0ed185aeda4772/126a7332f770082532abfe82352a6e6ca9367b11f0b00da435afac26a71bec95": {
       "failure": "execution_unsupported_call:pairs"
     },
@@ -27750,11 +30912,14 @@
     "f13604182df41a960bb99c602210e3a2be288b6def8c9b99caee8d3a37fb38f8/fbfd0cbfb261a2b142e02b910ba227eca523805e5eae5979dcdc3483f293d68f": {
       "failure": "execution_unsupported_call:rawget"
     },
+    "f1b6c6463a51ec480c555ecf5195f41f3917651da59303d688c065320bb36263/d2af15e289b1cf906eda61b9924b8f20a130d08886a9fd15525f90c48d0f08da": {
+      "failure": "execution_game_argument_mutated:scripts/testmods/fix15b_builtin.lua.move"
+    },
     "f21cfb1a9610c16c19a89ab28b49e931cbc2f94a70913a13e396bc0b0a1fe0dd/1460fca9bff6c55ad88819659b28f9edc54567cba18f9cf5aa896c00850c609a": {
       "failure": "execution_game_data_mutated:scripts/testmods/fix12_mut.lua.alpha"
     },
     "f21cfb1a9610c16c19a89ab28b49e931cbc2f94a70913a13e396bc0b0a1fe0dd/6a3162501601999a7f0ec3b7d01c4c0ff675c541f3f5d548b45b10950376aca0": {
-      "failure": "execution_game_data_mutated:scripts/testmods/fix12_mut.lua.alpha"
+      "failure": "execution_game_data_mutated:scripts/testmods/fix12_mut.lua.state.alpha"
     },
     "f21cfb1a9610c16c19a89ab28b49e931cbc2f94a70913a13e396bc0b0a1fe0dd/6fb7df421e62517aa2d9ec0a00644030d61aa6025e35b1a61851da7592c6f3a4": {
       "data": {
@@ -28021,6 +31186,84 @@
     },
     "fba6ac0a681fc77d105675cb71f80f855bce1b732c4657794a4435f2d30f758f/4c3a99595883e54db8c7d559cf387d146a9dc23b46726041a5007b86e6df4d39": {
       "failure": "execution_unsupported_require:load"
+    },
+    "fbe70c060a6a90bd81379faf78b202db3bcf0c53998895c6841ac8efa8272962/27eb8929eb70e65ef0c266ac2655f2f25f6db7d53fbf7d885b6f0d9eb601db3b": {
+      "data": {
+        "units": {
+          "return/entry": {
+            "en": "xok"
+          }
+        },
+        "globalStrings": {},
+        "constructionUnits": {
+          "return/entry": {}
+        },
+        "constructionGlobalStrings": {},
+        "calls": [
+          "require(scripts/foundation/utilities/error)"
+        ],
+        "symbolCount": 0,
+        "loadedSideloads": [],
+        "generatedKeyWrites": [],
+        "gameSource": {
+          "commit": "synthetic-test-fixture",
+          "files": [
+            {
+              "path": "scripts/foundation/utilities/string.lua",
+              "sha256": "3e3fd78ab9b1c5e46100b67ae4a7fb1f0b0c373be7f0468774901566cefd4a79"
+            },
+            {
+              "path": "scripts/foundation/utilities/color.lua",
+              "sha256": "025125c819852c755fb35005710ec918964648369f9974779e515c4e2fb9d7d3"
+            },
+            {
+              "path": "scripts/foundation/utilities/error.lua",
+              "sha256": "f9429518d4fb32eea5649a264cbf8f518869296fd408389f2e6bf204c835ccd5"
+            }
+          ]
+        }
+      },
+      "sha256": "ae17128726e6d34e7728a237ab282e4c6ee55873ea69414770e2f78e69959d58"
+    },
+    "fbe70c060a6a90bd81379faf78b202db3bcf0c53998895c6841ac8efa8272962/989f760f61503e570d50a03ca70af8a069f0011ff65910a311b684eee7020f13": {
+      "data": {
+        "units": {
+          "return/entry": {
+            "en": "xok"
+          }
+        },
+        "globalStrings": {},
+        "constructionUnits": {
+          "return/entry": {
+            "en": "xok"
+          }
+        },
+        "constructionGlobalStrings": {},
+        "calls": [
+          "require(scripts/foundation/utilities/error)"
+        ],
+        "symbolCount": 0,
+        "loadedSideloads": [],
+        "generatedKeyWrites": [],
+        "gameSource": {
+          "commit": "synthetic-test-fixture",
+          "files": [
+            {
+              "path": "scripts/foundation/utilities/string.lua",
+              "sha256": "3e3fd78ab9b1c5e46100b67ae4a7fb1f0b0c373be7f0468774901566cefd4a79"
+            },
+            {
+              "path": "scripts/foundation/utilities/color.lua",
+              "sha256": "025125c819852c755fb35005710ec918964648369f9974779e515c4e2fb9d7d3"
+            },
+            {
+              "path": "scripts/foundation/utilities/error.lua",
+              "sha256": "f9429518d4fb32eea5649a264cbf8f518869296fd408389f2e6bf204c835ccd5"
+            }
+          ]
+        }
+      },
+      "sha256": "bb6b01615b6600131a0198f03d8e06b2fa568d64302c3f184559a100075eb76f"
     },
     "fc83c4d9e2648ae252dba3a58dfda8c1fbf2e2f26bdcb59358bc04eb10da669d/0f30bd92e2030b4fd7225f75200e43e24254e773bc25ce9f571742cebfe7c5b7": {
       "failure": "execution_unsupported_call:rawget"

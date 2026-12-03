@@ -5,7 +5,9 @@
 param(
     [hashtable] $ExecutionTestRuntime,
     [Collections.IDictionary] $ExecutionFixtureRecords,
-    [Collections.IDictionary] $ExecutionStringInventoryCapture
+    [Collections.IDictionary] $ExecutionStringInventoryCapture,
+    [Collections.IDictionary] $ExecutionBuiltinInventoryCapture,
+    [Collections.IDictionary] $ExecutionBuiltinProbeCapture
 )
 
 Describe 'Localization source coverage and OLD zh-tw survival' {
@@ -2935,12 +2937,71 @@ Describe 'Localization string library inventory' -Tag 'ExecutionRuntime' {
     }
 }
 
+Describe 'Localization Lua builtin inventory' -Tag 'ExecutionRuntime' {
+    BeforeAll {
+        . "$PSScriptRoot/LocalizationBuiltinInventorySupport.ps1"
+        . "$PSScriptRoot/LocalizationFix15bCases.ps1"
+        $inventoryPath = "$PSScriptRoot/fixtures/localization-execution/lua-builtins-inventory.json"
+        $recordPath = "$PSScriptRoot/fixtures/localization-execution/lua-builtins-recorded.json"
+    }
+    It 'InterT743Fix15b_AllLuaBuiltinsMatchPinnedRuntimeAndHaveCoverage' {
+        $inventory = Get-Content -Raw -LiteralPath $inventoryPath | ConvertFrom-Json -AsHashtable
+        $inventory.luaJitSha256 | Should -BeExactly 'a37113849fb56ad62db727a252bcd02abfd5a2ae8b1bbec6216ac2ee535f99ea'
+        $expected = [ordered]@{ luaJitSha256=$inventory.luaJitSha256; functions=@(foreach ($item in $inventory.functions) {
+            [ordered]@{ name=$item.name; library=$item.library; source=$item.source; lineDefined=$item.lineDefined }
+        }) }
+        if ($ExecutionTestRuntime) {
+            $observed = Get-LocalizationBuiltinInventory -LuaJitPath $ExecutionTestRuntime.LuaJitPath
+            if ($null -ne $ExecutionBuiltinInventoryCapture) {
+                $ExecutionBuiltinInventoryCapture.Clear()
+                foreach ($key in $observed.Keys) { $ExecutionBuiltinInventoryCapture[$key] = $observed[$key] }
+            }
+        } else {
+            $observed = Get-Content -Raw -LiteralPath $recordPath | ConvertFrom-Json -AsHashtable
+        }
+        (ConvertTo-Json -InputObject $observed -Depth 8 -Compress) |
+            Should -BeExactly (ConvertTo-Json -InputObject $expected -Depth 8 -Compress)
+        $covered = @(Get-LocalizationFix15bOperations | ForEach-Object builtin | Sort-Object -CaseSensitive)
+        $accessible = @($inventory.functions | Where-Object guestAccessible | ForEach-Object name | Sort-Object -CaseSensitive)
+        (ConvertTo-Json -InputObject $covered -Compress) | Should -BeExactly (ConvertTo-Json -InputObject $accessible -Compress)
+        foreach ($item in $inventory.functions) {
+            $item.binding | Should -Not -BeNullOrEmpty
+            # New inaccessible members need explicit blocker tests before updating the inventory.
+            $item.guestAccessible | Should -BeTrue
+        }
+    }
+    It 'InterT743Fix15b_HostIdentityAndTaintProbesReplayWithDriverAndRuntimeHashes' {
+        if ($ExecutionTestRuntime) {
+            $observed = Get-LocalizationBuiltinHostProbes -LuaJitPath $ExecutionTestRuntime.LuaJitPath
+            if ($null -ne $ExecutionBuiltinProbeCapture) {
+                $ExecutionBuiltinProbeCapture.Clear()
+                foreach ($key in $observed.Keys) { $ExecutionBuiltinProbeCapture[$key] = $observed[$key] }
+            }
+        } else {
+            $probePath = "$PSScriptRoot/fixtures/localization-execution/lua-builtins-probes-recorded.json"
+            $observed = Get-Content -Raw -LiteralPath $probePath | ConvertFrom-Json -AsHashtable
+        }
+        $observed.luaJitSha256 | Should -BeExactly 'a37113849fb56ad62db727a252bcd02abfd5a2ae8b1bbec6216ac2ee535f99ea'
+        $driver = "$PSScriptRoot/../skills/auto-update-darktide-mod/assets/localization-exec-driver.lua"
+        $observed.driverSha256 | Should -BeExactly (Get-FileHash -LiteralPath $driver -Algorithm SHA256).Hash.ToLowerInvariant()
+        $observed.results.Count | Should -Be 2
+        $observed.results[0].name | Should -BeExactly 'LocalizationChunkOwner.LuaJIT.lua'
+        $observed.results[0].output | Should -BeExactly 'chunk owners: unregistered rejected, distinct sources and internal identity passed'
+        $observed.results[1].name | Should -BeExactly 'LocalizationTaintIdentity.LuaJIT.lua'
+        $observed.results[1].output | Should -BeExactly 'identity walkers: main/game mark/find, wrappers and registered helpers passed'
+        foreach ($probe in $observed.results) {
+            $probe.sha256 | Should -BeExactly (Get-FileHash -LiteralPath "$PSScriptRoot/runtime/$($probe.name)" -Algorithm SHA256).Hash.ToLowerInvariant()
+        }
+    }
+}
+
 Describe 'Localization execution cross-checks' -Tag 'ExecutionRuntime' {
     # Allocate concrete case IDs during Pester discovery.
     $testCaseNumber = 999
     . "$PSScriptRoot/LocalizationFix11Cases.ps1"
     . "$PSScriptRoot/LocalizationFix12Cases.ps1"
     . "$PSScriptRoot/LocalizationFix15Cases.ps1"
+    . "$PSScriptRoot/LocalizationFix15bCases.ps1"
 
     BeforeAll {
         . "$PSScriptRoot/LocalizationExecutionFixtureSupport.ps1"
@@ -2948,6 +3009,7 @@ Describe 'Localization execution cross-checks' -Tag 'ExecutionRuntime' {
         . "$PSScriptRoot/LocalizationFix11Cases.ps1"
         . "$PSScriptRoot/LocalizationFix12Cases.ps1"
         . "$PSScriptRoot/LocalizationFix15Cases.ps1"
+        . "$PSScriptRoot/LocalizationFix15bCases.ps1"
         . (Join-Path $PSScriptRoot 'TestSupport.ps1')
         $runtime = @{}
         $syntax = @{}
@@ -3060,6 +3122,37 @@ return loc
         }
     }
     BeforeEach { Set-LocalizationExecutionTestContext -Engine $fixtureEngine -Pin $gameSourcePin }
+
+    It 'InterT743Fix15b_<Name>' -TestCases @(Get-LocalizationFix15bCases | ForEach-Object { @{ Name=$_.name; Case=$_ } }) {
+        $harness = New-Fix9GameSource $Case.modules
+        if ($Case.ContainsKey('exportScalar') -and $Case.exportScalar) { Set-LocalizationFix12Pin $harness.pin $Case }
+        $phases = [Collections.Generic.List[string]]::new()
+        $fixtureRunner = $fixtureEngine
+        $testRuntime = $runtime
+        $trackingEngine = {
+            param($Driver, $InputSha, [byte[]] $Packet, $RunProcess)
+            $phases.Add([Text.Encoding]::ASCII.GetString($Packet, 0, [Array]::IndexOf($Packet, [byte]10)))
+            if ($null -ne $fixtureRunner) { return & $fixtureRunner $Driver $InputSha $Packet $RunProcess }
+            try { return & $RunProcess $testRuntime.LuaJitPath $Driver $Packet }
+            catch {
+                if ($_.Exception.Message -cnotmatch '^execution_[a-z_]+:') { throw }
+                return [ordered]@{ failure=$_.Exception.Message }
+            }
+        }.GetNewClosure()
+        Set-LocalizationExecutionTestContext -Engine $trackingEngine -Pin $harness.pin
+        $run = Invoke-LuaLocalizationExecution -Bytes ([Text.Encoding]::UTF8.GetBytes($Case.source)) -GameSourceRoot $harness.root @runtime
+        $success = $Case.ContainsKey('success') -and $Case.success
+        $run.succeeded | Should -Be $success -Because "$($Case.name): $($run.blockers | ConvertTo-Json -Compress)"
+        if ($success) { $run.output.units['return/entry'].en | Should -BeExactly $Case.value }
+        else {
+            $run.blockers[0].code | Should -BeExactly $Case.code -Because $Case.name
+            if ($Case.ContainsKey('key')) { $run.blockers[0].key | Should -BeExactly $Case.key }
+        }
+        if ($Case.ContainsKey('immediate') -and $Case.immediate) {
+            $phases.Count | Should -Be 1 -Because 'The first raw execution must reject the operation immediately.'
+            $phases[0] | Should -BeExactly 'raw'
+        }
+    }
 
     It 'InterT743Fix15_<Name>' -TestCases @(Get-LocalizationFix15Cases | ForEach-Object { @{ Name=$_.name; Case=$_ } }) {
         $harness = New-Fix9GameSource $Case.modules
