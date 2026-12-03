@@ -9,6 +9,10 @@ local first = assert(driver:find("    local function executionHook(event)", 1, t
 local suffix = "end; registerInternalFunction(executionHook)"
 local last = assert(driver:find(suffix, first, true))
 local hook = driver:sub(first, last + #suffix - 1)
+local ownerFirst = assert(driver:find("    local function inheritGuestOwner(fn, firstCaller, tailCaller)", 1, true))
+local ownerSuffix = "end; registerInternalFunction(inheritGuestOwner)"
+local ownerLast = assert(driver:find(ownerSuffix, ownerFirst, true))
+local owner = driver:sub(ownerFirst, ownerLast + #ownerSuffix - 1)
 local empiricalCount, officialCount = driver:match("local remaining = verifyPureCalls and (%d+) or (%d+)")
 local mask, interval = driver:match('debug%.sethook%(executionHook, "([^"]+)", (%d+)%)')
 assert(mask == "crl", "the production hook must receive return events with a count")
@@ -18,8 +22,8 @@ assert(tonumber(empiricalCount) * tonumber(interval) == 500000000,
     "the private empirical instruction budget must remain 500 million")
 
 local setup = [[
-local driverInternalFunctions, gameFunctionOwners = {}, {}
-local lastGuestModule, activeGameModule = nil, "game"
+local driverInternalFunctions, gameFunctionOwners, mainFunctions = {}, {}, {}
+local lastGuestModule, lastGuestFunction, activeGameModule = nil, nil, "game"
 local traceGameCalls, gameCallDepth, gameCallPreviousPure = false, 0, {}
 local anyGameTaint, verifyPureCalls, verifyingPureCall = false, false, false
 local gameModuleTaint, gameTaintedExportFunctions, gameModuleLoading, pureRules = {}, {}, {}, {}
@@ -75,4 +79,4 @@ assert(#fixed == 3 and table.concat(fixed, ",") == "a,b,a",
     " checks=" .. #checked .. " depth=" .. depth)
 print("hook returns: cr=" .. #old .. ", crl=" .. table.concat(fixed, ","))
 ]]
-assert(load(setup .. hook .. "\n" .. check, "@hook-boundary-test", "t"))()
+assert(load(setup .. owner .. "\n" .. hook .. "\n" .. check, "@hook-boundary-test", "t"))()

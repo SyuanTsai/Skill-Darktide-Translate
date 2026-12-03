@@ -2914,11 +2914,13 @@ Describe 'Localization execution cross-checks' -Tag 'ExecutionRuntime' {
     # Allocate concrete case IDs during Pester discovery.
     $testCaseNumber = 999
     . "$PSScriptRoot/LocalizationFix11Cases.ps1"
+    . "$PSScriptRoot/LocalizationFix12Cases.ps1"
 
     BeforeAll {
         . "$PSScriptRoot/LocalizationExecutionFixtureSupport.ps1"
         . "$PSScriptRoot/LocalizationFix10Cases.ps1"
         . "$PSScriptRoot/LocalizationFix11Cases.ps1"
+        . "$PSScriptRoot/LocalizationFix12Cases.ps1"
         . (Join-Path $PSScriptRoot 'TestSupport.ps1')
         $runtime = @{}
         $syntax = @{}
@@ -3031,6 +3033,23 @@ return loc
         }
     }
     BeforeEach { Set-LocalizationExecutionTestContext -Engine $fixtureEngine -Pin $gameSourcePin }
+
+    It 'InterT743Fix12_<Name>' -TestCases @(Get-LocalizationFix12Cases | ForEach-Object { @{ Name=$_.name; Case=$_ } }) {
+        $harness = New-Fix9GameSource $Case.modules
+        Set-LocalizationFix12Pin $harness.pin $Case
+        $verify = $Case.ContainsKey('verify') -and $Case.verify
+        Set-LocalizationExecutionTestContext -Engine $fixtureEngine -Pin $harness.pin -VerifyPureCalls:$verify
+        $run = Invoke-LuaLocalizationExecution -Bytes ([Text.Encoding]::UTF8.GetBytes($Case.source)) -GameSourceRoot $harness.root @runtime
+        $success = $Case.ContainsKey('success') -and $Case.success
+        $run.succeeded | Should -Be $success -Because "$($Case.name): $($run.blockers | ConvertTo-Json -Compress)"
+        if ($success) { $run.output.units['return/entry'].en | Should -BeExactly $Case.value }
+        else {
+            $run.blockers[0].code | Should -BeExactly $Case.code -Because $Case.name
+            if ($Case.ContainsKey('key')) { $run.blockers[0].key | Should -BeExactly $Case.key -Because $Case.name }
+        }
+        if ($Case.ContainsKey('pureMutations')) { $run.selfTestEvidence.pureMutations | Should -Be $Case.pureMutations }
+        if ($Case.ContainsKey('pureCalls')) { $run.selfTestEvidence.pureCalls | Should -Be $Case.pureCalls }
+    }
 
     It 'InterT743Fix11_<Name>' -TestCases @(Get-LocalizationFix11Cases | ForEach-Object { @{ Name=$_.name; Case=$_ } }) {
         $harness = New-Fix9GameSource $Case.modules

@@ -72,6 +72,7 @@ if ($SelfTest) {
     . (Join-Path $PSScriptRoot '../LocalizationExecutionFixtureSupport.ps1')
     . (Join-Path $PSScriptRoot '../LocalizationFix10Cases.ps1')
     . (Join-Path $PSScriptRoot '../LocalizationFix11Cases.ps1')
+    . (Join-Path $PSScriptRoot '../LocalizationFix12Cases.ps1')
     $gameSourceRoot = Join-Path $PSScriptRoot '../fixtures/game-source'
     $gameSourcePin = Get-Content -LiteralPath (Join-Path $PSScriptRoot '../fixtures/game-source-pin.json') -Raw |
         ConvertFrom-Json -AsHashtable
@@ -141,6 +142,25 @@ if ($SelfTest) {
         $result = & $runtime.LuaJitPath $identityTest $driver 2>&1
         if ($LASTEXITCODE -ne 0) { throw ($result | Out-String) }
         Assert-RuntimeMatch ($result | Out-String) 'main/game mark/find, wrappers and registered helpers passed'
+    }
+
+    foreach ($case in @(Get-LocalizationFix12Cases)) {
+        Invoke-RuntimeCase ("InterT743Fix12_$($case.name)") {
+            $harness = New-SyntheticGameSourceRoot $case.modules
+            Set-LocalizationFix12Pin $harness.pin $case
+            $verify = $case.ContainsKey('verify') -and $case.verify
+            Set-LocalizationExecutionTestContext -Pin $harness.pin -VerifyPureCalls:$verify
+            $run = Invoke-LuaLocalizationExecution -Bytes ([Text.Encoding]::UTF8.GetBytes($case.source)) -GameSourceRoot $harness.root @runtime
+            $success = $case.ContainsKey('success') -and $case.success
+            if ($run.succeeded -ne $success) { throw "$($case.name): $($run.blockers | ConvertTo-Json -Compress)" }
+            if ($success) { Assert-RuntimeBeExactly ($run.output.units['return/entry'].en) $case.value }
+            else {
+                Assert-RuntimeBeExactly ($run.blockers[0].code) $case.code
+                if ($case.ContainsKey('key')) { Assert-RuntimeBeExactly ($run.blockers[0].key) $case.key }
+            }
+            if ($case.ContainsKey('pureMutations')) { Assert-RuntimeBe ([long]$run.selfTestEvidence.pureMutations) ([long]$case.pureMutations) }
+            if ($case.ContainsKey('pureCalls')) { Assert-RuntimeBe ([long]$run.selfTestEvidence.pureCalls) ([long]$case.pureCalls) }
+        }
     }
 
     foreach ($case in @(Get-LocalizationFix11Cases)) {

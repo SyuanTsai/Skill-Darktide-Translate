@@ -66,6 +66,10 @@ has one defined purpose:
   read fails immediately, or as soon as a later observation establishes that
   its writer was tainted. The executing function's owner determines whether the
   read is load-time even when one module calls another during loading. This also
+  covers dynamically created closures: their owner is inherited from the
+  nearest identified guest caller, including a LuaJIT tail caller whose stack
+  frame has already disappeared. Main chunks and their closures retain their
+  own identity rather than acquiring a game-module owner. The same rule
   applies to scalar or function `require` results, game and exported globals,
   string extensions and initialized stub members. Load-time `rawset` of an
   allowed global, string extension or stub member uses the same checked write
@@ -112,7 +116,8 @@ runs as a read-only view whose reads use the same whitelist; writes fail. The
 guest environment exposes no usable `rawset`: a fail-only sentinel diagnoses an
 attempt on a game-data proxy, while all other uses remain unavailable. After
 loading, game-side `rawset` attempts against game data, the global environment,
-or the string-extension layer report `execution_game_data_mutated:<path>`.
+the string-extension layer, or a stub member report
+`execution_game_data_mutated:<path>`.
 Game-side writes to declared globals and string extensions after loading are
 blocked with the same code. Stub members are writable only
 during pinned-module execution, only when listed in `stubMemberWrites`, only
@@ -158,6 +163,12 @@ alive; tables still reachable by the guest or game functions remain checked.
 With LuaJIT's instruction-count hook, the driver also enables line events so
 that call and return events are delivered; line events themselves do not spend
 the instruction budget. The outer call is checked on return by its wrapper.
+When `pcall` catches an error during tracing, the driver compares
+snapshots before guest execution resumes and restores the prior trace depth and
+pure-call state. An error escaping a game wrapper is also compared before it is
+reported. Neither pinned modules nor game functions
+can obtain `coroutine` through a global, `_G`, `rawget`, or `require`, so no
+coroutine resume or yield path is available in this environment.
 Any detected difference is sticky as `execution_game_data_mutated:<path>`.
 Direct main-chunk calls to listed call-time pure functions skip per-call
 comparison in ordinary runs.

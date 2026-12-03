@@ -357,15 +357,49 @@ local function run()
     end; registerInternalFunction(recordGameModuleWrite)
     local gameFunctionWrappers = setmetatable({}, {__mode="k"})
     local gameFunctionOwners = setmetatable({}, {__mode="k"})
-    local lastGuestModule
+    local mainFunctions = setmetatable({}, {__mode="k"})
+    local assertGameSnapshotsIntact, setGameCallHook
+    local gameCallDepth, traceGameCalls = 0, false
+    local gameCallPreviousPure = {}
+    local lastGuestModule, lastGuestFunction
+    local function inheritGuestOwner(fn, firstCaller, tailCaller)
+        local owner = gameFunctionOwners[fn]
+        if owner or mainFunctions[fn] then return owner end
+        local level = firstCaller
+        local nearest, nearestIsMain, tailOnStack
+        while true do
+            local info = debug.getinfo(level, "Sf")
+            if not info then break end
+            if info.what == "Lua" and not driverInternalFunctions[info.func] then
+                if info.func == tailCaller then tailOnStack = true end
+                if not nearest and not nearestIsMain then
+                    if mainFunctions[info.func] then nearestIsMain = true
+                    else nearest = gameFunctionOwners[info.func] end
+                end
+            end
+            level = level + 1
+        end
+        -- LuaJIT removes a tail caller before the callee's call hook. Preserve
+        -- that logical caller by identity, including the main chunk boundary.
+        if tailCaller and not tailOnStack then
+            owner = gameFunctionOwners[tailCaller]
+            if owner then gameFunctionOwners[fn] = owner; return owner end
+            if mainFunctions[tailCaller] then mainFunctions[fn] = true; return nil end
+        end
+        if nearestIsMain then mainFunctions[fn] = true; return nil end
+        if nearest then gameFunctionOwners[fn] = nearest; return nearest end
+        if activeGameModule then gameFunctionOwners[fn] = activeGameModule
+        else mainFunctions[fn] = true end
+        return activeGameModule
+    end; registerInternalFunction(inheritGuestOwner)
     local function currentReadModule()
         if not activeGameModule then return nil end
         local level = 2
         while true do
-            local info = debug.getinfo(level, "f")
+            local info = debug.getinfo(level, "Sf")
             if not info then return activeGameModule end
-            if not driverInternalFunctions[info.func] then
-                return gameFunctionOwners[info.func] or activeGameModule
+            if info.what == "Lua" and not driverInternalFunctions[info.func] then
+                return inheritGuestOwner(info.func, level + 2)
             end
             level = level + 1
         end
@@ -477,6 +511,7 @@ local function run()
         if src:byte(1) == 27 then fail("execution_bytecode") end
         local f = load(src, "@localization", "t")
         if not f then fail("execution_invalid_source") end
+        if gameModulePath then gameFunctionOwners[f] = gameModulePath else mainFunctions[f] = true end
         setfenv(f, env)
         local previousGameModule = activeGameModule
         activeGameModule = gameModulePath
@@ -601,7 +636,25 @@ local function run()
         end
         return ok, ...
     end; registerInternalFunction(checkProtectedResult)
-    bindings.pcall = registerInternalFunction(function(...) checkProxyArguments(...); return checkProtectedResult(pcall(...)) end)
+    bindings.pcall = registerInternalFunction(function(...)
+        checkProxyArguments(...)
+        local savedDepth, savedTrace, savedPure = gameCallDepth, traceGameCalls, verifyingPureCall
+        local savedPreviousPure = {}
+        if savedTrace then
+            for depth, value in pairs(gameCallPreviousPure) do savedPreviousPure[depth] = value end
+        end
+        local result = pack(pcall(...))
+        if not result[1] and (traceGameCalls or savedTrace) then
+            -- LuaJIT emits no return hooks for frames discarded by an error.
+            -- Compare before guest code can restore a temporary mutation, then
+            -- restore the entire trace even when the comparison itself fails.
+            local intact = pack(pcall(assertGameSnapshotsIntact))
+            gameCallDepth, traceGameCalls, verifyingPureCall = savedDepth, savedTrace, savedPure
+            gameCallPreviousPure = savedPreviousPure
+            if not intact[1] then error(intact[2], 0) end
+        end
+        return checkProtectedResult(unpackValues(result, 1, result.n))
+    end)
     bindings.type = registerInternalFunction(function(v)
         checkProxyArguments(v)
         if hiddenStubViews[v] then fail("execution_unbound_global", hiddenStubViews[v]) end
@@ -914,8 +967,6 @@ local function run()
         baselines[result] = baseline
         return result
     end; registerInternalFunction(copyGameModuleArgument)
-    local assertGameSnapshotsIntact
-    local setGameCallHook
     local gameCallsUntilCollection = 64
     local pureColorFunctions
     local function matchesCallTimePure(fn, owner)
@@ -1484,6 +1535,7 @@ local function run()
         if activeGameModule and not gameModuleLoading[activeGameModule] then
             if target == safeString then fail("execution_game_data_mutated", "string." .. tostring(key)) end
             if target == env or target == readOnlyGlobalView then fail("execution_game_data_mutated", "global." .. tostring(key)) end
+            if stubViewNames[target] then fail("execution_game_data_mutated", stubViewNames[target] .. "." .. tostring(key)) end
             if gameSnapshotPaths[target] then fail("execution_game_data_mutated", gameChildPath(gameSnapshotPaths[target], key)) end
         end
         fail("execution_unbound_global", "rawset")
@@ -1567,9 +1619,6 @@ local function run()
     -- Empirical runs add exhaustive checks around every declared pure call.
     -- The host refuses to use this private mode for workset proofs.
     local remaining = verifyPureCalls and 50000 or 5000
-    local gameCallDepth = 0
-    local traceGameCalls = false
-    local gameCallPreviousPure = {}
     local function executionHook(event)
         if event == "line" then return end
         if event == "count" then
@@ -1580,16 +1629,19 @@ local function run()
         local current = debug.getinfo(2, "Sf")
         if current and current.what == "Lua" then
             if event == "call" and not driverInternalFunctions[current.func] then
-                lastGuestModule = gameFunctionOwners[current.func] or activeGameModule
+                lastGuestModule = inheritGuestOwner(current.func, 4, lastGuestFunction)
+                lastGuestFunction = current.func
             elseif (event == "return" or event == "tail return") and
                 (not driverInternalFunctions[current.func] or current.func == bindings.require or current.func == bindings.rawget) then
                 local level = 3
                 lastGuestModule = nil
+                lastGuestFunction = nil
                 while true do
                     local caller = debug.getinfo(level, "Sf")
                     if not caller then break end
                     if caller.what == "Lua" and not driverInternalFunctions[caller.func] then
-                        lastGuestModule = gameFunctionOwners[caller.func] or activeGameModule
+                        lastGuestModule = inheritGuestOwner(caller.func, level + 2)
+                        lastGuestFunction = caller.func
                         break
                     end
                     level = level + 1
@@ -1599,7 +1651,8 @@ local function run()
                 -- without a separate guest return event in LuaJIT.
                 local caller = debug.getinfo(3, "Sf")
                 if caller and caller.what == "Lua" and not driverInternalFunctions[caller.func] then
-                    lastGuestModule = gameFunctionOwners[caller.func] or activeGameModule
+                    lastGuestModule = inheritGuestOwner(caller.func, 5)
+                    lastGuestFunction = caller.func
                 end
             end
         end
