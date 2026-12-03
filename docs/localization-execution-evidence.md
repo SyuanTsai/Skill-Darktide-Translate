@@ -61,14 +61,16 @@ has one defined purpose:
   provenance, the loader conservatively taints tables reachable from a module
   that read an absent name, including closure data and tables obtained from
   other modules. Dependent loads propagate the taint. Main-chunk access to
-  tainted data is blocked. Every function exported or written by a module that
-  read an absent name is also blocked when called during MOD execution unless
-  it is in `callTimePureFunctions`, even if it has no upvalues or appears
-  independent of the read. Listed functions are admitted by the audit below;
-  the private evidence mode also checks their dependencies and blocks a
-  potential tainted access. If a tainted module exports an unlisted function
-  shared with another module, its aliases retain their identity and calls through
-  any of them are blocked.
+  tainted data is blocked. Reading an unlisted function member of a tainted
+  table is also blocked immediately, including reads used only to test its
+  presence or compare its identity. Members admitted by `callTimePureFunctions`
+  remain readable and callable under the audit below; the private evidence mode
+  also checks their dependencies and blocks a potential tainted access. Every
+  unlisted function exported or written by a module that read an absent name is
+  blocked when called, even if it has no upvalues or appears independent of the
+  read. A shared function obtained through a clean alias keeps its identity, but
+  calling it is blocked after a tainted module exports it. Reading the alias from
+  the tainted table is blocked before an identity comparison can complete.
 - `strictMissingMembers` lists exported tables whose unknown keys must fail;
   entries use names such as `global.Color`.
 
@@ -123,9 +125,12 @@ source data, with the source's iteration order. Writes, including assignment,
 `rawset`, table mutators and metatable changes, immediately produce the sticky
 `execution_game_data_mutated:<path>` blocker. Proxy arguments to table, string,
 and base operations are checked for absent-global taint; observing tainted data
-fails closed. Internal proxy bookkeeping is not treated as a dependency of a
-game function merely because it uses a safe string wrapper; the wrapper still
-checks each actual proxy argument. Inspecting a proxy's metatable is
+fails closed. The driver records the identities of its own functions in a weak
+key table as it creates them. Taint and snapshot walks do not inspect those
+functions' internal bookkeeping; a game-function wrapper is instead followed to
+its original function. Guest functions are traversed regardless of their chunk
+name, including functions loaded with `@localization`. Wrappers still check each
+actual proxy argument. Inspecting a proxy's metatable is
 unsupported, and a proxy anywhere in localization output is rejected as
 `execution_unsupported_value`.
 

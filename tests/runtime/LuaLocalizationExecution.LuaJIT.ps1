@@ -70,6 +70,7 @@ $passed = 0
 if ($SelfTest) {
     Import-Module (Join-Path $scripts 'LuaLocalizationExecution.psm1') -Force
     . (Join-Path $PSScriptRoot '../LocalizationExecutionFixtureSupport.ps1')
+    . (Join-Path $PSScriptRoot '../LocalizationFix10Cases.ps1')
     $gameSourceRoot = Join-Path $PSScriptRoot '../fixtures/game-source'
     $gameSourcePin = Get-Content -LiteralPath (Join-Path $PSScriptRoot '../fixtures/game-source-pin.json') -Raw |
         ConvertFrom-Json -AsHashtable
@@ -95,6 +96,32 @@ if ($SelfTest) {
             $pin.files[[string]$path] = [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($bytes)).ToLowerInvariant()
         }
         [ordered]@{ root=$root; pin=$pin }
+    }
+
+    Invoke-RuntimeCase 'InterT743Fix10F1_Walks main and game closures created with the localization chunk name' {
+        $identityTest = Join-Path $PSScriptRoot 'LocalizationTaintIdentity.LuaJIT.lua'
+        $driver = Join-Path $scripts '../assets/localization-exec-driver.lua'
+        $result = & $runtime.LuaJitPath $identityTest $driver 2>&1
+        if ($LASTEXITCODE -ne 0) { throw ($result | Out-String) }
+        Assert-RuntimeMatch ($result | Out-String) 'main/game mark/find, wrappers and registered helpers passed'
+    }
+
+    foreach ($case in @(Get-LocalizationFix10Cases)) {
+        Invoke-RuntimeCase ("InterT743Fix10$($case.group)_$($case.name)") {
+            $harness = New-SyntheticGameSourceRoot $case.modules
+            foreach ($rule in $harness.pin.callTimePureFunctions) {
+                if ($case.modules.Contains($rule.file)) { $rule.sha256 = $harness.pin.files[$rule.file] }
+            }
+            $verify = $case.ContainsKey('verify') -and $case.verify
+            Set-LocalizationExecutionTestContext -Pin $harness.pin -VerifyPureCalls:$verify
+            $run = Invoke-LuaLocalizationExecution -Bytes ([Text.Encoding]::UTF8.GetBytes($case.source)) -GameSourceRoot $harness.root @runtime
+            if ($run.succeeded -ne $case.success) { throw "$($case.name): $($run.blockers | ConvertTo-Json -Compress)" }
+            if ($case.success) { Assert-RuntimeBeExactly ($run.output.units['return/entry'].en) $case.value }
+            else {
+                Assert-RuntimeBeExactly ($run.blockers[0].code) 'execution_absent_engine_global'
+                Assert-RuntimeBeExactly ($run.blockers[0].key) $case.value
+            }
+        }
     }
 
     Invoke-RuntimeCase 'InterT743Fix9F6_Rejects a zero-upvalue branch while allowing audited calls' {
@@ -146,7 +173,13 @@ if ($SelfTest) {
         }
         $harness = New-SyntheticGameSourceRoot $modules
         $source = 'local a=require("scripts/testmods/fix9_alias_clean"); local f=a.f; ' +
-            'local b=require("scripts/testmods/fix9_alias_tainted"); assert(f==b.f); return {entry={en=b.f()}}'
+            'local b=require("scripts/testmods/fix9_alias_tainted"); assert(f==b.f); return {entry={en="ok"}}'
+        $run = Run-GameSourceLua $source $harness.root $harness.pin
+        Assert-RuntimeBeExactly ($run.succeeded) $false
+        Assert-RuntimeBeExactly ($run.blockers[0].code) 'execution_absent_engine_global'
+        Assert-RuntimeBeExactly ($run.blockers[0].key) 'Pad1'
+        $source = 'local a=require("scripts/testmods/fix9_alias_clean"); local f=a.f; ' +
+            'local b=require("scripts/testmods/fix9_alias_tainted"); return {entry={en=f()}}'
         $run = Run-GameSourceLua $source $harness.root $harness.pin
         Assert-RuntimeBeExactly ($run.succeeded) $false
         Assert-RuntimeBeExactly ($run.blockers[0].code) 'execution_absent_engine_global'

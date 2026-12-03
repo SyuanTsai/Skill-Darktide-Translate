@@ -2916,6 +2916,7 @@ Describe 'Localization execution cross-checks' -Tag 'ExecutionRuntime' {
 
     BeforeAll {
         . "$PSScriptRoot/LocalizationExecutionFixtureSupport.ps1"
+        . "$PSScriptRoot/LocalizationFix10Cases.ps1"
         . (Join-Path $PSScriptRoot 'TestSupport.ps1')
         $runtime = @{}
         $syntax = @{}
@@ -3029,6 +3030,40 @@ return loc
     }
     BeforeEach { Set-LocalizationExecutionTestContext -Engine $fixtureEngine -Pin $gameSourcePin }
 
+    It 'InterT743Fix10F1_Separates driver identities from game dependencies' {
+        foreach ($case in @(Get-LocalizationFix10Cases | Where-Object group -CEQ 'F1')) {
+            $harness = New-Fix9GameSource $case.modules
+            foreach ($rule in $harness.pin.callTimePureFunctions) {
+                if ($case.modules.Contains($rule.file)) { $rule.sha256 = $harness.pin.files[$rule.file] }
+            }
+            $verify = $case.ContainsKey('verify') -and $case.verify
+            Set-LocalizationExecutionTestContext -Engine $fixtureEngine -Pin $harness.pin -VerifyPureCalls:$verify
+            $run = Invoke-LuaLocalizationExecution -Bytes ([Text.Encoding]::UTF8.GetBytes($case.source)) -GameSourceRoot $harness.root @runtime
+            $run.succeeded | Should -Be $case.success -Because "$($case.name): $($run.blockers | ConvertTo-Json -Compress)"
+            if ($case.success) { $run.output.units['return/entry'].en | Should -BeExactly $case.value -Because $case.name }
+            else {
+                $run.blockers[0].code | Should -BeExactly 'execution_absent_engine_global' -Because $case.name
+                $run.blockers[0].key | Should -BeExactly $case.value -Because $case.name
+            }
+        }
+    }
+
+    It 'InterT743Fix10F2_Blocks observations of unlisted functions on tainted modules' {
+        foreach ($case in @(Get-LocalizationFix10Cases | Where-Object group -CEQ 'F2')) {
+            $harness = New-Fix9GameSource $case.modules
+            foreach ($rule in $harness.pin.callTimePureFunctions) {
+                if ($case.modules.Contains($rule.file)) { $rule.sha256 = $harness.pin.files[$rule.file] }
+            }
+            $run = Invoke-GameSourceExecution $case.source $harness.root $harness.pin
+            $run.succeeded | Should -Be $case.success -Because "$($case.name): $($run.blockers | ConvertTo-Json -Compress)"
+            if ($case.success) { $run.output.units['return/entry'].en | Should -BeExactly $case.value -Because $case.name }
+            else {
+                $run.blockers[0].code | Should -BeExactly 'execution_absent_engine_global' -Because $case.name
+                $run.blockers[0].key | Should -BeExactly $case.value -Because $case.name
+            }
+        }
+    }
+
     It 'InterT743Fix9F6_Rejects a zero-upvalue function chosen by an absent global' {
         $path = 'scripts/testmods/fix9_branch.lua'
         $code = 'local M={}; if rawget(_G,"Pad1") then M.f=function() return "yes" end else M.f=function() return "no" end end; return M'
@@ -3057,7 +3092,13 @@ return loc
         }
         $harness = New-Fix9GameSource $modules
         $source = 'local a=require("scripts/testmods/fix9_alias_clean"); local f=a.f; ' +
-            'local b=require("scripts/testmods/fix9_alias_tainted"); assert(f==b.f); return {entry={en=b.f()}}'
+            'local b=require("scripts/testmods/fix9_alias_tainted"); assert(f==b.f); return {entry={en="ok"}}'
+        $run = Invoke-GameSourceExecution $source $harness.root $harness.pin
+        $run.succeeded | Should -BeFalse
+        $run.blockers[0].code | Should -BeExactly 'execution_absent_engine_global'
+        $run.blockers[0].key | Should -BeExactly 'Pad1'
+        $source = 'local a=require("scripts/testmods/fix9_alias_clean"); local f=a.f; ' +
+            'local b=require("scripts/testmods/fix9_alias_tainted"); return {entry={en=f()}}'
         $run = Invoke-GameSourceExecution $source $harness.root $harness.pin
         $run.succeeded | Should -BeFalse
         $run.blockers[0].code | Should -BeExactly 'execution_absent_engine_global'
