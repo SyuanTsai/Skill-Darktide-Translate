@@ -14,7 +14,77 @@ function Get-LocalizationFix12Cases {
     $probe = 'scripts/testmods/fix12_probe.lua'
     $relay = 'scripts/testmods/fix13_relay.lua'
     $helper = 'scripts/testmods/fix13_helper.lua'
+    $fix14 = 'scripts/testmods/fix14_export.lua'
+    $tainted = 'scripts/testmods/fix14_tainted.lua'
+    $clean = 'scripts/testmods/fix14_clean.lua'
+    $taintedSource = 'local p=rawget(_G,"Pad1"); return {p and "present" or "absent"}'
+    $taintedPrefix = 'local m=require("scripts/testmods/fix14_tainted"); '
     @(
+        @{ name='Fix14 math table exports and stable bindings'; modules=[ordered]@{ $fix14='return {floor=math.floor,nested={ceil=math.ceil}}' }; source='local m=require("scripts/testmods/fix14_export"); return {entry={en=tostring(m.floor(1.5))..":"..tostring(m.nested.ceil(1.2))..":"..tostring(math.floor==math.floor)..":"..tostring(m.floor==m.floor)}}'; success=$true; value='1:2:true:true' }
+        @{ name='Fix14 math direct export'; modules=[ordered]@{ $fix14='return math.abs' }; source='local f=require("scripts/testmods/fix14_export"); return {entry={en=tostring(f(-7))}}'; success=$true; value='7' }
+        @{ name='Fix14 math main and game calls'; modules=[ordered]@{ $fix14='return {calc=function() return math.max(math.floor(2.9),math.ceil(2.1)) end}' }; source='local m=require("scripts/testmods/fix14_export"); return {entry={en=tostring(m.calc())..":"..tostring(math.abs(-4))..":"..tostring(math.pi>3)..":"..tostring(math.huge>math.pi)}}'; success=$true; value='3:4:true:true' }
+        @{ name='Fix14 math preserves multiple returns'; modules=[ordered]@{ $fix14='return {modf=math.modf}' }; source='local m=require("scripts/testmods/fix14_export"); return {entry={en=tostring(select(2,m.modf(1.5)))..":"..tostring(select(2,math.modf(2.25)))}}'; success=$true; value='0.5:0.25' }
+        @{ name='Fix14 math random remains excluded'; modules=[ordered]@{}; source='local f=math.random; return {entry={en="unexpected"}}'; code='execution_unsupported_call'; key='math.random' }
+        @{ name='Fix14 math randomseed remains excluded'; modules=[ordered]@{}; source='local f=math.randomseed; return {entry={en="unexpected"}}'; code='execution_unsupported_call'; key='math.randomseed' }
+        @{ name='Fix14 gmatch iterator table export'; modules=[ordered]@{ $fix14='return {iter=string.gmatch("one two","%a+")}' }; source='local m=require("scripts/testmods/fix14_export"); return {entry={en=m.iter()..":"..m.iter()}}'; success=$true; value='one:two' }
+        @{ name='Fix14 gmatch iterator direct export'; modules=[ordered]@{ $fix14='return ("one"):gmatch("%a+")' }; source='local f=require("scripts/testmods/fix14_export"); return {entry={en=f()}}'; success=$true; value='one' }
+        @{ name='Fix14 gmatch ordinary iteration'; modules=[ordered]@{ $fix14='return {count=function() local n=0; for x in string.gmatch("one two","%a+") do n=n+1 end; return n end}' }; source='local m=require("scripts/testmods/fix14_export"); local n=0; for x in ("a b"):gmatch("%a+") do n=n+1 end; return {entry={en=tostring(n)..":"..tostring(m.count())}}'; success=$true; value='2:2' }
+        @{ name='Fix14 registered guest binding exports'; modules=[ordered]@{ $fix14='return {a=type,b=pairs({}),c=ipairs({}),d=rawset,e=require,f=get_mod,g=Localize,h=get_mod("fixture").localize,i=settings,j=require("scripts/utilities/ui/text").localize_to_upper,k=string.upper,l=table.concat}' }; source='local mod=get_mod("fixture"); if not mod then return end; local m=require("scripts/testmods/fix14_export"); return {entry={en=type(m.a)..":"..type(m.b)..":"..type(m.c)..":"..type(m.d)..":"..type(m.e)..":"..type(m.f)..":"..type(m.g)..":"..type(m.h)..":"..type(m.i)..":"..type(m.j)..":"..type(m.k)..":"..type(m.l)}}'; success=$true; value='function:function:function:function:function:function:function:function:function:function:function:function' }
+        @{ name='Fix14 proxy iterator ordinary behavior'; modules=[ordered]@{ $clean='return {"one","two"}' }; source='local c=require("scripts/testmods/fix14_clean"); local value=""; for i,v in ipairs(c) do value=value..v end; return {entry={en=value}}'; success=$true; value='onetwo' }
+        foreach ($test in @(
+            @{ name='math abs proxy'; call='math.abs(m)' }
+            @{ name='math second argument proxy'; call='math.max(1,m)' }
+            @{ name='gmatch iterator proxy'; call='local f=string.gmatch("one","%a+"); f(m)' }
+            @{ name='gmatch method iterator proxy'; call='local f=("one"):gmatch("%a+"); f(m)' }
+            @{ name='type ignored argument proxy'; call='type("ok",m)' }
+            @{ name='pairs ignored argument proxy'; call='pairs({},m)' }
+            @{ name='ipairs ignored argument proxy'; call='ipairs({},m)' }
+            @{ name='pairs proxy iterator state'; call='local c=require("scripts/testmods/fix14_clean"); local f=pairs(c); f(m,nil)' }
+            @{ name='pairs proxy iterator key'; call='local c=require("scripts/testmods/fix14_clean"); local f=pairs(c); f(c,m)' }
+            @{ name='pairs proxy iterator extra'; call='local c=require("scripts/testmods/fix14_clean"); local f=pairs(c); f(c,nil,m)' }
+            @{ name='ipairs proxy iterator state'; call='local c=require("scripts/testmods/fix14_clean"); local f=ipairs(c); f(m,0)' }
+            @{ name='rawset value proxy'; call='rawset({},"key",m)' }
+            @{ name='exported rawset value proxy'; call='local c=require("scripts/testmods/fix14_export"); c.raw({},"key",m)' }
+            @{ name='exported settings argument proxy'; call='local c=require("scripts/testmods/fix14_export"); c.settings("mod",m)' }
+            @{ name='require path proxy'; call='require(m)' }
+            @{ name='Localize argument proxy'; call='Localize(m)' }
+            @{ name='Localize extra proxy'; call='Localize("key",m)' }
+            @{ name='TextUtils argument proxy'; call='local t=require("scripts/utilities/ui/text"); t.localize_to_upper(m)' }
+            @{ name='get_mod argument proxy'; call='get_mod(m)' }
+            @{ name='mod localize argument proxy'; call='mod:localize(m)' }
+            @{ name='mod localize receiver proxy'; call='local f=mod.localize; f(m,"key")' }
+            @{ name='mod add strings proxy'; call='mod:add_global_localize_strings(m)' }
+            @{ name='mod io_dofile proxy'; call='mod:io_dofile(m)' }
+            @{ name='symbol concat proxy'; call='local v=Localize("key")..m' }
+            @{ name='symbol arithmetic proxy'; call='local v=Localize("key")+m' }
+            @{ name='symbol proxy key'; call='local v=Localize("key")[m]' }
+            @{ name='math proxy key'; call='local v=math[m]' }
+            @{ name='string proxy key'; call='local v=string[m]' }
+            @{ name='primitive string proxy key'; call='local v=("one")[m]' }
+            @{ name='table proxy key'; call='local v=table[m]' }
+            @{ name='mod proxy key'; call='local v=mod[m]' }
+            @{ name='module symbol proxy key'; call='local t=require("scripts/utilities/ui/text"); local v=t[m]' }
+            @{ name='global proxy key'; call='local v=_G[m]' }
+            @{ name='game proxy key'; call='local c=require("scripts/testmods/fix14_clean"); local v=c[m]' }
+            @{ name='stub proxy key'; call='local v=Application[m]' }
+            @{ name='math proxy write key'; call='math[m]=1' }
+            @{ name='math proxy write value'; call='math.x=m' }
+            @{ name='string proxy write key'; call='string[m]=1' }
+            @{ name='table proxy write key'; call='table[m]=1' }
+            @{ name='mod proxy write key'; call='mod[m]=1' }
+            @{ name='module symbol proxy write key'; call='local t=require("scripts/utilities/ui/text"); t[m]=1' }
+            @{ name='global proxy write key'; call='_G[m]=1' }
+            @{ name='game proxy write key'; call='local c=require("scripts/testmods/fix14_clean"); c[m]=1' }
+            @{ name='game proxy write value'; call='local c=require("scripts/testmods/fix14_clean"); c.extra=m' }
+            @{ name='stub proxy write key'; call='Application[m]=1' }
+            @{ name='environment proxy write value'; call='Fix14_unbound=m' }
+        )) {
+            $modules = [ordered]@{ $tainted=$taintedSource; $clean='return {"one","two"}' }
+            if ($test.name -like 'exported *') { $modules[$fix14] = 'return {raw=rawset,settings=settings}' }
+            $main = 'local mod=get_mod("fixture"); if not mod then return end; ' + $taintedPrefix +
+                'local ok=pcall(function() ' + $test.call + ' end); return {entry={en=tostring(ok)}}'
+            @{ name=('Fix14 ' + $test.name); modules=$modules; source=$main; code='execution_absent_engine_global'; key='Pad1' }
+        }
         @{ name='Fix13 F1 tail rawget tainted global'; modules=[ordered]@{ $writer='local p=rawget(_G,"Pad1"); COLORS_INITIALIZED=p and "present" or "absent"; return {}'; $reader='return {read=function() return rawget(_G,"COLORS_INITIALIZED") end}'; $relay='local r=require("scripts/testmods/fix12_reader"); local v=r.read(); return {}' }; source='require("scripts/testmods/fix12_writer"); require("scripts/testmods/fix13_relay"); return {entry={en="ok"}}'; code='execution_absent_engine_global'; key='Pad1' }
         @{ name='Fix13 F1 tail tainted wrapped function'; modules=[ordered]@{ $writer='local p=rawget(_G,"Pad1"); FIX11_FUNCTION=function() return "no" end; return {}'; $reader='return {run=function(f) return f() end}'; $relay='local r=require("scripts/testmods/fix12_reader"); local f=FIX11_FUNCTION; local v=r.run(f); return {}' }; source='require("scripts/testmods/fix12_writer"); require("scripts/testmods/fix13_relay"); return {entry={en="ok"}}'; code='execution_absent_engine_global'; key='Pad1' }
         @{ name='Fix13 F1 caught error restores loading reader'; modules=[ordered]@{ $reader='return {boom=function() error("expected",0) end}'; $relay='local r=require("scripts/testmods/fix12_reader"); local ok=pcall(r.boom); local v=rawget(_G,"Pad1"); return {}' }; source='require("scripts/testmods/fix13_relay"); return {entry={en="ok"}}'; success=$true; value='ok' }

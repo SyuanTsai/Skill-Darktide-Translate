@@ -397,6 +397,12 @@ local function run()
     -- Neither cache side should keep an otherwise unreachable returned table alive.
     local gameProxies = setmetatable({}, {__mode="kv"})
     local gameProxyRecords = setmetatable({}, {__mode="k"})
+    local function checkProxyArguments(...)
+        for i = 1, select("#", ...) do
+            local record = gameProxyRecords[select(i, ...)]
+            if record then checkAbsentGameTaint(record.source) end
+        end
+    end; registerInternalFunction(checkProxyArguments)
     local gameSnapshotRoots, gameSnapshotRootKeys = {}, setmetatable({}, {__mode="k"})
     local gameSnapshotPaths = setmetatable({}, {__mode="k"})
     local gameScalarSnapshotNodes, gameIdentitySnapshotNodes = {}, {}
@@ -417,7 +423,7 @@ local function run()
     end; registerInternalFunction(account)
     local nodes = {}
     local symbolCount = 0
-    local function unsupported() fail("execution_unsupported_value") end; registerInternalFunction(unsupported)
+    local function unsupported(...) checkProxyArguments(...); fail("execution_unsupported_value") end; registerInternalFunction(unsupported)
     local function pack(...) return {n=select("#", ...), ...} end; registerInternalFunction(pack)
     local unpackValues = unpack or table.unpack
     local meta = {__metatable=false}
@@ -454,6 +460,7 @@ local function run()
         return json
     end; registerInternalFunction(encode)
     meta.__concat = registerInternalFunction(function(a, b)
+        checkProxyArguments(a, b)
         local function part(v)
             if nodes[v] or type(v) == "string" then return v end
             if type(v) == "number" then return tostring(v) end
@@ -461,7 +468,10 @@ local function run()
         end; registerInternalFunction(part)
         return node({kind="concat", parts={part(a), part(b)}})
     end)
-    meta.__eq = registerInternalFunction(function(a, b) return encode(a, "", 0) == encode(b, "", 0) end)
+    meta.__eq = registerInternalFunction(function(a, b)
+        checkProxyArguments(a, b)
+        return encode(a, "", 0) == encode(b, "", 0)
+    end)
     local function encodeLanguageValue(value, key)
         if nodes[value] then return '{"$sym":' .. encode(value, key, 0) .. '}' end
         if hiddenStubViews[value] then fail("execution_unbound_global", hiddenStubViews[value]) end
@@ -482,6 +492,7 @@ local function run()
         calls[#calls + 1] = quote(call)
     end; registerInternalFunction(record)
     local function checkArgument(name, expected, value, ...)
+        checkProxyArguments(value, ...)
         local actual = nodes[value] and "symbol" or type(value)
         if actual ~= expected or select("#", ...) > 0 then
             fail("execution_unsupported_call", name)
@@ -575,6 +586,7 @@ local function run()
     local mod
     local function modMethod(name, expected, fn)
         return registerInternalFunction(function(receiver, value, ...)
+            checkProxyArguments(receiver, value, ...)
             if not rawequal(receiver, mod) then fail("execution_unsupported_call", name) end
             checkArgument(name, expected, value, ...)
             return fn(value)
@@ -600,10 +612,14 @@ local function run()
     }
     mod = setmetatable({}, { __metatable = false,
         __index = registerInternalFunction(function(_, k)
+            checkProxyArguments(k)
             if modValues[k] ~= nil then return modValues[k] end
             fail("execution_unsupported_call", "mod:" .. tostring(k))
         end),
-        __newindex = registerInternalFunction(function(_, k) fail("execution_global_write", "mod:" .. tostring(k)) end) })
+        __newindex = registerInternalFunction(function(_, k, v)
+            checkProxyArguments(k, v)
+            fail("execution_global_write", "mod:" .. tostring(k))
+        end) })
     local wrapGameFunction, copyGameModuleValue, isCallTimePure
     local function gameChildPath(path, key)
         if type(key) == "string" then return path .. "." .. key end
@@ -620,12 +636,6 @@ local function run()
             fail("execution_unsupported_value", record.label)
         end
     end; registerInternalFunction(validateGameKey)
-    local function checkProxyArguments(...)
-        for i = 1, select("#", ...) do
-            local record = gameProxyRecords[select(i, ...)]
-            if record then checkAbsentGameTaint(record.source) end
-        end
-    end; registerInternalFunction(checkProxyArguments)
     for _, name in ipairs({"select","tostring","error","assert"}) do
         local original = _G[name]
         bindings[name] = registerInternalFunction(function(...) checkProxyArguments(...); return original(...) end)
@@ -659,8 +669,8 @@ local function run()
         end
         return checkProtectedResult(unpackValues(result, 1, result.n))
     end)
-    bindings.type = registerInternalFunction(function(v)
-        checkProxyArguments(v)
+    bindings.type = registerInternalFunction(function(v, ...)
+        checkProxyArguments(v, ...)
         if hiddenStubViews[v] then fail("execution_unbound_global", hiddenStubViews[v]) end
         return nodes[v] and "string" or type(v)
     end)
@@ -759,13 +769,14 @@ local function run()
         return _G.rawget(...)
     end)
     local function iterator(name, factory)
-        return registerInternalFunction(function(t)
-            checkProxyArguments(t)
+        return registerInternalFunction(function(t, ...)
+            checkProxyArguments(t, ...)
             local record = gameProxyRecords[t]
             if record then
                 checkAbsentGameTaint(record.source)
                 local step, state, first = factory(record.source)
-                return registerInternalFunction(function(_, key)
+                return registerInternalFunction(function(_, key, ...)
+                    checkProxyArguments(_, key, ...)
                     if protected[key] then fail("execution_unsupported_call", name) end
                     local nextKey, value = step(state, key)
                     if nextKey ~= nil then
@@ -912,6 +923,7 @@ local function run()
             record = {source=value, owner=owner, label=label}
             proxy = setmetatable({}, {__metatable=false,
                 __index=registerInternalFunction(function(_, key)
+                    checkProxyArguments(key)
                     local child = rawget(record.source, key)
                     if type(child) ~= "function" or not isCallTimePure(child, record.owner) then
                         checkAbsentGameTaint(record.source)
@@ -925,7 +937,8 @@ local function run()
                     end
                     return proxyMember(record, key, child)
                 end),
-                __newindex=registerInternalFunction(function(_, key)
+                __newindex=registerInternalFunction(function(_, key, value)
+                    checkProxyArguments(key, value)
                     fail("execution_game_data_mutated", gameChildPath(record.label, key))
                 end)})
             gameProxies[value], gameProxyRecords[proxy], protected[proxy] = proxy, record, true
@@ -1207,11 +1220,19 @@ local function run()
             for i = 1, select("#", ...) do
                 if nodes[select(i, ...)] then unsupported() end
             end
+            if k == "gmatch" then
+                local step = fn(...)
+                return registerInternalFunction(function(...)
+                    checkProxyArguments(...)
+                    return step(...)
+                end)
+            end
             return fn(...)
         end)
     end
     local safeString = setmetatable({}, { __metatable=false,
         __index=registerInternalFunction(function(_, k)
+            checkProxyArguments(k)
             if activeGameModule and stringExtensionAllow[k] then
                 local extension = gameStringExtensions[k]
                 if extension then
@@ -1231,6 +1252,7 @@ local function run()
             fail("execution_unsupported_call", "string." .. tostring(k))
         end),
         __newindex=registerInternalFunction(function(_, k, v)
+            checkProxyArguments(k, v)
             if activeGameModule and stringExtensionAllow[k] then
                 if not gameModuleLoading[activeGameModule] then
                     fail("execution_game_data_mutated", "string." .. tostring(k))
@@ -1244,13 +1266,24 @@ local function run()
     getmetatable("").__index = safeString
     bindings.string = safeString
     local safeMathValues = {}
-    for k,v in pairs(math) do if k ~= "random" and k ~= "randomseed" then safeMathValues[k] = v end end
+    for k,v in pairs(math) do
+        if k ~= "random" and k ~= "randomseed" then
+            safeMathValues[k] = type(v) == "function" and registerInternalFunction(function(...)
+                checkProxyArguments(...)
+                return v(...)
+            end) or v
+        end
+    end
     bindings.math = setmetatable({}, { __metatable=false,
         __index=registerInternalFunction(function(_, k)
+            checkProxyArguments(k)
             if safeMathValues[k] ~= nil then return safeMathValues[k] end
             fail("execution_unsupported_call", "math." .. tostring(k))
         end),
-        __newindex=registerInternalFunction(function(_, k) fail("execution_global_write", "math." .. tostring(k)) end) })
+        __newindex=registerInternalFunction(function(_, k, v)
+            checkProxyArguments(k, v)
+            fail("execution_global_write", "math." .. tostring(k))
+        end) })
     local safeTableValues = {}
     local mutators = {insert=true, remove=true, move=true, sort=true, clear=true, setn=true}
     for k,v in pairs(table) do
@@ -1294,10 +1327,14 @@ local function run()
     end
     bindings.table = setmetatable({}, { __metatable=false,
         __index=registerInternalFunction(function(_, k)
+            checkProxyArguments(k)
             if safeTableValues[k] ~= nil then return safeTableValues[k] end
             fail("execution_unsupported_call", "table." .. tostring(k))
         end),
-        __newindex=registerInternalFunction(function(_, k) fail("execution_global_write", "table." .. tostring(k)) end) })
+        __newindex=registerInternalFunction(function(_, k, v)
+            checkProxyArguments(k, v)
+            fail("execution_global_write", "table." .. tostring(k))
+        end) })
     bindings.Localize = symbolic("Localize")
     for _, proxy in ipairs({mod, bindings.table, bindings.math, safeString}) do protected[proxy] = true end
     bindings.get_mod = registerInternalFunction(function(name, ...)
@@ -1393,10 +1430,14 @@ local function run()
                 for member, name in pairs(api) do exports[member] = symbolic(name) end
                 loaded[path] = setmetatable({}, {__metatable=false,
                     __index=registerInternalFunction(function(_, k)
+                        checkProxyArguments(k)
                         if exports[k] ~= nil then return exports[k] end
                         fail("execution_unsupported_call", path .. "." .. tostring(k))
                     end),
-                    __newindex=registerInternalFunction(function(_, k) fail("execution_global_write", path .. "." .. tostring(k)) end)})
+                    __newindex=registerInternalFunction(function(_, k, v)
+                        checkProxyArguments(k, v)
+                        fail("execution_global_write", path .. "." .. tostring(k))
+                    end)})
                 protected[loaded[path]] = true
             end
             return loaded[path]
@@ -1483,6 +1524,7 @@ local function run()
         stubMemberValues[name] = members
         stubGlobals[name] = setmetatable({}, {__metatable=false,
             __index=registerInternalFunction(function(_, member)
+                checkProxyArguments(member)
                 if not activeGameModule then fail("execution_unbound_global", name .. "." .. tostring(member)) end
                 local value = members[member]
                 if value ~= nil then
@@ -1493,6 +1535,7 @@ local function run()
                 fail("execution_unsupported_call", name .. "." .. tostring(member))
             end),
             __newindex=registerInternalFunction(function(_, member, value)
+                checkProxyArguments(member, value)
                 local path = name .. "." .. tostring(member)
                 if activeGameModule and not gameModuleLoading[activeGameModule] then
                     fail("execution_game_data_mutated", path)
@@ -1506,16 +1549,21 @@ local function run()
         stubViewNames[stubGlobals[name]] = name
         local blockedView = setmetatable({}, {__metatable=false,
             __index=registerInternalFunction(function(_, member)
+                checkProxyArguments(member)
                 local path = name .. "." .. tostring(member)
                 checkTaintedRead(members[member], gameWriteOwners[path])
                 fail("execution_unbound_global", path)
             end),
-            __newindex=registerInternalFunction(function(_, member) fail("execution_global_write", name .. "." .. tostring(member)) end)})
+            __newindex=registerInternalFunction(function(_, member, value)
+                checkProxyArguments(member, value)
+                fail("execution_global_write", name .. "." .. tostring(member))
+            end)})
         blockedStubGlobals[name] = blockedView
         hiddenStubViews[blockedView] = name
         protected[blockedView] = true
     end
     local function moduleSettings(moduleName, value, ...)
+        checkProxyArguments(moduleName, value, ...)
         if not activeGameModule or type(moduleName) ~= "string" or type(value) ~= "table" or select("#", ...) ~= 0 then
             fail("execution_unsupported_call", "settings")
         end
@@ -1523,17 +1571,21 @@ local function run()
     end; registerInternalFunction(moduleSettings)
     readOnlyGlobalView = setmetatable({}, { __metatable=false,
         __index=registerInternalFunction(function(_, k)
+            checkProxyArguments(k)
             if absentEngineGlobalAllow[k] and (not activeGameModule or not gameModuleLoading[activeGameModule]) then
                 fail("execution_absent_engine_global", k)
             end
             if not activeGameModule then fail("execution_unbound_global", "_G." .. tostring(k)) end
             return env[k]
         end),
-        __newindex=registerInternalFunction(function(_, k) fail("execution_global_write", "_G." .. tostring(k)) end) })
+        __newindex=registerInternalFunction(function(_, k, v)
+            checkProxyArguments(k, v)
+            fail("execution_global_write", "_G." .. tostring(k))
+        end) })
     protected[readOnlyGlobalView] = true
     -- Diagnose attempted raw writes to protected game data without performing them.
-    local function rejectGuestRawset(target, key)
-        checkProxyArguments(target, key)
+    local function rejectGuestRawset(target, key, ...)
+        checkProxyArguments(target, key, ...)
         local record = gameProxyRecords[target]
         if record then fail("execution_game_data_mutated", gameChildPath(record.label, key)) end
         if activeGameModule and not gameModuleLoading[activeGameModule] then
@@ -1545,6 +1597,7 @@ local function run()
         fail("execution_unbound_global", "rawset")
     end; registerInternalFunction(rejectGuestRawset)
     local function loadingRawset(...)
+        checkProxyArguments(...)
         local target, key, value = ...
         if not activeGameModule or not gameModuleLoading[activeGameModule] then
             return rejectGuestRawset(target, key)
@@ -1610,6 +1663,7 @@ local function run()
             fail("execution_unbound_global", k)
         end),
         __newindex=registerInternalFunction(function(_, k, v)
+            checkProxyArguments(k, v)
             if activeGameModule and gameGlobalAllow[k] then
                 if not gameModuleLoading[activeGameModule] then
                     fail("execution_game_data_mutated", "global." .. tostring(k))

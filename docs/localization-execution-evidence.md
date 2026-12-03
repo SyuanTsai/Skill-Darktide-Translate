@@ -261,6 +261,16 @@ The chunk environment exposes `string` excluding `dump`, `table`, `math`
 excluding `random` and `randomseed`, and the primitives `pairs`, `ipairs`,
 `next`, `select`, `type`, `tostring`, `tonumber`, `unpack`, `rawget`,
 `rawequal`, `error`, `assert`, `pcall`, `setmetatable` and `getmetatable`.
+The exposed `string`, `table`, and `math` functions are registered driver
+wrappers, created once per library member; numeric `math` constants retain
+their values. `string.gmatch`, including primitive string method lookup,
+returns a registered wrapper for its native iterator. Iterator steps and
+binding arguments check game proxies for absent-engine-global taint before
+using or rejecting them; the same check applies to proxy keys and written
+values in library and other protected views and to symbolic operations. A
+tainted proxy therefore reports `execution_absent_engine_global` even when
+passed in an ignored or otherwise invalid argument position. These wrappers
+do not expose additional library members.
 Global writes and unknown global reads fail even inside a guest `pcall`.
 `setmetatable` rejects a metatable with a raw `__mode` field, including
 `false`, with `execution_unsupported_call:setmetatable:__mode`.
@@ -276,7 +286,8 @@ private rope nodes that hold the call name and argument. These functions,
 argument. `mod:add_global_localize_strings` requires exactly one table.
 Each MOD method also requires the exact MOD stub as its receiver, checked with
 `rawequal`. Missing arguments, extra arguments (including `nil`), wrong types,
-and wrong receivers produce `execution_unsupported_call` with the binding name.
+and wrong receivers produce `execution_unsupported_call` with the binding name,
+unless an argument is a proxy tainted by an absent engine global.
 The sole supported `require` path is `scripts/utilities/ui/text`, providing
 `TextUtils.localize_to_upper`. Rope values are truthy, report `string` from
 `type`, and preserve the order and structure of their operands under `..`.

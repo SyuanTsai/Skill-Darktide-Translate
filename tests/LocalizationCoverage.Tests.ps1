@@ -3034,7 +3034,21 @@ return loc
     }
     BeforeEach { Set-LocalizationExecutionTestContext -Engine $fixtureEngine -Pin $gameSourcePin }
 
-    It 'InterT743Fix12_<Name>' -TestCases @(Get-LocalizationFix12Cases | ForEach-Object { @{ Name=$_.name; Case=$_ } }) {
+    It 'InterT743Fix14_<Name>' -TestCases @(Get-LocalizationFix12Cases | Where-Object name -Like 'Fix14 *' | ForEach-Object { @{ Name=$_.name; Case=$_ } }) {
+        $harness = New-Fix9GameSource $Case.modules
+        Set-LocalizationFix12Pin $harness.pin $Case
+        Set-LocalizationExecutionTestContext -Engine $fixtureEngine -Pin $harness.pin
+        $run = Invoke-LuaLocalizationExecution -Bytes ([Text.Encoding]::UTF8.GetBytes($Case.source)) -GameSourceRoot $harness.root @runtime
+        $success = $Case.ContainsKey('success') -and $Case.success
+        $run.succeeded | Should -Be $success -Because "$($Case.name): $($run.blockers | ConvertTo-Json -Compress)"
+        if ($success) { $run.output.units['return/entry'].en | Should -BeExactly $Case.value }
+        else {
+            $run.blockers[0].code | Should -BeExactly $Case.code -Because "$($Case.name): $($run.blockers | ConvertTo-Json -Compress)"
+            if ($Case.ContainsKey('key')) { $run.blockers[0].key | Should -BeExactly $Case.key -Because $Case.name }
+        }
+    }
+
+    It 'InterT743Fix12_<Name>' -TestCases @(Get-LocalizationFix12Cases | Where-Object name -NotLike 'Fix14 *' | ForEach-Object { @{ Name=$_.name; Case=$_ } }) {
         $harness = New-Fix9GameSource $Case.modules
         Set-LocalizationFix12Pin $harness.pin $Case
         $verify = $Case.ContainsKey('verify') -and $Case.verify
