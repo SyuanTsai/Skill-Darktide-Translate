@@ -43,6 +43,13 @@ function Get-LocalizationFix15Cases {
             $a='require("scripts/testmods/fix15_b"); FIX11_FUNCTION(); local p=rawget(_G,"Pad1"); return {value="a"}'
             $b='COLORS_INITIALIZED="clean"; FIX11_FUNCTION=function() return string.sub("ok",1) end; return {}'
         }; exportScalar=$true; source='require("scripts/testmods/fix15_a"); return {entry={en=COLORS_INITIALIZED}}'; success=$true; value='clean'}
+        # The old driver failed during A's load after this tail call; checking
+        # only a.value could therefore pass without proving export taint.
+        # The paired load-only case distinguishes that premature failure.
+        @{name='loading caller taint does not block an unread export'; modules=[ordered]@{
+            $a='local b=require("scripts/testmods/fix15_b"); b.tail(); local p=rawget(_G,"Pad1"); return {value="a"}'
+            $b='return {tail=function() return string.sub("ok",1) end, value="clean"}'
+        }; source='require("scripts/testmods/fix15_a"); return {entry={en="loaded"}}'; success=$true; value='loaded'}
         @{name='loading caller taint blocks its own export'; modules=[ordered]@{
             $a='local b=require("scripts/testmods/fix15_b"); b.tail(); local p=rawget(_G,"Pad1"); return {value="a"}'
             $b='return {tail=function() return string.sub("ok",1) end, value="clean"}'

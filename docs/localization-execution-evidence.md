@@ -69,7 +69,12 @@ has one defined purpose:
   covers dynamically created closures: their lexical source determines their
   owner, including when a LuaJIT tail call removes the caller's stack frame.
   Module execution and wrapped game calls save the previous guest reader and
-  restore it after the protected call, whether it succeeds or fails. `require`
+  restore it after the protected call, whether it succeeds or fails. On entry,
+  each registered game chunk sets the reader to its own module and function;
+  a main or sideload chunk sets it to the main owner and its own function.
+  Reader and hook caller walks recognize LuaJIT `main` frames only when the
+  exact chunk function is registered as game-owned or main-owned. An
+  unregistered `main` frame is not assigned ownership by these walks. `require`
   and `rawget` use guest ownership only while a game module is executing; main
   reads do not inherit a guest reader left by a tail call. A main `require`
   therefore receives the usual read-only proxy, and a main `rawget` follows the
@@ -223,8 +228,10 @@ arguments, including proxy sources, are independently copied after validation:
 nil, booleans, numbers, strings, and pure data tables are accepted. Functions in
 the argument tree are rejected as `execution_game_callback_rejected`; symbolic
 localization nodes are rejected as `execution_symbol_to_game_function`.
-If a game call leaves a changed argument copy, including a copied game proxy, it fails as
-`execution_game_argument_mutated:<function>`: general writeback cannot yet
+If a game call leaves a changed argument copy, including a copied game proxy,
+the post-call check fails as `execution_game_argument_mutated:<function>`;
+the immediate proxy-derived `table.remove` and `table.move` restriction is
+described under Known limitations. General writeback cannot yet
 preserve aliases, returned arguments and newly inserted nested tables safely.
 This includes added or removed keys, changed values, changes to nested tables,
 and a changed metatable on a copied table.
@@ -232,8 +239,8 @@ A same-value write, or a write restored within the call, leaves the copy
 identical and is not detected. This is the same snapshot limitation described
 for F4 above. The game function writes the argument copy, and when that copy
 matches the original table on return, the main chunk observes the same result
-as with the real game function. No write interception is performed for these
-temporary or same-value writes.
+as with the real game function. Apart from the proxy-derived operations noted
+below, no write interception is performed for these temporary or same-value writes.
 Calls made within game code keep their original arguments and return values.
 Function-returned tables use the same proxy mechanism. Since
 the main chunk cannot enter a game function with a callback, main-chunk code
@@ -257,6 +264,20 @@ Among the current five pinned files, only `Color` creates such a metatable on
 an exported table, and its missing-member behavior is handled by the strict
 rule above. SYP-792 will address newly encountered metatable-based forms at the
 writing-rule layer by treating unknown forms as blockers.
+
+When a game module calls another module's raw exported function during loading,
+and that function tail-calls an ordinary C binding such as `string.sub` or
+finishes inside a successful game-side `pcall`, the reader can remain attributed
+to the already-loaded callee. A subsequent absent-global read by the loading
+module can therefore be blocked immediately or attributed to the wrong module.
+SYP-792 will treat such unknown forms as blockers at the writing-rule layer.
+
+When a game function receives a copy of a game-data proxy and calls
+`table.remove` or `table.move` on that copy, the driver immediately reports
+`execution_game_data_mutated` even if the operation changes nothing; the blocker
+key identifies the root proxy label. Ordinary argument copies are compared
+after the call instead. SYP-792 will treat such unknown forms as blockers at
+the writing-rule layer.
 
 #### Call-time pure-function audit
 

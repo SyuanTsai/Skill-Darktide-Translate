@@ -398,7 +398,9 @@ local function run()
         while true do
             local info = debug.getinfo(level, "Sf")
             if not info then return activeGameModule end
-            if info.what == "Lua" and not driverInternalFunctions[info.func] then
+            if (info.what == "Lua" or (info.what == "main" and
+                (gameFunctionOwners[info.func] or mainFunctions[info.func]))) and
+                not driverInternalFunctions[info.func] then
                 local owner = inheritGuestOwner(info.func)
                 if owner or mainFunctions[info.func] then return owner end
             end
@@ -561,6 +563,7 @@ local function run()
         -- LuaJIT can omit a return event for a tail call or an error unwind.
         local previousGuestModule, previousGuestFunction = lastGuestModule, lastGuestFunction
         activeGameModule = gameModulePath
+        lastGuestModule, lastGuestFunction = gameModulePath, f
         local result = pack(pcall(f))
         lastGuestModule, lastGuestFunction = previousGuestModule, previousGuestFunction
         activeGameModule = previousGameModule
@@ -1752,7 +1755,8 @@ local function run()
             return
         end
         local current = debug.getinfo(2, "Sf")
-        if current and current.what == "Lua" and not trustedBuiltins[current.func] then
+        if current and (current.what == "Lua" or (current.what == "main" and
+            (gameFunctionOwners[current.func] or mainFunctions[current.func]))) and not trustedBuiltins[current.func] then
             if event == "call" and not driverInternalFunctions[current.func] then
                 lastGuestModule = inheritGuestOwner(current.func)
                 lastGuestFunction = current.func
@@ -1764,7 +1768,9 @@ local function run()
                 while true do
                     local caller = debug.getinfo(level, "Sf")
                     if not caller then break end
-                    if caller.what == "Lua" and not driverInternalFunctions[caller.func] and not trustedBuiltins[caller.func] then
+                    if (caller.what == "Lua" or (caller.what == "main" and
+                        (gameFunctionOwners[caller.func] or mainFunctions[caller.func]))) and
+                        not driverInternalFunctions[caller.func] and not trustedBuiltins[caller.func] then
                         lastGuestModule = inheritGuestOwner(caller.func)
                         lastGuestFunction = caller.func
                         break
@@ -1775,7 +1781,9 @@ local function run()
                 -- A tail-returned metamethod can discard the guest frame
                 -- without a separate guest return event in LuaJIT.
                 local caller = debug.getinfo(3, "Sf")
-                if caller and caller.what == "Lua" and not driverInternalFunctions[caller.func] and not trustedBuiltins[caller.func] then
+                if caller and (caller.what == "Lua" or (caller.what == "main" and
+                    (gameFunctionOwners[caller.func] or mainFunctions[caller.func]))) and
+                    not driverInternalFunctions[caller.func] and not trustedBuiltins[caller.func] then
                     lastGuestModule = inheritGuestOwner(caller.func)
                     lastGuestFunction = caller.func
                 end

@@ -20,7 +20,7 @@ function Get-LocalizationBuiltinInventory {
 function Get-LocalizationBuiltinHostProbes {
     param([Parameter(Mandatory)][string] $LuaJitPath)
     $driver = Join-Path $PSScriptRoot '../skills/auto-update-darktide-mod/assets/localization-exec-driver.lua'
-    $results = @(foreach ($file in @('LocalizationChunkOwner.LuaJIT.lua', 'LocalizationTaintIdentity.LuaJIT.lua')) {
+    $results = @(foreach ($file in @('LocalizationChunkOwner.LuaJIT.lua', 'LocalizationTaintIdentity.LuaJIT.lua', 'LocalizationMainFrameIdentity.LuaJIT.lua')) {
         $probe = Join-Path $PSScriptRoot "runtime/$file"
         $output = @(& $LuaJitPath -E $probe $driver 2>&1)
         if ($LASTEXITCODE -ne 0) { throw "Builtin host probe $file failed: $($output -join ' ')" }
