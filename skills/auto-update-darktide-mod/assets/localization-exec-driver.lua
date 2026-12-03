@@ -382,8 +382,10 @@ local function run()
         return owner
     end; registerInternalFunction(inheritGuestOwner)
     local function currentReadModule()
-        if lastGuestModule then return lastGuestModule end
+        -- Hook state can outlive a tail-returned guest frame. Main-chunk reads
+        -- must never inherit that state, even if a later hook has not cleared it.
         if not activeGameModule then return nil end
+        if lastGuestModule then return lastGuestModule end
         local level = 2
         while true do
             local info = debug.getinfo(level, "Sf")
@@ -525,8 +527,11 @@ local function run()
         if gameModulePath then gameFunctionOwners[f] = gameModulePath else mainFunctions[f] = true end
         setfenv(f, env)
         local previousGameModule = activeGameModule
+        -- LuaJIT can omit a return event for a tail call or an error unwind.
+        local previousGuestModule, previousGuestFunction = lastGuestModule, lastGuestFunction
         activeGameModule = gameModulePath
         local result = pack(pcall(f))
+        lastGuestModule, lastGuestFunction = previousGuestModule, previousGuestFunction
         activeGameModule = previousGameModule
         if not result[1] then
             local errorPath = gameModulePath or previousGameModule
@@ -750,7 +755,7 @@ local function run()
             if select("#", ...) == 2 and type(key) == "string" and absentEngineGlobalAllow[key] then
                 -- A Lua tail call can remove the guest frame before this
                 -- binding starts; the call hook retains its actual owner.
-                local reader = lastGuestModule or currentReadModule()
+                local reader = activeGameModule and currentReadModule() or nil
                 if not reader or not gameModuleLoading[reader] then
                     fail("execution_absent_engine_global", key)
                 end
@@ -1061,6 +1066,8 @@ local function run()
         if wrapped then return wrapped end
         inheritGuestOwner(fn)
         wrapped = registerInternalFunction(function(...)
+            -- Restore the reader even when LuaJIT discarded a guest frame.
+            local previousGuestModule, previousGuestFunction = lastGuestModule, lastGuestFunction
             local args = pack(...)
             local previousGameModule = activeGameModule
             if previousGameModule then
@@ -1079,6 +1086,7 @@ local function run()
                 end
                 activeGameModule = owner
                 local result = pack(pcall(fn, unpackValues(args, 1, args.n)))
+                lastGuestModule, lastGuestFunction = previousGuestModule, previousGuestFunction
                 activeGameModule = previousGameModule
                 if not result[1] then fail("execution_game_error", owner) end
                 return unpackValues(result, 2, result.n)
@@ -1108,6 +1116,7 @@ local function run()
             activeGameModule = owner
             if not pure or verifyPureCalls then setGameCallHook(true) end
             local result = pack(pcall(fn, unpackValues(copiedArgs, 1, copiedArgs.n)))
+            lastGuestModule, lastGuestFunction = previousGuestModule, previousGuestFunction
             if not pure or verifyPureCalls then setGameCallHook(false) end
             activeGameModule = previousGameModule
             if not pure or verifyPureCalls then assertGameSnapshotsIntact() end
@@ -1446,7 +1455,7 @@ local function run()
         end
         local filePath = resolveGameSourcePath(path)
         if allowedGamePaths[filePath] then
-            local reader = lastGuestModule or currentReadModule()
+            local reader = activeGameModule and currentReadModule() or nil
             local exports = loadGameModule(filePath, path, true)
             if type(exports) ~= "table" then checkTaintedRead(exports, filePath, reader) end
             if reader then

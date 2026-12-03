@@ -68,6 +68,12 @@ has one defined purpose:
   read is load-time even when one module calls another during loading. This also
   covers dynamically created closures: their lexical source determines their
   owner, including when a LuaJIT tail call removes the caller's stack frame.
+  Module execution and wrapped game calls save the previous guest reader and
+  restore it after the protected call, whether it succeeds or fails. `require`
+  and `rawget` use guest ownership only while a game module is executing; main
+  reads do not inherit a guest reader left by a tail call. A main `require`
+  therefore receives the usual read-only proxy, and a main `rawget` follows the
+  main-chunk rules.
   The driver assigns each game module a unique `@game:` chunk name and records
   its exact name-to-module mapping. Main and sideload chunks use a separate
   driver-assigned name registered as main. An unknown source fails closed as
@@ -218,6 +224,18 @@ game-module code fails as `execution_symbol_in_game_module:<source-path>`.
 For exports declared in `strictMissingMembers`, a missing indexed key fails as
 `execution_game_missing_member:<export-path>.<key>` without calling source
 metamethods. The pin currently applies this rule to `global.Color`.
+
+#### Known limitations
+
+Game-data proxies read source tables with `rawget`; argument copies passed to
+game functions do not retain the source metatable. If a future pinned module
+exports a non-strict table with an `__index` or another behavior-bearing
+metatable, a proxy can return `nil` where the game would obtain an inherited
+value, and a game function receives an argument copy without that metatable.
+Among the current five pinned files, only `Color` creates such a metatable on
+an exported table, and its missing-member behavior is handled by the strict
+rule above. SYP-792 will address newly encountered metatable-based forms at the
+writing-rule layer by treating unknown forms as blockers.
 
 #### Call-time pure-function audit
 

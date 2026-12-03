@@ -2940,12 +2940,14 @@ Describe 'Localization execution cross-checks' -Tag 'ExecutionRuntime' {
     $testCaseNumber = 999
     . "$PSScriptRoot/LocalizationFix11Cases.ps1"
     . "$PSScriptRoot/LocalizationFix12Cases.ps1"
+    . "$PSScriptRoot/LocalizationFix15Cases.ps1"
 
     BeforeAll {
         . "$PSScriptRoot/LocalizationExecutionFixtureSupport.ps1"
         . "$PSScriptRoot/LocalizationFix10Cases.ps1"
         . "$PSScriptRoot/LocalizationFix11Cases.ps1"
         . "$PSScriptRoot/LocalizationFix12Cases.ps1"
+        . "$PSScriptRoot/LocalizationFix15Cases.ps1"
         . (Join-Path $PSScriptRoot 'TestSupport.ps1')
         $runtime = @{}
         $syntax = @{}
@@ -3058,6 +3060,53 @@ return loc
         }
     }
     BeforeEach { Set-LocalizationExecutionTestContext -Engine $fixtureEngine -Pin $gameSourcePin }
+
+    It 'InterT743Fix15_<Name>' -TestCases @(Get-LocalizationFix15Cases | ForEach-Object { @{ Name=$_.name; Case=$_ } }) {
+        $harness = New-Fix9GameSource $Case.modules
+        Set-LocalizationFix12Pin $harness.pin $Case
+        $phases = [Collections.Generic.List[string]]::new()
+        $observations = [Collections.Generic.List[string]]::new()
+        $traceFunction = ${function:Get-LocalizationFix15FailureTrace}
+        $fixtureRunner = $fixtureEngine
+        $traceRuntime = $runtime
+        $trackingEngine = {
+            param($Driver, $InputSha, [byte[]] $Packet, $RunProcess)
+            $phases.Add([Text.Encoding]::ASCII.GetString($Packet, 0, [Array]::IndexOf($Packet, [byte]10)))
+            if ($null -ne $fixtureRunner) { $result = & $fixtureRunner $Driver $InputSha $Packet $RunProcess }
+            else {
+                try { $result = & $RunProcess $traceRuntime.LuaJitPath $Driver $Packet }
+                catch {
+                    if ($_.Exception.Message -cnotmatch '^execution_[a-z_]+:') { throw }
+                    $result = [ordered]@{ failure=$_.Exception.Message }
+                }
+            }
+            if ($Case.ContainsKey('observeMutation') -and $Case.observeMutation) {
+                if ($traceRuntime.ContainsKey('LuaJitPath') -and $traceRuntime.LuaJitPath) {
+                    $result['fix15Observation'] = & $traceFunction $traceRuntime.LuaJitPath $Driver $Packet
+                } elseif (-not $result.Contains('fix15Observation')) { throw 'Missing recorded Fix15 diagnostic.' }
+                $observations.Add([string]$result['fix15Observation'])
+            }
+            return $result
+        }.GetNewClosure()
+        Set-LocalizationExecutionTestContext -Engine $trackingEngine -Pin $harness.pin
+        $run = Invoke-LuaLocalizationExecution -Bytes ([Text.Encoding]::UTF8.GetBytes($Case.source)) -GameSourceRoot $harness.root @runtime
+        $success = $Case.ContainsKey('success') -and $Case.success
+        $run.succeeded | Should -Be $success -Because "$($Case.name): $($run.blockers | ConvertTo-Json -Compress)"
+        if ($success) { $run.output.units['return/entry'].en | Should -BeExactly $Case.value }
+        else {
+            $run.blockers[0].code | Should -BeExactly $Case.code -Because "$($Case.name): $($run.blockers | ConvertTo-Json -Compress); phases=$($phases -join ',')"
+            if ($Case.ContainsKey('key')) { $run.blockers[0].key | Should -BeExactly $Case.key -Because $Case.name }
+        }
+        if ($Case.ContainsKey('immediate') -and $Case.immediate) {
+            $phases.Count | Should -Be 1 -Because 'The first raw run must reject the operation immediately.'
+            $phases[0] | Should -BeExactly 'raw'
+        }
+        if ($Case.ContainsKey('observeMutation') -and $Case.observeMutation) {
+            $observations.Count | Should -Be 1
+            $observations[0] | Should -Match 'FIX15_FAIL execution_game_data_mutated:scripts/testmods/fix15_data\.lua\.events'
+            $observations[0] | Should -Not -Match 'FIX15_FAIL execution_unsupported_call:get_mod:unexpected'
+        }
+    }
 
     It 'InterT743Fix14_<Name>' -TestCases @(Get-LocalizationFix12Cases | Where-Object name -Like 'Fix14 *' | ForEach-Object { @{ Name=$_.name; Case=$_ } }) {
         $harness = New-Fix9GameSource $Case.modules

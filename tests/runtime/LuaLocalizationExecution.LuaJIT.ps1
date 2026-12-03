@@ -73,6 +73,7 @@ if ($SelfTest) {
     . (Join-Path $PSScriptRoot '../LocalizationFix10Cases.ps1')
     . (Join-Path $PSScriptRoot '../LocalizationFix11Cases.ps1')
     . (Join-Path $PSScriptRoot '../LocalizationFix12Cases.ps1')
+    . (Join-Path $PSScriptRoot '../LocalizationFix15Cases.ps1')
     $gameSourceRoot = Join-Path $PSScriptRoot '../fixtures/game-source'
     $gameSourcePin = Get-Content -LiteralPath (Join-Path $PSScriptRoot '../fixtures/game-source-pin.json') -Raw |
         ConvertFrom-Json -AsHashtable
@@ -162,6 +163,21 @@ if ($SelfTest) {
         $run = Invoke-LuaLocalizationExecution -Bytes $source -Sideloads @($binding) -GameSourceRoot $harness.root @runtime
         Assert-RuntimeBeExactly ($run.succeeded) $false
         Assert-RuntimeBeExactly ($run.blockers[0].code) 'execution_game_callback_rejected'
+    }
+
+    foreach ($case in @(Get-LocalizationFix15Cases)) {
+        Invoke-RuntimeCase ("InterT743Fix15_$($case.name)") {
+            $harness = New-SyntheticGameSourceRoot $case.modules
+            Set-LocalizationFix12Pin $harness.pin $case
+            $run = Run-GameSourceLua $case.source $harness.root $harness.pin
+            $success = $case.ContainsKey('success') -and $case.success
+            if ($run.succeeded -ne $success) { throw "$($case.name): $($run.blockers | ConvertTo-Json -Compress)" }
+            if ($success) { Assert-RuntimeBeExactly ($run.output.units['return/entry'].en) $case.value }
+            else {
+                Assert-RuntimeBeExactly ($run.blockers[0].code) $case.code
+                if ($case.ContainsKey('key')) { Assert-RuntimeBeExactly ($run.blockers[0].key) $case.key }
+            }
+        }
     }
 
     foreach ($case in @(Get-LocalizationFix12Cases)) {
