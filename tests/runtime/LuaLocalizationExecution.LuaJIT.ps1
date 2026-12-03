@@ -1335,13 +1335,17 @@ try {
     $env:PSModulePath = $previousModulePath
 }
 $data = @{ ExecutionTestRuntime = $runtime }
+$coverageData = $data.Clone()
 if ($RegenerateFixtures) {
     $records = [Collections.Specialized.OrderedDictionary]::new([StringComparer]::Ordinal)
     $data.ExecutionFixtureRecords = $records
+    $coverageData.ExecutionFixtureRecords = $records
+    $inventoryCapture = [ordered]@{}
+    $coverageData.ExecutionStringInventoryCapture = $inventoryCapture
 }
 $config = New-PesterConfiguration
 $config.Run.Container = @(
-    New-PesterContainer -Path (Join-Path $PSScriptRoot '../LocalizationCoverage.Tests.ps1') -Data $data
+    New-PesterContainer -Path (Join-Path $PSScriptRoot '../LocalizationCoverage.Tests.ps1') -Data $coverageData
     New-PesterContainer -Path (Join-Path $PSScriptRoot '../LocalizationWorkset.Tests.ps1') -Data $data
 )
 $config.Run.PassThru = $true
@@ -1355,6 +1359,7 @@ if ($result.Result -cne 'Passed' -or $result.PassedCount -eq 0 -or $result.Skipp
 }
 if ($RegenerateFixtures) {
     if ($records.Count -eq 0) { throw 'Fixture capture produced no execution results.' }
+    if ($inventoryCapture.Count -eq 0) { throw 'Fixture capture produced no LuaJIT string inventory.' }
     $driver = Join-Path $scripts '../assets/localization-exec-driver.lua'
     $fixture = [ordered]@{
         schemaVersion = 1
@@ -1365,6 +1370,9 @@ if ($RegenerateFixtures) {
     $fixturePath = Join-Path $PSScriptRoot '../fixtures/localization-execution/driver-results.json'
     $json = ($fixture | ConvertTo-Json -Depth 40).Replace("`r`n", "`n")
     [IO.File]::WriteAllText($fixturePath, $json + [char]10)
+    $inventoryPath = Join-Path $PSScriptRoot '../fixtures/localization-execution/string-library-recorded.json'
+    $inventoryJson = (ConvertTo-Json -InputObject $inventoryCapture -Depth 8).Replace("`r`n", "`n")
+    [IO.File]::WriteAllText($inventoryPath, $inventoryJson + [char]10)
     Write-Host "Recorded $($records.Count) input/packet results from verified LuaJIT."
 }
 if ($SelfTest -and $script:syntheticGameSourceRoots) {

@@ -4,7 +4,8 @@
 
 param(
     [hashtable] $ExecutionTestRuntime,
-    [Collections.IDictionary] $ExecutionFixtureRecords
+    [Collections.IDictionary] $ExecutionFixtureRecords,
+    [Collections.IDictionary] $ExecutionStringInventoryCapture
 )
 
 Describe 'Localization source coverage and OLD zh-tw survival' {
@@ -2907,6 +2908,30 @@ return locr
             $check.id | Should -BeExactly 'integrity_receipt_unreadable'
             Should -Invoke Get-LuaJitVersion -Times 0 -Exactly
         }
+    }
+}
+
+Describe 'Localization string library inventory' -Tag 'ExecutionRuntime' {
+    BeforeAll {
+        . "$PSScriptRoot/LocalizationStringInventorySupport.ps1"
+        $inventoryPath = "$PSScriptRoot/fixtures/localization-execution/string-library-inventory.json"
+        $recordPath = "$PSScriptRoot/fixtures/localization-execution/string-library-recorded.json"
+    }
+
+    It 'InterT743Fix14b_StringLibraryNamesAndIdentityGroupsMatchPinnedRuntime' {
+        $expected = Get-Content -Raw -LiteralPath $inventoryPath | ConvertFrom-Json -AsHashtable
+        $expected.luaJitSha256 | Should -BeExactly 'a37113849fb56ad62db727a252bcd02abfd5a2ae8b1bbec6216ac2ee535f99ea'
+        if ($ExecutionTestRuntime) {
+            $observed = Get-LocalizationStringInventory -LuaJitPath $ExecutionTestRuntime.LuaJitPath
+            if ($null -ne $ExecutionStringInventoryCapture) {
+                $ExecutionStringInventoryCapture.Clear()
+                foreach ($key in $observed.Keys) { $ExecutionStringInventoryCapture[$key] = $observed[$key] }
+            }
+        } else {
+            $observed = Get-Content -Raw -LiteralPath $recordPath | ConvertFrom-Json -AsHashtable
+        }
+        (ConvertTo-Json -InputObject $observed -Depth 8 -Compress) |
+            Should -BeExactly (ConvertTo-Json -InputObject $expected -Depth 8 -Compress)
     }
 }
 

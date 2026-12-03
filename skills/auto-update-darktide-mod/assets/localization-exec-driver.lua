@@ -777,6 +777,7 @@ local function run()
                 local step, state, first = factory(record.source)
                 return registerInternalFunction(function(_, key, ...)
                     checkProxyArguments(_, key, ...)
+                    checkAbsentGameTaint(record.source)
                     if protected[key] then fail("execution_unsupported_call", name) end
                     local nextKey, value = step(state, key)
                     if nextKey ~= nil then
@@ -1214,13 +1215,14 @@ local function run()
     -- Protect primitive string method lookup, which bypasses env.string.
     string.dump = nil
     local safeStringValues = {}
+    local rawGmatch = string.gmatch
     for k, fn in pairs(string) do
         safeStringValues[k] = registerInternalFunction(function(...)
             checkProxyArguments(...)
             for i = 1, select("#", ...) do
                 if nodes[select(i, ...)] then unsupported() end
             end
-            if k == "gmatch" then
+            if fn == rawGmatch then
                 local step = fn(...)
                 return registerInternalFunction(function(...)
                     checkProxyArguments(...)

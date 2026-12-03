@@ -263,11 +263,17 @@ excluding `random` and `randomseed`, and the primitives `pairs`, `ipairs`,
 `rawequal`, `error`, `assert`, `pcall`, `setmetatable` and `getmetatable`.
 The exposed `string`, `table`, and `math` functions are registered driver
 wrappers, created once per library member; numeric `math` constants retain
-their values. `string.gmatch`, including primitive string method lookup,
-returns a registered wrapper for its native iterator. Iterator steps and
+their values. Functions with the same native identity as `string.gmatch`,
+including primitive string method lookup, return a registered wrapper for
+the native iterator. The pinned LuaJIT has no `string.gfind` or other string
+function aliases; tests compare its complete string function identity inventory
+with a fixture bound to the executable SHA-256. Iterator steps and
 binding arguments check game proxies for absent-engine-global taint before
 using or rejecting them; the same check applies to proxy keys and written
-values in library and other protected views and to symbolic operations. A
+values in library and other protected views and to symbolic operations.
+Each game-proxy `pairs` and `ipairs` step also rechecks the source table, so
+taint introduced after obtaining the step cannot be bypassed by replacing its
+state argument. A
 tainted proxy therefore reports `execution_absent_engine_global` even when
 passed in an ignored or otherwise invalid argument position. These wrappers
 do not expose additional library members.

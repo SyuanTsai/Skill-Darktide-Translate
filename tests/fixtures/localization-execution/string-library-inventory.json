@@ -1,0 +1,19 @@
+{
+  "luaJitSha256": "a37113849fb56ad62db727a252bcd02abfd5a2ae8b1bbec6216ac2ee535f99ea",
+  "functions": [
+    { "name": "byte", "identityGroup": ["byte"] },
+    { "name": "char", "identityGroup": ["char"] },
+    { "name": "dump", "identityGroup": ["dump"] },
+    { "name": "find", "identityGroup": ["find"] },
+    { "name": "format", "identityGroup": ["format"] },
+    { "name": "gmatch", "identityGroup": ["gmatch"] },
+    { "name": "gsub", "identityGroup": ["gsub"] },
+    { "name": "len", "identityGroup": ["len"] },
+    { "name": "lower", "identityGroup": ["lower"] },
+    { "name": "match", "identityGroup": ["match"] },
+    { "name": "rep", "identityGroup": ["rep"] },
+    { "name": "reverse", "identityGroup": ["reverse"] },
+    { "name": "sub", "identityGroup": ["sub"] },
+    { "name": "upper", "identityGroup": ["upper"] }
+  ]
+}
