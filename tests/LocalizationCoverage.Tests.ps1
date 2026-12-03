@@ -2913,10 +2913,12 @@ return locr
 Describe 'Localization execution cross-checks' -Tag 'ExecutionRuntime' {
     # Allocate concrete case IDs during Pester discovery.
     $testCaseNumber = 999
+    . "$PSScriptRoot/LocalizationFix11Cases.ps1"
 
     BeforeAll {
         . "$PSScriptRoot/LocalizationExecutionFixtureSupport.ps1"
         . "$PSScriptRoot/LocalizationFix10Cases.ps1"
+        . "$PSScriptRoot/LocalizationFix11Cases.ps1"
         . (Join-Path $PSScriptRoot 'TestSupport.ps1')
         $runtime = @{}
         $syntax = @{}
@@ -3029,6 +3031,25 @@ return loc
         }
     }
     BeforeEach { Set-LocalizationExecutionTestContext -Engine $fixtureEngine -Pin $gameSourcePin }
+
+    It 'InterT743Fix11_<Name>' -TestCases @(Get-LocalizationFix11Cases | ForEach-Object { @{ Name=$_.name; Case=$_ } }) {
+        $harness = New-Fix9GameSource $Case.modules
+        Set-LocalizationFix11Pin $harness.pin $Case
+        $verify = $Case.ContainsKey('verify') -and $Case.verify
+        Set-LocalizationExecutionTestContext -Engine $fixtureEngine -Pin $harness.pin -VerifyPureCalls:$verify
+        $run = Invoke-LuaLocalizationExecution -Bytes ([Text.Encoding]::UTF8.GetBytes($Case.source)) -GameSourceRoot $harness.root @runtime
+        $run.succeeded | Should -Be $Case.success -Because "$($Case.name): $($run.blockers | ConvertTo-Json -Compress)"
+        if ($Case.success) {
+            $run.output.units['return/entry'].en | Should -BeExactly $Case.value
+            if ($verify) { $run.output.selfTestEvidence.pureCalls | Should -Be $Case.pureCalls }
+        }
+        else {
+            $code = if ($Case.ContainsKey('code')) { $Case.code } else { 'execution_absent_engine_global' }
+            $key = if ($Case.ContainsKey('key')) { $Case.key } else { 'Pad1' }
+            $run.blockers[0].code | Should -BeExactly $code -Because $Case.name
+            $run.blockers[0].key | Should -BeExactly $key -Because $Case.name
+        }
+    }
 
     It 'InterT743Fix10F1_Separates driver identities from game dependencies' {
         foreach ($case in @(Get-LocalizationFix10Cases | Where-Object group -CEQ 'F1')) {
@@ -3366,6 +3387,7 @@ return loc
         $new = Read-ExecutionSource $generatedSource
         Set-LocalizationExecutionTestContext -Engine $fixtureEngine -Pin $pin
         Set-LocalizationExecutionPair $old.doc $new.doc $old.bytes $new.bytes $null @gameSourceRuntime
+        $old.doc.Contains('executionProof') | Should -BeFalse
         $new.doc.Contains('executionProof') | Should -BeFalse
         $new.doc.executionFailure | Should -Match '^execution_game_argument_mutated:'
         (Get-LocalizationSourceCoverage $new.doc $null $old.doc).keyPathsProven | Should -BeFalse
@@ -3596,6 +3618,19 @@ return loc
         Set-LocalizationExecutionPair $old.doc $new.doc $old.bytes $new.bytes $null @gameSourceRuntime
         $new.doc.Contains('executionProof') | Should -BeFalse
         $new.doc.executionFailure | Should -BeExactly 'execution_invalid_binding'
+    }
+
+    It 'InterT743Fix11_Empirical deadline cannot authorize output revalidation' {
+        $old = Read-ExecutionSource 'return {entry={en=Localize("loc_x"),["zh-tw"]="saved"}}'
+        $new = Read-ExecutionSource 'local t=require("scripts/utilities/ui/text"); return {entry={en=Localize("loc_x")}}'
+        Set-LocalizationExecutionTestContext -Engine $fixtureEngine -Pin $gameSourcePin
+        Set-LocalizationExecutionPair $old.doc $new.doc $old.bytes $new.bytes $null @gameSourceRuntime
+        $new.doc.Contains('executionProof') | Should -BeTrue
+        $output = Read-ExecutionSource 'return {entry={en=Localize("loc_x"),["zh-tw"]="saved"}}'
+        Set-LocalizationExecutionTestContext -Engine $fixtureEngine -Pin $gameSourcePin -VerifyPureCalls
+        { Assert-LocalizationExecutionOutput $old.doc $new.doc $output.doc $output.bytes $null @gameSourceRuntime } |
+            Should -Throw '*execution_survival_failed:execution_invalid_binding*'
+        $output.doc.Contains('executionProof') | Should -BeFalse
     }
 
     It 'InterT743Fix8cF4_Rejects rebinding a protected game upvalue' {
@@ -4062,6 +4097,19 @@ return {entry={en=Localize("loc_entry")}}
         $pin = $gameSourcePin | ConvertTo-Json -Depth 30 -Compress | ConvertFrom-Json -AsHashtable
         $pin.files[$fixturePath] = [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($bytes)).ToLowerInvariant()
         $run = Invoke-GameSourceExecution 'local a=require("scripts/testmods/freeze_fix8"); a.add_key(); a.remove_key(); return {entry={en="ok"}}' $gameSourceRoot $pin
+        $run.succeeded | Should -BeFalse
+        $run.blockers[0].code | Should -BeExactly 'execution_game_data_mutated'
+    }
+
+    # The caller restores its state after catching the inner error, so a final
+    # snapshot cannot detect this mutation; the inner return check must fire.
+    It 'InterT743Fix11_Rejects a mutation at the nested return before restoration' {
+        $fixturePath = 'scripts/testmods/freeze_fix8.lua'
+        $bytes = [IO.File]::ReadAllBytes((Join-Path $gameSourceRoot $fixturePath))
+        $pin = $gameSourcePin | ConvertTo-Json -Depth 30 -Compress | ConvertFrom-Json -AsHashtable
+        $pin.files[$fixturePath] = [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($bytes)).ToLowerInvariant()
+        $source = 'local a=require("scripts/testmods/freeze_fix8"); a.nested_return_restore(); return {entry={en="ok"}}'
+        $run = Invoke-GameSourceExecution $source $gameSourceRoot $pin
         $run.succeeded | Should -BeFalse
         $run.blockers[0].code | Should -BeExactly 'execution_game_data_mutated'
     }

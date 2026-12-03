@@ -206,6 +206,8 @@ local function run()
     local mainStubAccess
     local gameModuleTaint = {}
     local gameModuleReads = {}
+    local gameModuleDependents = {}
+    local gameModulePostLoadReads = {}
     local gameTaintedTables = setmetatable({}, {__mode="k"})
     local gameTaintedFunctionScalars = setmetatable({}, {__mode="k"})
     local gameTaintedExportFunctions = setmetatable({}, {__mode="k"})
@@ -306,6 +308,48 @@ local function run()
         seen[value] = true
         for _, child in next, value do markTaintedExportFunctions(child, name, seen, depth + 1) end
     end; registerInternalFunction(markTaintedExportFunctions)
+    local function recordGameModuleDependency(owner, reader)
+        if not owner or not reader or owner == reader then return end
+        local dependents = gameModuleDependents[owner]
+        if not dependents then dependents = {}; gameModuleDependents[owner] = dependents end
+        dependents[reader] = true
+    end; registerInternalFunction(recordGameModuleDependency)
+    local function taintGameModule(owner, name)
+        if gameModuleTaint[owner] then return end
+        if gameModulePostLoadReads[owner] then fail("execution_absent_engine_global", name) end
+        gameModuleTaint[owner] = name
+        anyGameTaint = true
+        if gameModuleLoaded[owner] then
+            -- A reader can finish loading before its writer observes an absent
+            -- global. Retrospectively protect the reader's already-built output.
+            local seen, exportedSeen = {}, {}
+            local exports = gameModuleCache[owner]
+            markAbsentDependency(exports, name, seen, 0)
+            markTaintedExportFunctions(exports, name, exportedSeen, 0)
+            for value in pairs(gameModuleReads[owner] or {}) do
+                markAbsentDependency(value, name, seen, 0)
+            end
+            for _, extension in pairs(gameStringExtensions) do
+                if extension.owner == owner then
+                    markAbsentDependency(extension.fn, name, seen, 0)
+                    markTaintedExportFunctions(extension.fn, name, exportedSeen, 0)
+                end
+            end
+            for path, writer in pairs(gameWriteOwners) do
+                if writer == owner then
+                    local value = gameGlobals[path]
+                    if value == nil then
+                        local stub, member = path:match("^([^.]+)%.(.+)$")
+                        local members = stub and stubMemberValues[stub]
+                        if members then value = members[member] end
+                    end
+                    markAbsentDependency(value, name, seen, 0)
+                    markTaintedExportFunctions(value, name, exportedSeen, 0)
+                end
+            end
+        end
+        for dependent in pairs(gameModuleDependents[owner] or {}) do taintGameModule(dependent, name) end
+    end; registerInternalFunction(taintGameModule)
     local hiddenStubViews = setmetatable({}, {__mode="k"})
     local function recordGameModuleWrite(ownerKey, target, member, value)
         target[member] = value
@@ -313,6 +357,19 @@ local function run()
     end; registerInternalFunction(recordGameModuleWrite)
     local gameFunctionWrappers = setmetatable({}, {__mode="k"})
     local gameFunctionOwners = setmetatable({}, {__mode="k"})
+    local lastGuestModule
+    local function currentReadModule()
+        if not activeGameModule then return nil end
+        local level = 2
+        while true do
+            local info = debug.getinfo(level, "f")
+            if not info then return activeGameModule end
+            if not driverInternalFunctions[info.func] then
+                return gameFunctionOwners[info.func] or activeGameModule
+            end
+            level = level + 1
+        end
+    end; registerInternalFunction(currentReadModule)
     -- Neither cache side should keep an otherwise unreachable returned table alive.
     local gameProxies = setmetatable({}, {__mode="kv"})
     local gameProxyRecords = setmetatable({}, {__mode="k"})
@@ -624,11 +681,13 @@ local function run()
         if target == readOnlyGlobalView then
             local key = select(2, ...)
             if select("#", ...) == 2 and type(key) == "string" and absentEngineGlobalAllow[key] then
-                if not activeGameModule or not gameModuleLoading[activeGameModule] then
+                -- A Lua tail call can remove the guest frame before this
+                -- binding starts; the call hook retains its actual owner.
+                local reader = lastGuestModule or currentReadModule()
+                if not reader or not gameModuleLoading[reader] then
                     fail("execution_absent_engine_global", key)
                 end
-                gameModuleTaint[activeGameModule] = gameModuleTaint[activeGameModule] or key
-                anyGameTaint = true
+                taintGameModule(reader, key)
                 return nil
             end
             if not activeGameModule or select("#", ...) ~= 2 then
@@ -859,22 +918,25 @@ local function run()
     local setGameCallHook
     local gameCallsUntilCollection = 64
     local pureColorFunctions
-    isCallTimePure = registerInternalFunction(function(fn, owner)
+    local function matchesCallTimePure(fn, owner)
         local rules = pureRules[owner]
         if not rules then return false end
         if rules["Color.<list-member>"] then
             if not pureColorFunctions then
-                pureColorFunctions = setmetatable({}, {__mode="k"})
                 local colors = gameGlobals.Color
                 local names = type(colors) == "table" and rawget(colors, "list") or nil
-                if type(names) == "table" then
-                    for _, name in ipairs(names) do
-                        if type(name) == "string" then
-                            local candidate = rawget(colors, name)
-                            if type(candidate) == "function" then pureColorFunctions[candidate] = true end
-                        end
+                -- Other preloads can perform listed-function lookups before
+                -- Color exists, or while its defining module is still loading.
+                if type(names) ~= "table" then return false end
+                local candidates = setmetatable({}, {__mode="k"})
+                for _, name in ipairs(names) do
+                    if type(name) == "string" then
+                        local candidate = rawget(colors, name)
+                        if type(candidate) == "function" then candidates[candidate] = true end
                     end
                 end
+                if gameModuleLoading[owner] then return candidates[fn] == true end
+                pureColorFunctions = candidates
             end
             return pureColorFunctions[fn] == true
         end
@@ -889,22 +951,58 @@ local function run()
             end
         end
         return false
+    end; registerInternalFunction(matchesCallTimePure)
+    isCallTimePure = registerInternalFunction(function(fn, owner)
+        if type(fn) ~= "function" then return false end
+        while gameWrapperTargets[fn] do fn = gameWrapperTargets[fn] end
+        if matchesCallTimePure(fn, owner) then return true end
+        local originalOwner = gameFunctionOwners[fn]
+        if originalOwner ~= owner and matchesCallTimePure(fn, originalOwner) then return true end
+        -- A listed function can be re-exported or written by another module.
+        -- Match the original function identity, not the last writer's path.
+        for path in pairs(pureRules) do
+            if path ~= owner and path ~= originalOwner and matchesCallTimePure(fn, path) then return true end
+        end
+        return false
     end)
+    local function checkTaintedRead(value, owner, reader)
+        local fn = type(value) == "function" and value or nil
+        if fn and isCallTimePure(fn, owner) then return end
+        reader = reader or currentReadModule()
+        if reader and gameModuleLoading[reader] then
+            recordGameModuleDependency(owner, reader)
+        end
+        while fn and gameWrapperTargets[fn] do fn = gameWrapperTargets[fn] end
+        local dependency = anyGameTaint and (gameModuleTaint[owner] or (fn and gameTaintedExportFunctions[fn])) or nil
+        if dependency then
+            if reader and gameModuleLoading[reader] then
+                taintGameModule(reader, dependency)
+            else
+                fail("execution_absent_engine_global", dependency)
+            end
+        elseif owner and (not reader or not gameModuleLoading[reader]) then
+            -- The writer can itself become tainted later through a nested load.
+            gameModulePostLoadReads[owner] = true
+        end
+    end; registerInternalFunction(checkTaintedRead)
     wrapGameFunction = registerInternalFunction(function(fn, owner, label)
+        -- Game-to-game reads may already hold the canonical wrapper.
+        if gameWrapperTargets[fn] then return fn end
         local wrapped = gameFunctionWrappers[fn]
         if wrapped then return wrapped end
-        gameFunctionOwners[fn] = owner
+        gameFunctionOwners[fn] = gameFunctionOwners[fn] or owner
         wrapped = registerInternalFunction(function(...)
             local args = pack(...)
             local previousGameModule = activeGameModule
             if previousGameModule then
+                local reader = currentReadModule()
                 if anyGameTaint then
                     local dependency = (not isCallTimePure(fn, owner) and
                         (gameModuleTaint[owner] or gameTaintedExportFunctions[fn])) or
                         findAbsentDependency(fn, {}, 0)
                     if dependency then
-                        if gameModuleLoading[previousGameModule] then
-                            gameModuleTaint[previousGameModule] = gameModuleTaint[previousGameModule] or dependency
+                        if reader and gameModuleLoading[reader] then
+                            taintGameModule(reader, dependency)
                         else
                             fail("execution_absent_engine_global", dependency)
                         end
@@ -1061,13 +1159,17 @@ local function run()
         __index=registerInternalFunction(function(_, k)
             if activeGameModule and stringExtensionAllow[k] then
                 local extension = gameStringExtensions[k]
-                if extension then return wrapGameFunction(extension.fn, extension.owner, "string." .. tostring(k)) end
+                if extension then
+                    checkTaintedRead(extension.fn, extension.owner)
+                    return wrapGameFunction(extension.fn, extension.owner, "string." .. tostring(k))
+                end
             end
             if not activeGameModule and stringExtensionExportAllow[k] then
                 local extension = gameStringExtensions[k]
                 if not gameEnabled or not extension then
                     fail("execution_game_source_unavailable", exportSourcePaths["string." .. tostring(k)])
                 end
+                checkTaintedRead(extension.fn, extension.owner)
                 return wrapGameFunction(extension.fn, extension.owner, "string." .. tostring(k))
             end
             if safeStringValues[k] then return safeStringValues[k] end
@@ -1246,17 +1348,24 @@ local function run()
         end
         local filePath = resolveGameSourcePath(path)
         if allowedGamePaths[filePath] then
+            local reader = lastGuestModule or currentReadModule()
             local exports = loadGameModule(filePath, path, true)
-            if activeGameModule then
+            if type(exports) ~= "table" then checkTaintedRead(exports, filePath, reader) end
+            if reader then
                 local dependency = gameModuleTaint[filePath] or (type(exports) == "table" and gameTaintedTables[exports])
-                if gameModuleLoading[activeGameModule] then
+                local pure = type(exports) == "function" and isCallTimePure(exports, filePath)
+                if pure then dependency = nil end
+                if gameModuleLoading[reader] then
+                    if not pure then recordGameModuleDependency(filePath, reader) end
                     if type(exports) == "table" or type(exports) == "function" then
-                        gameModuleReads[activeGameModule] = gameModuleReads[activeGameModule] or {}
-                        gameModuleReads[activeGameModule][exports] = true
+                        gameModuleReads[reader] = gameModuleReads[reader] or {}
+                        gameModuleReads[reader][exports] = true
                     end
-                    if dependency then gameModuleTaint[activeGameModule] = gameModuleTaint[activeGameModule] or dependency end
+                    if dependency then taintGameModule(reader, dependency) end
                 elseif dependency then
                     fail("execution_absent_engine_global", dependency)
+                elseif not pure then
+                    gameModulePostLoadReads[filePath] = true
                 end
                 return exports
             end
@@ -1313,7 +1422,7 @@ local function run()
             return setmetatable({}, { __metatable=false, __newindex=registerInternalFunction(function(_, k, v) write(t, k, v) end) })
         end)
     end
-    local stubGlobals, blockedStubGlobals = {}, {}
+    local stubGlobals, blockedStubGlobals, stubViewNames = {}, {}, {}
     for name in pairs(stubGlobalAllow) do
         local members = {}
         stubMemberValues[name] = members
@@ -1322,7 +1431,9 @@ local function run()
                 if not activeGameModule then fail("execution_unbound_global", name .. "." .. tostring(member)) end
                 local value = members[member]
                 if value ~= nil then
-                    return wrapGameFunction(value, gameWriteOwners[name .. "." .. tostring(member)] or activeGameModule)
+                    local owner = gameWriteOwners[name .. "." .. tostring(member)] or activeGameModule
+                    checkTaintedRead(value, owner)
+                    return wrapGameFunction(value, owner)
                 end
                 fail("execution_unsupported_call", name .. "." .. tostring(member))
             end),
@@ -1337,8 +1448,13 @@ local function run()
                 end
                 recordGameModuleWrite(path, members, member, value)
             end)})
+        stubViewNames[stubGlobals[name]] = name
         local blockedView = setmetatable({}, {__metatable=false,
-            __index=registerInternalFunction(function(_, member) fail("execution_unbound_global", name .. "." .. tostring(member)) end),
+            __index=registerInternalFunction(function(_, member)
+                local path = name .. "." .. tostring(member)
+                checkTaintedRead(members[member], gameWriteOwners[path])
+                fail("execution_unbound_global", path)
+            end),
             __newindex=registerInternalFunction(function(_, member) fail("execution_global_write", name .. "." .. tostring(member)) end)})
         blockedStubGlobals[name] = blockedView
         hiddenStubViews[blockedView] = name
@@ -1372,10 +1488,29 @@ local function run()
         end
         fail("execution_unbound_global", "rawset")
     end; registerInternalFunction(rejectGuestRawset)
+    local function loadingRawset(...)
+        local target, key, value = ...
+        if not activeGameModule or not gameModuleLoading[activeGameModule] then
+            return rejectGuestRawset(target, key)
+        end
+        if select("#", ...) ~= 3 then fail("execution_unbound_global", "rawset") end
+        if target == readOnlyGlobalView and type(key) == "string" and gameGlobalAllow[key] then
+            env[key] = value
+            return target
+        end
+        if target == safeString or stubViewNames[target] then
+            target[key] = value
+            return target
+        end
+        fail("execution_unbound_global", "rawset")
+    end; registerInternalFunction(loadingRawset)
     setmetatable(env, { __metatable=false,
         __index=registerInternalFunction(function(_, k)
             if bindings[k] ~= nil then return bindings[k] end
-            if k == "rawset" and (not activeGameModule or not gameModuleLoading[activeGameModule]) then return rejectGuestRawset end
+            if k == "rawset" then
+                if activeGameModule and gameModuleLoading[activeGameModule] then return loadingRawset end
+                return rejectGuestRawset
+            end
             if k == "_G" then
                 if not activeGameModule then mainGlobalAccess = true end
                 return readOnlyGlobalView
@@ -1391,22 +1526,27 @@ local function run()
             if activeGameModule and k == "settings" then return moduleSettings end
             if activeGameModule and gameGlobalAllow[k] then
                 local value = gameGlobals[k]
-                if gameModuleLoading[activeGameModule] then
+                local owner = gameWriteOwners[k]
+                checkTaintedRead(value, owner)
+                local reader = currentReadModule()
+                if reader and gameModuleLoading[reader] then
                     if type(value) == "table" or type(value) == "function" then
-                        gameModuleReads[activeGameModule] = gameModuleReads[activeGameModule] or {}
-                        gameModuleReads[activeGameModule][value] = true
-                        local dependency = anyGameTaint and findAbsentDependency(value, {}, 0) or nil
-                        if dependency then gameModuleTaint[activeGameModule] = gameModuleTaint[activeGameModule] or dependency end
+                        gameModuleReads[reader] = gameModuleReads[reader] or {}
+                        gameModuleReads[reader][value] = true
+                        local pure = type(value) == "function" and isCallTimePure(value, owner)
+                        local dependency = anyGameTaint and not pure and findAbsentDependency(value, {}, 0) or nil
+                        if dependency then taintGameModule(reader, dependency) end
                     end
                 else
                     checkAbsentGameTaint(value)
                 end
-                if type(value) == "function" then return wrapGameFunction(value, gameWriteOwners[k] or activeGameModule) end
+                if type(value) == "function" then return wrapGameFunction(value, owner or activeGameModule) end
                 return value
             end
             if not activeGameModule and gameGlobalExportAllow[k] then
                 local sourcePath = exportSourcePaths["global." .. tostring(k)]
                 local value = gameGlobals[k]
+                checkTaintedRead(value, gameWriteOwners[k])
                 if not gameEnabled or value == nil then fail("execution_game_source_unavailable", sourcePath) end
                 checkAbsentGameTaint(value)
                 return copyGameModuleValue(value, gameWriteOwners[k] or sourcePath, "global." .. tostring(k), true, 0, true)
@@ -1431,13 +1571,40 @@ local function run()
     local traceGameCalls = false
     local gameCallPreviousPure = {}
     local function executionHook(event)
+        if event == "line" then return end
         if event == "count" then
             remaining = remaining - 1
             if remaining <= 0 then budget() end
             return
         end
+        local current = debug.getinfo(2, "Sf")
+        if current and current.what == "Lua" then
+            if event == "call" and not driverInternalFunctions[current.func] then
+                lastGuestModule = gameFunctionOwners[current.func] or activeGameModule
+            elseif (event == "return" or event == "tail return") and
+                (not driverInternalFunctions[current.func] or current.func == bindings.require or current.func == bindings.rawget) then
+                local level = 3
+                lastGuestModule = nil
+                while true do
+                    local caller = debug.getinfo(level, "Sf")
+                    if not caller then break end
+                    if caller.what == "Lua" and not driverInternalFunctions[caller.func] then
+                        lastGuestModule = gameFunctionOwners[caller.func] or activeGameModule
+                        break
+                    end
+                    level = level + 1
+                end
+            elseif event == "return" or event == "tail return" then
+                -- A tail-returned metamethod can discard the guest frame
+                -- without a separate guest return event in LuaJIT.
+                local caller = debug.getinfo(3, "Sf")
+                if caller and caller.what == "Lua" and not driverInternalFunctions[caller.func] then
+                    lastGuestModule = gameFunctionOwners[caller.func] or activeGameModule
+                end
+            end
+        end
         if not traceGameCalls then return end
-        local info = debug.getinfo(2, "Sf")
+        local info = current
         if not info or info.what ~= "Lua" or driverInternalFunctions[info.func] then return end
         if event == "call" and gameCallDepth > 0 and anyGameTaint then
             local owner = gameFunctionOwners[info.func]
@@ -1474,7 +1641,9 @@ local function run()
         gameCallDepth = 0
         traceGameCalls = enabled
     end)
-    debug.sethook(executionHook, "cr", 10000)
+    -- LuaJIT with a nonzero count omits return events unless line tracing is
+    -- enabled as well. Ignore line events while retaining the count budget.
+    debug.sethook(executionHook, "crl", 10000)
     if gameEnabled then
         for _, path in ipairs(preloadPaths) do loadGameModule(path, path, false) end
         for name in pairs(gameGlobalExportAllow) do

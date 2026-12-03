@@ -8,6 +8,16 @@ Describe 'Lua localization execution host checks' {
     }
     BeforeEach { Set-LocalizationExecutionTestContext -Engine $null -Pin $null }
     AfterEach { Set-LocalizationExecutionTestContext -Engine $null -Pin $null }
+    It 'UnitT743Fix11_Uses isolated host deadlines for official and empirical execution' {
+        InModuleScope LuaLocalizationExecution {
+            Set-LuaExecutionTestSettings -Engine $null -Pin $null
+            Get-LuaExecutionProcessTimeoutMilliseconds | Should -Be 60000
+            Set-LuaExecutionTestSettings -Engine $null -Pin $null -VerifyPureCalls
+            Get-LuaExecutionProcessTimeoutMilliseconds | Should -Be 120000
+            Set-LuaExecutionTestSettings -Engine $null -Pin $null
+            Get-LuaExecutionProcessTimeoutMilliseconds | Should -Be 60000
+        }
+    }
     # Scenario: Given source and no receipt, when execution is requested.
     # Purpose: A PATH executable cannot supply execution evidence.
     It 'UnitT10_Requires an integrity receipt' {

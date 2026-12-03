@@ -286,7 +286,15 @@ function New-LuaExecutionPacket([string] $Mode, [string] $SelfMod, [Collections.
     [Text.Encoding]::ASCII.GetBytes($packet.ToString())
 }
 
+function Get-LuaExecutionProcessTimeoutMilliseconds {
+    # Empirical verification cannot authorize a workset proof. Its additional
+    # snapshot checks need a separate host deadline from the production path.
+    if ((Get-LuaExecutionTestSettings).verifyPureCalls) { return 120000 }
+    return 60000
+}
+
 function Invoke-ExecutionProcess($Executable, $Driver, [byte[]] $Packet) {
+    $timeoutMilliseconds = Get-LuaExecutionProcessTimeoutMilliseconds
     $start = [Diagnostics.ProcessStartInfo]::new()
     $start.FileName = $Executable
     $start.WorkingDirectory = [IO.Path]::GetDirectoryName($Executable)
@@ -305,17 +313,17 @@ function Invoke-ExecutionProcess($Executable, $Driver, [byte[]] $Packet) {
         $buffer = [byte[]]::new(4MB + 1)
         $read = $stream.ReadAsync($buffer, 0, $buffer.Length)
         $write = $process.StandardInput.BaseStream.WriteAsync($Packet, 0, $Packet.Length)
-        if (-not $write.Wait(20000)) { throw 'execution_budget_exceeded' }
+        if (-not $write.Wait($timeoutMilliseconds)) { throw 'execution_budget_exceeded' }
         $process.StandardInput.Close()
         $count = 0
         while ($true) {
-            if (-not $read.Wait([Math]::Max(1, 20000 - [int]$clock.ElapsedMilliseconds))) { throw 'execution_budget_exceeded' }
+            if (-not $read.Wait([Math]::Max(1, $timeoutMilliseconds - [int]$clock.ElapsedMilliseconds))) { throw 'execution_budget_exceeded' }
             if ($read.Result -eq 0) { break }
             $count += $read.Result
-            if ($count -ge $buffer.Length -or $clock.ElapsedMilliseconds -ge 20000) { throw 'execution_budget_exceeded' }
+            if ($count -ge $buffer.Length -or $clock.ElapsedMilliseconds -ge $timeoutMilliseconds) { throw 'execution_budget_exceeded' }
             $read = $stream.ReadAsync($buffer, $count, $buffer.Length - $count)
         }
-        if (-not $process.WaitForExit([Math]::Max(1, 20000 - [int]$clock.ElapsedMilliseconds))) { throw 'execution_budget_exceeded' }
+        if (-not $process.WaitForExit([Math]::Max(1, $timeoutMilliseconds - [int]$clock.ElapsedMilliseconds))) { throw 'execution_budget_exceeded' }
         $json = [Text.UTF8Encoding]::new($false, $true).GetString($buffer, 0, $count)
         if ($process.ExitCode -ne 0) {
             if ($process.ExitCode -eq 2) {

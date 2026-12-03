@@ -39,6 +39,11 @@ suite.add_remove_with_call = function()
     state.extra = nil
     return observed
 end
+suite.set_nested = function() state.alpha = 9 end
+suite.nested_return_restore = function()
+    pcall(suite.set_nested)
+    state.alpha = 1
+end
 suite.raw_set = function() rawset(state, "alpha", 9) end
 suite.raw_set_string = function() rawset(string, "split", function() end) end
 suite.raw_set_global = function() rawset(_G, "fassert", function() end) end

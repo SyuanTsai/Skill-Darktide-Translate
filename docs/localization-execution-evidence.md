@@ -16,7 +16,7 @@ receipt-bound LuaJIT integrity check. Each runs twice as text in fresh processes
 with JIT disabled. A third run records constructor fields and subsequent writes
 through proxies to detect collisions, including duplicate constructor fields.
 All three sorted JSON outputs must agree byte for byte. The process deadline
-is 20 seconds per run, the instruction budget is 50 million and the input
+is 60 seconds per run, the instruction budget is 50 million and the input
 and output limits are each 4 MiB. Paths supplied to `mod:io_dofile` select
 only in-memory bytes bound to a relative path and a verified SHA-256.
 Pass bindings to `Invoke-LuaLocalizationExecution -Sideloads` as records with
@@ -60,15 +60,24 @@ has one defined purpose:
   fails with `execution_absent_engine_global:<name>`. Since `nil` cannot carry
   provenance, the loader conservatively taints tables reachable from a module
   that read an absent name, including closure data and tables obtained from
-  other modules. Dependent loads propagate the taint. Main-chunk access to
-  tainted data is blocked. Reading an unlisted function member of a tainted
+  other modules. Reads during another module's load propagate the originating
+  absent name, including transitively when a nested writer observes the absent
+  name only after the reader has finished loading. A main-chunk or post-load
+  read fails immediately, or as soon as a later observation establishes that
+  its writer was tainted. The executing function's owner determines whether the
+  read is load-time even when one module calls another during loading. This also
+  applies to scalar or function `require` results, game and exported globals,
+  string extensions and initialized stub members. Load-time `rawset` of an
+  allowed global, string extension or stub member uses the same checked write
+  and owner tracking as assignment; other guest raw writes remain blocked.
+  Reading an unlisted function member of a tainted
   table is also blocked immediately, including reads used only to test its
   presence or compare its identity. Members admitted by `callTimePureFunctions`
   remain readable and callable under the audit below; the private evidence mode
   also checks their dependencies and blocks a potential tainted access. Every
   unlisted function exported or written by a module that read an absent name is
-  blocked when called, even if it has no upvalues or appears independent of the
-  read. A shared function obtained through a clean alias keeps its identity, but
+  blocked on observation, even if it has no upvalues or appears independent of
+  the read. A shared function obtained through a clean alias keeps its identity, but
   calling it is blocked after a tainted module exports it. Reading the alias from
   the tainted table is blocked before an identity comparison can complete.
 - `strictMissingMembers` lists exported tables whose unknown keys must fail;
@@ -146,6 +155,9 @@ observation boundary, including calls to listed functions. Every run compares
 the complete remaining records again at the end, including runs that called only
 listed functions. Snapshots do not keep an otherwise unreachable returned table
 alive; tables still reachable by the guest or game functions remain checked.
+With LuaJIT's instruction-count hook, the driver also enables line events so
+that call and return events are delivered; line events themselves do not spend
+the instruction budget. The outer call is checked on return by its wrapper.
 Any detected difference is sticky as `execution_game_data_mutated:<path>`.
 Direct main-chunk calls to listed call-time pure functions skip per-call
 comparison in ordinary runs.
@@ -207,8 +219,8 @@ stops a run, it says nothing about subsequent statements or uncalled functions.
 For example, Markers 2.17.4 and Loadout 1.9.7 stop at their first line with the
 existing `execution_unsupported_call:get_mod` blocker; their unexecuted paths
 are outside the observed scope. A blocked run cannot supply localization units
-or an execution proof for those paths. It has a separate 500-million-instruction allowance for this extra
-diagnostic work and retains the 20-second process deadline. The host rejects
+or an execution proof for those paths. It has a separate 500-million-instruction allowance and a
+120-second per-process deadline for this extra diagnostic work. The host rejects
 this mode when producing or revalidating workset proofs; ordinary worksets keep
 the original 50-million-instruction limit and receive no weaker checks.
 

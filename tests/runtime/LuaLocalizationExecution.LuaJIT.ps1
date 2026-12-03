@@ -71,6 +71,7 @@ if ($SelfTest) {
     Import-Module (Join-Path $scripts 'LuaLocalizationExecution.psm1') -Force
     . (Join-Path $PSScriptRoot '../LocalizationExecutionFixtureSupport.ps1')
     . (Join-Path $PSScriptRoot '../LocalizationFix10Cases.ps1')
+    . (Join-Path $PSScriptRoot '../LocalizationFix11Cases.ps1')
     $gameSourceRoot = Join-Path $PSScriptRoot '../fixtures/game-source'
     $gameSourcePin = Get-Content -LiteralPath (Join-Path $PSScriptRoot '../fixtures/game-source-pin.json') -Raw |
         ConvertFrom-Json -AsHashtable
@@ -98,12 +99,69 @@ if ($SelfTest) {
         [ordered]@{ root=$root; pin=$pin }
     }
 
+    Invoke-RuntimeCase 'InterT743Fix11_Count hook checks each nested game return' {
+        $hookTest = Join-Path $PSScriptRoot 'LocalizationHookBoundary.LuaJIT.lua'
+        $driver = Join-Path $scripts '../assets/localization-exec-driver.lua'
+        $result = & $runtime.LuaJitPath $hookTest $driver 2>&1
+        if ($LASTEXITCODE -ne 0) { throw ($result | Out-String) }
+        Assert-RuntimeMatch ($result | Out-String) 'crl=a,b,a'
+    }
+
+    Invoke-RuntimeCase 'InterT743Fix11_Host actually enforces its process deadline' {
+        $slowDriver = Join-Path ([IO.Path]::GetTempPath()) ('deadline-' + [guid]::NewGuid().ToString('N') + '.lua')
+        try {
+            [IO.File]::WriteAllText($slowDriver, 'while true do end')
+            $executionModule = Get-Module LuaLocalizationExecution | Select-Object -First 1
+            & $executionModule {
+                param($Executable, $Driver)
+                $previous = ${function:Get-LuaExecutionProcessTimeoutMilliseconds}
+                try {
+                    # A short private test deadline exercises the real pipe and
+                    # process timeout without making the suite wait 60 seconds.
+                    Set-Item -LiteralPath function:script:Get-LuaExecutionProcessTimeoutMilliseconds -Value { 75 }
+                    $clock = [Diagnostics.Stopwatch]::StartNew()
+                    $failure = $null
+                    try { $null = Invoke-ExecutionProcess $Executable $Driver ([byte[]]::new(0)) }
+                    catch { $failure = $_.Exception.Message }
+                    if ($failure -cne 'execution_budget_exceeded' -or $clock.Elapsed.TotalSeconds -ge 5) {
+                        throw "Process deadline was not enforced: $failure after $($clock.Elapsed.TotalSeconds)s."
+                    }
+                } finally {
+                    Set-Item -LiteralPath function:script:Get-LuaExecutionProcessTimeoutMilliseconds -Value $previous
+                }
+            } $runtime.LuaJitPath $slowDriver
+        } finally {
+            Remove-Item -LiteralPath $slowDriver -Force -ErrorAction SilentlyContinue
+        }
+    }
+
     Invoke-RuntimeCase 'InterT743Fix10F1_Walks main and game closures created with the localization chunk name' {
         $identityTest = Join-Path $PSScriptRoot 'LocalizationTaintIdentity.LuaJIT.lua'
         $driver = Join-Path $scripts '../assets/localization-exec-driver.lua'
         $result = & $runtime.LuaJitPath $identityTest $driver 2>&1
         if ($LASTEXITCODE -ne 0) { throw ($result | Out-String) }
         Assert-RuntimeMatch ($result | Out-String) 'main/game mark/find, wrappers and registered helpers passed'
+    }
+
+    foreach ($case in @(Get-LocalizationFix11Cases)) {
+        Invoke-RuntimeCase ("InterT743Fix11_$($case.name)") {
+            $harness = New-SyntheticGameSourceRoot $case.modules
+            Set-LocalizationFix11Pin $harness.pin $case
+            $verify = $case.ContainsKey('verify') -and $case.verify
+            Set-LocalizationExecutionTestContext -Pin $harness.pin -VerifyPureCalls:$verify
+            $run = Invoke-LuaLocalizationExecution -Bytes ([Text.Encoding]::UTF8.GetBytes($case.source)) -GameSourceRoot $harness.root @runtime
+            if ($run.succeeded -ne $case.success) { throw "$($case.name): $($run.blockers | ConvertTo-Json -Compress)" }
+            if ($case.success) {
+                Assert-RuntimeBeExactly ($run.output.units['return/entry'].en) $case.value
+                if ($verify) { Assert-RuntimeBe ($run.output.selfTestEvidence.pureCalls) $case.pureCalls }
+            }
+            else {
+                $code = if ($case.ContainsKey('code')) { $case.code } else { 'execution_absent_engine_global' }
+                $key = if ($case.ContainsKey('key')) { $case.key } else { 'Pad1' }
+                Assert-RuntimeBeExactly ($run.blockers[0].code) $code
+                Assert-RuntimeBeExactly ($run.blockers[0].key) $key
+            }
+        }
     }
 
     foreach ($case in @(Get-LocalizationFix10Cases)) {
@@ -247,6 +305,36 @@ if ($SelfTest) {
         }
         $added = Run-GameSourceLua 'local a=require("scripts/testmods/freeze_fix8"); a.add_key(); a.remove_key(); return {entry={en="ok"}}' $gameSourceRoot $pin
         Assert-RuntimeBeExactly ($added.blockers[0].code) 'execution_game_data_mutated'
+        # The inner call is caught and the outer call restores the state. Only
+        # the inner return boundary can detect the temporary mutation.
+        $returnBoundary = Run-GameSourceLua 'local a=require("scripts/testmods/freeze_fix8"); a.nested_return_restore(); return {entry={en="ok"}}' $gameSourceRoot $pin
+        Assert-RuntimeBeExactly ($returnBoundary.succeeded) $false
+        Assert-RuntimeBeExactly ($returnBoundary.blockers[0].code) 'execution_game_data_mutated'
+        $driverPath = Join-Path $scripts '../assets/localization-exec-driver.lua'
+        $driverText = [IO.File]::ReadAllText($driverPath)
+        $fixedHook = 'debug.sethook(executionHook, "crl", 10000)'
+        if (-not $driverText.Contains($fixedHook)) { throw 'Expected the count and crl hook.' }
+        $oldDriver = Join-Path ([IO.Path]::GetTempPath()) ('hook-cr-' + [guid]::NewGuid().ToString('N') + '.lua')
+        try {
+            [IO.File]::WriteAllText($oldDriver, $driverText.Replace($fixedHook, 'debug.sethook(executionHook, "cr", 10000)'))
+            $lua = $runtime.LuaJitPath
+            $oldEngine = {
+                param($Driver, $InputSha, $Packet, $RunProcess)
+                try { & $RunProcess $lua $oldDriver $Packet }
+                catch {
+                    if ($_.Exception.Message -cnotmatch '^execution_[a-z_]+:') { throw }
+                    [ordered]@{ failure=$_.Exception.Message }
+                }
+            }.GetNewClosure()
+            Set-LocalizationExecutionTestContext -Pin $pin -Engine $oldEngine
+            $oldRun = Invoke-LuaLocalizationExecution -Bytes ([Text.Encoding]::UTF8.GetBytes(
+                'local a=require("scripts/testmods/freeze_fix8"); a.nested_return_restore(); return {entry={en="ok"}}')) `
+                -GameSourceRoot $gameSourceRoot @runtime
+            Assert-RuntimeBeExactly ($oldRun.succeeded) $true
+        } finally {
+            Remove-Item -LiteralPath $oldDriver -Force -ErrorAction SilentlyContinue
+            Set-LocalizationExecutionTestContext -Pin $gameSourcePin
+        }
     }
 
     # Scenario: A 600-element source list drives two calls and a generated row per entry.
