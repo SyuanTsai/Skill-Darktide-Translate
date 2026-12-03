@@ -6,8 +6,8 @@ local modules = {
     ["scripts/utilities/ui/text"] = { localize_to_upper = "TextUtils.localize_to_upper" },
 }
 local limit = 4 * 1024 * 1024
--- Only functions created by this driver are registered here. Internal-function
--- identity is never inferred from a chunk name.
+-- This set holds only functions created by this driver. Internal-function
+-- identity comes from registration, not from a chunk name.
 local driverInternalFunctions = setmetatable({}, {__mode="k"})
 local function registerInternalFunction(fn)
     driverInternalFunctions[fn] = true
@@ -15,8 +15,8 @@ local function registerInternalFunction(fn)
 end
 driverInternalFunctions[registerInternalFunction] = true
 -- The pinned LuaJIT implements these native library members in Lua bytecode.
--- Capture their actual identities before running any guest code. They are not
--- driver helpers: only guest-owner resolution treats them specially.
+-- Their identities are recorded before guest code runs. They are not
+-- driver helpers; owner resolution is the only place that handles them.
 local trustedBuiltins = {}
 for _, fn in pairs({math.deg, math.rad, string.len, table.foreach, table.foreachi,
                     table.getn, table.move, table.remove}) do
@@ -226,8 +226,8 @@ local function run()
         local name = type(value) == "table" and gameTaintedTables[value] or nil
         if name then fail("execution_absent_engine_global", name) end
     end; registerInternalFunction(checkAbsentGameTaint)
-    -- A nil result loses value provenance. Conservatively taint the tables
-    -- reachable from a module that observed it, including closure upvalues.
+    -- A nil result has no value provenance, so the tables
+    -- reachable from the observing module, including closure upvalues, are tainted.
     local function markAbsentDependency(value, name, seen, depth)
         if depth > 64 then budget() end
         local kind = type(value)
@@ -300,8 +300,8 @@ local function run()
         end
         return nil
     end; registerInternalFunction(findAbsentDependency)
-    -- A function can be exported by more than one module. Keep the original
-    -- wrapper identity while making a tainted export fail through every alias.
+    -- A function can be exported by more than one module. The original
+    -- wrapper identity is kept, and a tainted export fails through every alias.
     local function markTaintedExportFunctions(value, name, seen, depth)
         if depth > 64 then budget() end
         local kind = type(value)
@@ -329,7 +329,7 @@ local function run()
         anyGameTaint = true
         if gameModuleLoaded[owner] then
             -- A reader can finish loading before its writer observes an absent
-            -- global. Retrospectively protect the reader's already-built output.
+            -- global. The reader's already-built output is then marked as well.
             local seen, exportedSeen = {}, {}
             local exports = gameModuleCache[owner]
             markAbsentDependency(exports, name, seen, 0)
@@ -366,8 +366,8 @@ local function run()
     local gameFunctionWrappers = setmetatable({}, {__mode="k"})
     local gameFunctionOwners = setmetatable({}, {__mode="k"})
     local mainFunctions = setmetatable({}, {__mode="k"})
-    -- Guest code cannot create chunks or change environments. Names are
-    -- generated here and matched exactly, never derived from guest paths.
+    -- Guest code has no access to chunk creation or environments. Names are
+    -- generated here and matched exactly, independent of guest paths.
     local mainChunkSource = "@localization:main"
     local mainChunkOwner = {}
     local chunkSourceOwners = {[mainChunkSource] = mainChunkOwner}
@@ -391,7 +391,7 @@ local function run()
     end; registerInternalFunction(inheritGuestOwner)
     local function currentReadModule()
         -- Hook state can outlive a tail-returned guest frame. Main-chunk reads
-        -- must never inherit that state, even if a later hook has not cleared it.
+        -- start without that state: they do not inherit it, even if a later hook has not cleared it.
         if not activeGameModule then return nil end
         if lastGuestModule then return lastGuestModule end
         local level = 2
@@ -408,8 +408,8 @@ local function run()
         end
     end; registerInternalFunction(currentReadModule)
     -- A guest tail call can discard its frame before a bytecode builtin
-    -- returns. At the binding boundary, restore the remaining guest caller;
-    -- inheritGuestOwner still rejects every unregistered unknown function.
+    -- returns. The binding boundary restores the remaining guest caller;
+    -- inheritGuestOwner still fails closed for any other function (not driver-registered, not a trusted builtin) whose chunk source is not registered.
     local function restoreGuestCallerAfterBuiltin()
         if not activeGameModule then return end
         local level = 2
@@ -428,7 +428,7 @@ local function run()
             level = level + 1
         end
     end; registerInternalFunction(restoreGuestCallerAfterBuiltin)
-    -- Neither cache side should keep an otherwise unreachable returned table alive.
+    -- Both cache sides are weak, so unreachable returned tables can be collected.
     local gameProxies = setmetatable({}, {__mode="kv"})
     local gameProxyRecords = setmetatable({}, {__mode="k"})
     local gameArgumentProxyCopies = setmetatable({}, {__mode="k"})
@@ -699,8 +699,8 @@ local function run()
         end
         if not result[1] and (traceGameCalls or savedTrace) then
             -- LuaJIT emits no return hooks for frames discarded by an error.
-            -- Compare before guest code can restore a temporary mutation, then
-            -- restore the entire trace even when the comparison itself fails.
+            -- The comparison runs before guest code can restore a temporary mutation,
+            -- and the entire trace is restored even when the comparison fails.
             local intact = pack(pcall(assertGameSnapshotsIntact))
             gameCallDepth, traceGameCalls, verifyingPureCall = savedDepth, savedTrace, savedPure
             gameCallPreviousPure = savedPreviousPure
@@ -955,7 +955,7 @@ local function run()
             fail("execution_unsupported_value", label)
         end
         -- Function results can expose game-owned tables that are not reachable
-        -- from an exported root. Capture each such source only once as well.
+        -- from an exported root. Each such source is captured once as well.
         if isRoot and not strictExportRoot then registerGameSnapshot(value, label, owner) end
         local proxy = gameProxies[value]
         local record = proxy and gameProxyRecords[proxy]
@@ -1022,7 +1022,7 @@ local function run()
         end
         active[value] = nil
         -- Proxied game tables are copied too. A game-side write to any such
-        -- copy would otherwise be silently lost just like a guest-owned write.
+        -- copy would otherwise go unrecorded, like a guest-owned write.
         local baseline = {}
         for key, child in next, result do baseline[key] = child end
         baselines[result] = baseline
@@ -1071,7 +1071,7 @@ local function run()
         local originalOwner = gameFunctionOwners[fn]
         if originalOwner ~= owner and matchesCallTimePure(fn, originalOwner) then return true end
         -- A listed function can be re-exported or written by another module.
-        -- Match the original function identity, not the last writer's path.
+        -- Matching uses the original function identity, not the last writer's path.
         for path in pairs(pureRules) do
             if path ~= owner and path ~= originalOwner and matchesCallTimePure(fn, path) then return true end
         end
@@ -1104,7 +1104,7 @@ local function run()
         if wrapped then return wrapped end
         inheritGuestOwner(fn)
         wrapped = registerInternalFunction(function(...)
-            -- Restore the reader even when LuaJIT discarded a guest frame.
+            -- The reader is restored even when LuaJIT discarded a guest frame.
             local previousGuestModule, previousGuestFunction = lastGuestModule, lastGuestFunction
             local args = pack(...)
             local previousGameModule = activeGameModule
@@ -1160,7 +1160,7 @@ local function run()
             if not pure or verifyPureCalls then assertGameSnapshotsIntact() end
             if pure and verifyPureCalls then verifyingPureCall = false end
             -- Aliases, returned arguments, and newly inserted nested tables make
-            -- a general copy-back unsound. Reject every changed copied argument.
+            -- a general copy-back unsound, so any changed copied argument is a blocker.
             for argument, baseline in next, baselines do
                 if getmetatable(argument) ~= nil then fail("execution_game_argument_mutated", label or owner) end
                 for key, value in next, baseline do
@@ -1372,7 +1372,7 @@ local function run()
             if mutators[k] and gameProxyRecords[destination] then
                 fail("execution_game_data_mutated", gameProxyRecords[destination].label)
             end
-            -- These LuaJIT bytecode mutators can now execute in a game call.
+            -- These LuaJIT bytecode mutators can run inside a game call.
             -- A copy originating in a game proxy remains protected at the
             -- write boundary; ordinary argument copies keep their old checks.
             if (k == "remove" or k == "move") and gameArgumentProxyCopies[destination] then
@@ -1653,7 +1653,7 @@ local function run()
             fail("execution_global_write", "_G." .. tostring(k))
         end) })
     protected[readOnlyGlobalView] = true
-    -- Diagnose attempted raw writes to protected game data without performing them.
+    -- Raw writes to protected game data are reported and not performed.
     local function rejectGuestRawset(target, key, ...)
         checkProxyArguments(target, key, ...)
         local record = gameProxyRecords[target]
@@ -1744,8 +1744,8 @@ local function run()
             fail("execution_global_write", k)
         end) })
     jit.off()
-    -- Empirical runs add exhaustive checks around every declared pure call.
-    -- The host refuses to use this private mode for workset proofs.
+    -- Empirical runs add full checks around each declared pure call.
+    -- The host fails closed (execution_invalid_binding) if this test-only mode reaches a workset proof or output revalidation.
     local remaining = verifyPureCalls and 50000 or 5000
     local function executionHook(event)
         if event == "line" then return end
@@ -1828,7 +1828,7 @@ local function run()
         traceGameCalls = enabled
     end)
     -- LuaJIT with a nonzero count omits return events unless line tracing is
-    -- enabled as well. Line events are skipped; the instruction count budget still applies.
+    -- enabled as well. Line events are skipped; the count budget still applies.
     debug.sethook(executionHook, "crl", 10000)
     if gameEnabled then
         for _, path in ipairs(preloadPaths) do loadGameModule(path, path, false) end
