@@ -238,6 +238,8 @@ Describe 'Lua localization execution host checks' {
     # Purpose: Keep runtime pin and test-handle injection unavailable to formal callers.
     It 'UnitT12006_Excludes pin and handle parameters from formal entry points' {
         $scripts = Join-Path $PSScriptRoot '../skills/auto-update-darktide-mod/scripts'
+        $privateParameterPattern = '(?i)(pin|handle|executionengine|verifypure)'
+        'VerifyPureCalls' | Should -Match $privateParameterPattern
         foreach ($name in @('New-LocalizationWorkset.ps1','Apply-LocalizationWorkset.ps1',
                 'Test-LocalizationWorksetReceipt.ps1','Test-ModUpdateCandidate.ps1','mod-update.ps1')) {
             $tokens = $null; $errors = $null
@@ -245,7 +247,7 @@ Describe 'Lua localization execution host checks' {
             $errors.Count | Should -Be 0 -Because $name
             $parameters = @($ast.ParamBlock.Parameters | ForEach-Object { $_.Name.VariablePath.UserPath })
             @($parameters | Where-Object {
-                $_ -match '(?i)(pin|handle|executionengine)' -and
+                $_ -match $privateParameterPattern -and
                     -not [string]::Equals($_, 'SkillSourcePinPath', [StringComparison]::Ordinal)
             }).Count | Should -Be 0 -Because $name
         }

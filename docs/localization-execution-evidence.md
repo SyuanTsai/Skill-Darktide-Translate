@@ -61,10 +61,14 @@ has one defined purpose:
   provenance, the loader conservatively taints tables reachable from a module
   that read an absent name, including closure data and tables obtained from
   other modules. Dependent loads propagate the taint. Main-chunk access to
-  tainted data and unlisted calls whose dependencies reach it are blocked;
-  independent functions do not inherit a global blocker. Listed functions are
-  admitted by the audit below; the private evidence mode also checks their
-  dependencies and blocks a potential tainted access.
+  tainted data is blocked. Every function exported or written by a module that
+  read an absent name is also blocked when called during MOD execution unless
+  it is in `callTimePureFunctions`, even if it has no upvalues or appears
+  independent of the read. Listed functions are admitted by the audit below;
+  the private evidence mode also checks their dependencies and blocks a
+  potential tainted access. If a tainted module exports an unlisted function
+  shared with another module, its aliases retain their identity and calls through
+  any of them are blocked.
 - `strictMissingMembers` lists exported tables whose unknown keys must fail;
   entries use names such as `global.Color`.
 
@@ -117,25 +121,34 @@ metamethods; functions are wrapped. `pairs`, `ipairs`, `next`, `rawget`,
 `unpack`, `select`, `table.concat` and the lowered length operator observe the
 source data, with the source's iteration order. Writes, including assignment,
 `rawset`, table mutators and metatable changes, immediately produce the sticky
-`execution_game_data_mutated:<path>` blocker. Inspecting a proxy's metatable is
+`execution_game_data_mutated:<path>` blocker. Proxy arguments to table, string,
+and base operations are checked for absent-global taint; observing tainted data
+fails closed. Internal proxy bookkeeping is not treated as a dependency of a
+game function merely because it uses a safe string wrapper; the wrapper still
+checks each actual proxy argument. Inspecting a proxy's metatable is
 unsupported, and a proxy anywhere in localization output is rejected as
 `execution_unsupported_value`.
 
-The A4 model records loaded module roots, exported globals, reachable table
-upvalues and their bindings, nested tables, metatable identities and contents,
-and newly exposed function results. Before and after each main-chunk call to an
-unlisted game function, it compares the live records for identity and content.
-Nested unlisted game calls are also observation boundaries. Every run compares
+The A4 model records loaded module roots and all globals, string extensions,
+and stub members written while a module loads, including unexported members.
+It also records reachable table upvalues and their bindings, nested tables,
+metatable identities and contents, and newly exposed function results. Stub
+member writes after module loading fail as `execution_game_data_mutated:<path>`.
+Before and after each main-chunk call to an unlisted game function, the driver
+compares the live records for identity and content. While that call or private
+evidence mode is traced, every nested game-function call and return is also an
+observation boundary, including calls to listed functions. Every run compares
 the complete remaining records again at the end, including runs that called only
 listed functions. Snapshots do not keep an otherwise unreachable returned table
 alive; tables still reachable by the guest or game functions remain checked.
 Any detected difference is sticky as `execution_game_data_mutated:<path>`.
-Listed call-time pure functions skip per-call comparison in ordinary runs.
+Direct main-chunk calls to listed call-time pure functions skip per-call
+comparison in ordinary runs.
 
 This is a snapshot comparison, not a write trap. A same-value overwrite cannot
 be detected. A change restored entirely within one call, with no checked
 observation boundary in between, is also invisible. An unlisted call that
-changes data and returns, or calls another checked unlisted game function
+changes data and returns, or calls another game function
 before restoring it, is detected.
 
 Main-chunk
@@ -253,7 +266,10 @@ statement boundary and byte range. Only a path in the pin can resolve it.
 Variable registration arguments retain their document blocker. For pinned
 game-source runs, static literal fields are compared to their constructor-time
 values, before module post-processing. Static units must match runtime paths
-and constructor-time English and Traditional Chinese. English classification
+and constructor-time English and Traditional Chinese. For either language,
+an expression containing `mod:localize` must be reconstructible as a symbolic
+value whose key and concatenation structure match the execution result; an
+unprovable or mismatched expression blocks execution evidence. English classification
 uses construction-time values. For an otherwise `NONE` unit with an OLD record,
 OLD and NEW final `zh-tw` must also match exactly (both absent counts as equal);
 a difference keeps the classification and adds the blocker
@@ -269,6 +285,9 @@ compared and recorded through the same postprocessing and receipt checks as
 strings. The `localized_source/NONE` exception may have no final `zh-tw` on both
 sides, but it cannot bypass the final-value comparison when execution values
 are available.
+Apply and receipt validation also preserve lookup arguments to `Localize`,
+`mod:localize`, and `<identifier>.localize_to_upper`, while allowing literal
+translation text outside those calls to change.
 Every remaining runtime unit must be a generated write observed by the audit
 recorder, with no collision against a static unit. Raw NEW and OUTPUT use the
 same generated-row validator. OLD and NEW must both contain each generated

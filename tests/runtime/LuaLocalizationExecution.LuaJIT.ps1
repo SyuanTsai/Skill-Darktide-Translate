@@ -97,6 +97,96 @@ if ($SelfTest) {
         [ordered]@{ root=$root; pin=$pin }
     }
 
+    Invoke-RuntimeCase 'InterT743Fix9F6_Rejects a zero-upvalue branch while allowing audited calls' {
+        $path = 'scripts/testmods/fix9_branch.lua'
+        $code = 'local M={}; if rawget(_G,"Pad1") then M.f=function() return "yes" end else M.f=function() return "no" end end; return M'
+        $harness = New-SyntheticGameSourceRoot ([ordered]@{ $path = $code })
+        $run = Run-GameSourceLua 'local m=require("scripts/testmods/fix9_branch"); return {entry={en=m.f()}}' $harness.root $harness.pin
+        Assert-RuntimeBeExactly ($run.succeeded) $false
+        Assert-RuntimeBeExactly ($run.blockers[0].code) 'execution_absent_engine_global'
+        Assert-RuntimeBeExactly ($run.blockers[0].key) 'Pad1'
+        $path = 'scripts/foundation/utilities/string.lua'
+        $code = 'local p=rawget(_G,"Pad1"); string.trim=function(s) return s end; string.split=function(s) return {s} end'
+        $harness = New-SyntheticGameSourceRoot ([ordered]@{ $path = $code })
+        foreach ($entry in $harness.pin.callTimePureFunctions) { if ($entry.file -ceq $path) { $entry.sha256 = $harness.pin.files[$path] } }
+        $run = Run-GameSourceLua 'return {entry={en=string.trim("ok")}}' $harness.root $harness.pin
+        Assert-RuntimeBeExactly ($run.succeeded) $true
+        Assert-RuntimeBeExactly ($run.output.units['return/entry'].en) 'ok'
+    }
+
+    Invoke-RuntimeCase 'InterT743Fix9Pure_Does not taint an audited function through internal proxy bookkeeping' {
+        $path = 'scripts/foundation/utilities/string.lua'
+        $taintedPath = 'scripts/testmods/fix9_pure_taint.lua'
+        $modules = [ordered]@{
+            $path = 'local sub=string.sub; string.trim=function(s) return sub(s,1) end; string.split=function(s) return {s} end'
+            $taintedPath = 'local p=rawget(_G,"Pad1"); return {p and "present" or "absent"}'
+        }
+        $harness = New-SyntheticGameSourceRoot $modules
+        foreach ($entry in $harness.pin.callTimePureFunctions) {
+            if ($entry.file -ceq $path) { $entry.sha256 = $harness.pin.files[$path] }
+        }
+        $prefix = 'local m=require("scripts/testmods/fix9_pure_taint"); '
+        Set-LocalizationExecutionTestContext -Pin $harness.pin -VerifyPureCalls
+        $run = Invoke-LuaLocalizationExecution -Bytes ([Text.Encoding]::UTF8.GetBytes($prefix + 'return {entry={en=string.trim("ok")}}')) -GameSourceRoot $harness.root @runtime
+        Assert-RuntimeBeExactly ($run.succeeded) $true
+        Assert-RuntimeBe ($run.output.selfTestEvidence.pureCalls) 1
+        Assert-RuntimeBe ($run.output.selfTestEvidence.pureMutations) 0
+        Assert-RuntimeBe ($run.output.selfTestEvidence.pureTaintedTouches) 0
+        Set-LocalizationExecutionTestContext -Pin $harness.pin -VerifyPureCalls
+        $blocked = Invoke-LuaLocalizationExecution -Bytes ([Text.Encoding]::UTF8.GetBytes($prefix + 'return {entry={en=string.trim(m)}}')) -GameSourceRoot $harness.root @runtime
+        Assert-RuntimeBeExactly ($blocked.succeeded) $false
+        Assert-RuntimeBeExactly ($blocked.blockers[0].code) 'execution_absent_engine_global'
+        Assert-RuntimeBeExactly ($blocked.blockers[0].key) 'Pad1'
+    }
+
+    Invoke-RuntimeCase 'InterT743Fix9F6_Rejects a shared unlisted function exported by a tainted module' {
+        $modules = [ordered]@{
+            'scripts/testmods/fix9_alias_clean.lua' = 'return {f=function() return "bypass" end}'
+            'scripts/testmods/fix9_alias_tainted.lua' = 'local a=require("scripts/testmods/fix9_alias_clean"); local p=rawget(_G,"Pad1"); return {f=a.f}'
+        }
+        $harness = New-SyntheticGameSourceRoot $modules
+        $source = 'local a=require("scripts/testmods/fix9_alias_clean"); local f=a.f; ' +
+            'local b=require("scripts/testmods/fix9_alias_tainted"); assert(f==b.f); return {entry={en=b.f()}}'
+        $run = Run-GameSourceLua $source $harness.root $harness.pin
+        Assert-RuntimeBeExactly ($run.succeeded) $false
+        Assert-RuntimeBeExactly ($run.blockers[0].code) 'execution_absent_engine_global'
+        Assert-RuntimeBeExactly ($run.blockers[0].key) 'Pad1'
+    }
+
+    Invoke-RuntimeCase 'InterT743Fix9F4_Protects module writes' {
+        $cases = @(
+            @{name='string closure mutation'; path='scripts/foundation/utilities/string.lua'; code='local cache={n=0}; string.split=function(s) cache.n=cache.n+1; return {s,tostring(cache.n)} end'; source='local v=string.split("a"); return {entry={en=v[2]}}'; reason='execution_game_data_mutated'},
+            @{name='string closure absent dependency'; path='scripts/foundation/utilities/string.lua'; code='local p=rawget(_G,"Pad1"); string.trim=function(s) return p and "yes" or "no" end'; source='return {entry={en=string.trim("x")}}'; reason='execution_absent_engine_global'},
+            @{name='stub write after loading'; path='scripts/foundation/utilities/string.lua'; code='string.split=function(s) Application.warning=function() end; return s end'; source='return {entry={en=string.split("x")}}'; reason='execution_game_data_mutated'},
+            @{name='unexported global closure mutation'; path='scripts/foundation/utilities/error.lua'; code='local cache={n=0}; fassert=function(s) cache.n=cache.n+1; return s end'; source='local a=require("scripts/testmods/fix9_global"); return {entry={en=a.run()}}'; reason='execution_game_data_mutated'},
+            @{name='stub closure absent dependency'; path='scripts/foundation/utilities/error.lua'; code='local p=rawget(_G,"Pad1"); Application.warning=function() return p and "yes" or "no" end'; source='local a=require("scripts/testmods/fix9_stub"); return {entry={en=a.run()}}'; reason='execution_absent_engine_global'}
+        )
+        foreach ($case in $cases) {
+            $modules = [ordered]@{ $case.path = $case.code }
+            if ($case.name -ceq 'unexported global closure mutation') { $modules['scripts/testmods/fix9_global.lua'] = 'return {run=function() return fassert("x") end}' }
+            if ($case.name -ceq 'stub closure absent dependency') { $modules['scripts/testmods/fix9_stub.lua'] = 'return {run=function() return Application.warning() end}' }
+            $harness = New-SyntheticGameSourceRoot $modules
+            $run = Run-GameSourceLua $case.source $harness.root $harness.pin
+            if ($run.succeeded -or $run.blockers[0].code -cne $case.reason) {
+                throw "$($case.name): $($run.blockers | ConvertTo-Json -Compress)"
+            }
+        }
+    }
+
+    Invoke-RuntimeCase 'InterT743Fix9F5_Rejects a dirty read through a nested listed function' {
+        $path = 'scripts/foundation/utilities/color.lua'
+        $code = 'local defs={red={255,0,0,255}}; Color={list={"red"}}; ' +
+            'Color.red=function(a,as_array) return {a,defs.red[2],0,a} end; ' +
+            'Color.dirty_read=function() defs.red[2]=99; local v=Color.red(255,true)[2]; defs.red[2]=0; return tostring(v) end; return Color'
+        $harness = New-SyntheticGameSourceRoot ([ordered]@{ $path = $code })
+        $harness.pin.callTimePureFunctions[0].sha256 = $harness.pin.files[$path]
+        $direct = Run-GameSourceLua 'return {entry={en=tostring(Color.red(255,true)[2])}}' $harness.root $harness.pin
+        Assert-RuntimeBeExactly ($direct.succeeded) $true
+        $run = Run-GameSourceLua 'return {entry={en=Color.dirty_read()}}' $harness.root $harness.pin
+        Assert-RuntimeBeExactly ($run.succeeded) $false
+        Assert-RuntimeBeExactly ($run.blockers[0].code) 'execution_game_data_mutated'
+    }
+
     # Scenario: Game-owned data is observed or written after its module has loaded.
     # Purpose: Preserve native observations and detect differences at call boundaries.
     Invoke-RuntimeCase 'InterT743F4_Checks game data at call boundaries' {
@@ -194,20 +284,20 @@ return {entry={en="ok"}}
         }
     }
 
-    Invoke-RuntimeCase 'InterT743Fix8c_Separates absent-device taint by function' {
+    Invoke-RuntimeCase 'InterT743Fix8c_Separates absent-device taint by module' {
         $pin = $gameSourcePin | ConvertTo-Json -Depth 30 -Compress | ConvertFrom-Json -AsHashtable
         foreach ($path in @('scripts/testmods/fix8b_absent.lua', 'scripts/testmods/fix8c_dependent.lua')) {
             $bytes = [IO.File]::ReadAllBytes((Join-Path $gameSourceRoot $path))
             $pin.files[$path] = [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($bytes)).ToLowerInvariant()
         }
         foreach ($source in @(
-            'local a=require("scripts/testmods/fix8b_absent"); return {entry={en=a.independent()}}',
             'require("scripts/testmods/fix8b_absent"); return {entry={en=tostring(Color.red(255,true)[1])}}'
         )) {
             $run = Run-GameSourceLua $source $gameSourceRoot $pin
             if (-not $run.succeeded) { throw ($run.blockers | ConvertTo-Json -Compress) }
         }
         foreach ($source in @(
+            'local a=require("scripts/testmods/fix8b_absent"); return {entry={en=a.independent()}}',
             'local a=require("scripts/testmods/fix8b_absent"); return {entry={en=tostring(a.read_device())}}',
             'local a=require("scripts/testmods/fix8c_dependent"); return {entry={en=tostring(a.data.nested.keyboard)}}',
             'local a=require("scripts/testmods/fix8c_dependent"); return {entry={en=tostring(a.read())}}'

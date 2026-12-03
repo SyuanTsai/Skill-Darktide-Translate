@@ -2435,6 +2435,138 @@ Describe 'Execution proof workset and independent receipt' -Tag 'ExecutionRuntim
     }
     BeforeEach { Set-LocalizationExecutionTestContext -Engine $fixtureEngine -Pin $null }
 
+    It 'InterT743Fix9F3_Apply rejects a changed <Provider> key' -TestCases @(
+        @{Provider='mod with whitespace'; Call='mod : localize("mod_key")'; Wrong='mod : localize("wrong_key")'}
+        @{Provider='TextUtils'; Call='TextUtils.localize_to_upper("orbit")'; Wrong='TextUtils.localize_to_upper("wrong_key")'}
+    ) {
+        $prefix = 'local mod=get_mod("fixture"); if not mod then return end; local TextUtils=require("scripts/utilities/ui/text"); '
+        $fixture = New-ExecutionFixture -OldSource ($prefix + 'return {entry={en="Old"}}') `
+            -NewSource ($prefix + 'return {entry={en=' + $Call + ' .. " source"}}')
+        (& "$scripts/New-LocalizationWorkset.ps1" @fixture @runtime -PassThru).outcome | Should -BeExactly 'ready'
+        $work = Get-Content -LiteralPath $fixture.OutputPath -Raw | ConvertFrom-Json -AsHashtable
+        $unit = $work.units | Where-Object key -CEQ entry
+        $unit.reviewStatus = 'approved'
+        $unit.suggestedZhTwExpression = $Wrong + ' .. "字面"'
+        $work | ConvertTo-Json -Depth 40 | Set-Content -LiteralPath $fixture.OutputPath -Encoding utf8
+        { & "$scripts/Apply-LocalizationWorkset.ps1" -WorksetPath $fixture.OutputPath @runtime -PassThru } |
+            Should -Throw '*token structure differs*'
+    }
+
+    It 'InterT743Fix9F3_Receipt rejects a changed <Provider> key and accepts literal-only edits' -TestCases @(
+        @{Provider='mod with whitespace'; Call='mod : localize("mod_key")'; Wrong='mod : localize("wrong_key")'}
+        @{Provider='TextUtils'; Call='TextUtils.localize_to_upper("orbit")'; Wrong='TextUtils.localize_to_upper("wrong_key")'}
+    ) {
+        $prefix = 'local mod=get_mod("fixture"); if not mod then return end; local TextUtils=require("scripts/utilities/ui/text"); '
+        $fixture = New-ExecutionFixture -OldSource ($prefix + 'return {entry={en="Old"}}') `
+            -NewSource ($prefix + 'return {entry={en=' + $Call + ' .. " source"}}')
+        (& "$scripts/New-LocalizationWorkset.ps1" @fixture @runtime -PassThru).outcome | Should -BeExactly 'ready'
+        $work = Get-Content -LiteralPath $fixture.OutputPath -Raw | ConvertFrom-Json -AsHashtable
+        $unit = $work.units | Where-Object key -CEQ entry
+        $unit.reviewStatus = 'approved'
+        $unit.suggestedZhTwExpression = $Call + ' .. "字面"'
+        $work | ConvertTo-Json -Depth 40 | Set-Content -LiteralPath $fixture.OutputPath -Encoding utf8
+        $merged = Join-Path $fixture.StagingModPath 'Spec_localization.lua'
+        $raw = Join-Path (Split-Path -Parent $fixture.OutputPath) 'new.lua'
+        Copy-Item -LiteralPath $merged -Destination $raw
+        (& "$scripts/Apply-LocalizationWorkset.ps1" -WorksetPath $fixture.OutputPath @runtime -PassThru).result | Should -BeExactly 'passed'
+        $receipt = @{ WorksetPath=$fixture.OutputPath; NewPath=$raw; MergedPath=$merged; RepositoryRoot=$fixture.RepositoryRoot
+            ExpectedBaseOid=$fixture.BaseOid; ExpectedModRelativePath=$fixture.ModRelativePath }
+        (& "$scripts/Test-LocalizationWorksetReceipt.ps1" @receipt @runtime -PassThru).result | Should -BeExactly 'passed'
+        $work = Get-Content -LiteralPath $fixture.OutputPath -Raw | ConvertFrom-Json -AsHashtable
+        ($work.units | Where-Object key -CEQ entry).suggestedZhTwExpression = $Wrong + ' .. "字面"'
+        # Forge a self-consistent receipt and OUTPUT, so rejection cannot be due
+        # merely to an obsolete output hash or a mismatched edit receipt.
+        $text = [IO.File]::ReadAllText($merged).Replace($Call + ' .. "字面"', $Wrong + ' .. "字面"')
+        $outputBytes = [Text.UTF8Encoding]::new($false).GetBytes($text)
+        [IO.File]::WriteAllBytes($merged, $outputBytes)
+        $work.apply.outputSize = $outputBytes.Length
+        $work.apply.outputSha256 = [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($outputBytes)).ToLowerInvariant()
+        foreach ($edit in $work.apply.edits) {
+            $replacement = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($edit.replacementBase64))
+            $replacementBytes = [Text.Encoding]::UTF8.GetBytes($replacement.Replace($Call, $Wrong))
+            $edit.replacementBase64 = [Convert]::ToBase64String($replacementBytes)
+            $edit.replacementSha256 = [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($replacementBytes)).ToLowerInvariant()
+        }
+        $review = @($work.units | ForEach-Object { [ordered]@{unitId=$_.unitId; reviewStatus=$_.reviewStatus; suggestedZhTwExpression=$_.suggestedZhTwExpression} })
+        $bytes = [Text.UTF8Encoding]::new($false, $true).GetBytes(($review | ConvertTo-Json -Depth 10 -Compress))
+        $work.apply.reviewContractSha256 = [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($bytes)).ToLowerInvariant()
+        $work | ConvertTo-Json -Depth 40 | Set-Content -LiteralPath $fixture.OutputPath -Encoding utf8
+        { & "$scripts/Test-LocalizationWorksetReceipt.ps1" @receipt @runtime -PassThru } | Should -Throw '*token structure differs*'
+    }
+
+    It 'InterT743Fix9F1_New blocks a replaced mod and an unprovable nested lookup (<Binding>)' -TestCases @(
+        @{Binding='table'}, @{Binding='metatable'}
+    ) {
+        $replacement = if ($Binding -ceq 'table') { 'mod={localize=function(self,k) return "BAD" end}; ' }
+            else { 'mod=setmetatable({}, {__index=function(t,k) return function(self,key) return "BAD" end end}); ' }
+        $source = 'local mod=get_mod("fixture"); if not mod then return end; ' + $replacement +
+            'return {entry={en=string.upper(mod:localize("loc_x")) .. " english"}}'
+        $fixture = New-ExecutionFixture -OldSource $source -NewSource $source
+        $created = & "$scripts/New-LocalizationWorkset.ps1" @fixture @runtime -PassThru
+        $created.outcome | Should -BeExactly 'technical-block'
+    }
+
+    It 'InterT743Fix9F1_Apply rejects an unprovable approved mod expression' {
+        $prefix = 'local mod=get_mod("fixture"); if not mod then return end; '
+        $fixture = New-ExecutionFixture -OldSource ($prefix + 'return {entry={en="old"}}') `
+            -NewSource ($prefix + 'return {entry={en=mod:localize("loc_x") .. " source"}}')
+        (& "$scripts/New-LocalizationWorkset.ps1" @fixture @runtime -PassThru).outcome | Should -BeExactly 'ready'
+        $work = Get-Content -LiteralPath $fixture.OutputPath -Raw | ConvertFrom-Json -AsHashtable
+        $unit = $work.units | Where-Object key -CEQ entry
+        $unit.reviewStatus = 'approved'
+        $unit.suggestedZhTwExpression = 'string.upper(mod:localize("loc_x")) .. " translated"'
+        $work | ConvertTo-Json -Depth 40 | Set-Content -LiteralPath $fixture.OutputPath -Encoding utf8
+        { & "$scripts/Apply-LocalizationWorkset.ps1" -WorksetPath $fixture.OutputPath @runtime -PassThru } |
+            Should -Throw '*unproven mod:localize*'
+    }
+
+    It 'InterT743Fix9F1_Receipt rejects a forged mod lookup with a structured reason (<Binding>)' -TestCases @(
+        @{Binding='table'}, @{Binding='metatable'}
+    ) {
+        $prefix = 'local mod=get_mod("fixture"); if not mod then return end; local text=require("scripts/utilities/ui/text"); '
+        $source = $prefix + 'return {entry={en="source"}}'
+        $fixture = New-ExecutionFixture -OldSource $source -NewSource $source
+        (& "$scripts/New-LocalizationWorkset.ps1" @fixture @runtime -PassThru).outcome | Should -BeExactly 'ready'
+        $work = Get-Content -LiteralPath $fixture.OutputPath -Raw | ConvertFrom-Json -AsHashtable
+        $unit = $work.units | Where-Object key -CEQ entry
+        $unit.reviewStatus = 'approved'
+        $unit.suggestedZhTwExpression = '"translated"'
+        $work | ConvertTo-Json -Depth 40 | Set-Content -LiteralPath $fixture.OutputPath -Encoding utf8
+        $merged = Join-Path $fixture.StagingModPath 'Spec_localization.lua'
+        $raw = Join-Path (Split-Path -Parent $fixture.OutputPath) 'new.lua'
+        Copy-Item -LiteralPath $merged -Destination $raw
+        (& "$scripts/Apply-LocalizationWorkset.ps1" -WorksetPath $fixture.OutputPath @runtime -PassThru).result | Should -BeExactly 'passed'
+        $work = Get-Content -LiteralPath $fixture.OutputPath -Raw | ConvertFrom-Json -AsHashtable
+        $malicious = 'string.upper(mod:localize("loc_x")) .. " translated"'
+        ($work.units | Where-Object key -CEQ entry).suggestedZhTwExpression = $malicious
+        $replacement = if ($Binding -ceq 'table') { 'mod={localize=function(self,k) return "BAD" end}; ' }
+            else { 'mod=setmetatable({}, {__index=function(t,k) return function(self,key) return "BAD" end end}); ' }
+        $text = [IO.File]::ReadAllText($merged).Replace('return {entry=', $replacement + 'return {entry=').Replace('"translated"', $malicious)
+        [IO.File]::WriteAllText($merged, $text, [Text.UTF8Encoding]::new($false))
+        $review = @($work.units | ForEach-Object { [ordered]@{unitId=$_.unitId; reviewStatus=$_.reviewStatus; suggestedZhTwExpression=$_.suggestedZhTwExpression} })
+        $bytes = [Text.UTF8Encoding]::new($false, $true).GetBytes(($review | ConvertTo-Json -Depth 10 -Compress))
+        $work.apply.reviewContractSha256 = [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($bytes)).ToLowerInvariant()
+        $work | ConvertTo-Json -Depth 40 | Set-Content -LiteralPath $fixture.OutputPath -Encoding utf8
+        $receipt = @{ WorksetPath=$fixture.OutputPath; NewPath=$raw; MergedPath=$merged; RepositoryRoot=$fixture.RepositoryRoot
+            ExpectedBaseOid=$fixture.BaseOid; ExpectedModRelativePath=$fixture.ModRelativePath }
+        { & "$scripts/Test-LocalizationWorksetReceipt.ps1" @receipt @runtime -PassThru } | Should -Throw '*execution_survival_failed:entry*'
+    }
+
+    It 'InterT743Fix9F1_Apply plan rejects an unprovable approved mod lookup' {
+        $source = 'local mod=get_mod("fixture"); if not mod then return end; mod={localize=function(self,k) return "BAD" end}; ' +
+            'return {entry={en=string.upper(mod:localize("loc_x")) .. " english"}}'
+        $bytes = [Text.Encoding]::UTF8.GetBytes($source)
+        $document = Get-LuaLocalizationDocument -SourceId 'test' -Bytes $bytes @runtime
+        $unit = $document.units[0]
+        $unit.blockedReason = $null
+        $workset = [ordered]@{ new=[ordered]@{newline=$document.newline}; units=@([ordered]@{
+            unitId=$unit.unitId; action='AI_REQUIRED'; reviewStatus='approved'; old=$null; new=$unit
+            suggestedZhTwExpression='string.upper(mod:localize("loc_x")) .. " translated"'
+        }) }
+        { Get-LocalizationWorksetApplyPlan -Workset $workset -Before $document -OriginalBytes $bytes @runtime } |
+            Should -Throw '*unprov*mod*'
+    }
+
     # Scenario: A static workset unit receives the outer position fields reserved for generated rows.
     # Purpose: Keep the static immutable-hash projection identical to its existing contract.
     It 'InterT74300_Leaves static immutable hashes independent of generated positions' {

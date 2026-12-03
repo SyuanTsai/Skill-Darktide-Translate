@@ -3687,13 +3687,23 @@ function Test-LuaNonStringTokenSequence {
         if ($sourceToken.type -cne $translationToken.type) { return $false }
         if ($sourceToken.type -cne 'string') {
             if (-not [string]::Equals($sourceToken.text, $translationToken.text)) { return $false }
-            if ($index -gt $localizeEnd -and $sourceToken.type -ceq 'identifier' -and
-                [string]::Equals($sourceToken.text, 'Localize') -and ($index + 1) -lt $sourceTokens.Count) {
-                $nextToken = $sourceTokens[$index + 1]
-                if ([string]::Equals($nextToken.text, '(')) {
-                    $localizeEnd = Get-MatchingTokenIndex -Tokens $sourceTokens -StartIndex ($index + 1) -Open '(' -Close ')'
+            $argumentStart = -1
+            if ($index -gt $localizeEnd -and $sourceToken.type -ceq 'identifier') {
+                if ($sourceToken.text -ceq 'Localize') { $argumentStart = $index + 1 }
+                elseif (($index + 3) -lt $sourceTokens.Count -and
+                    (($sourceToken.text -ceq 'mod' -and $sourceTokens[$index + 1].text -ceq ':' -and
+                        $sourceTokens[$index + 2].text -ceq 'localize') -or
+                     ($sourceTokens[$index + 1].text -ceq '.' -and
+                        $sourceTokens[$index + 2].text -ceq 'localize_to_upper'))) {
+                    $argumentStart = $index + 3
                 }
-                elseif ($nextToken.type -ceq 'string') { $localizeEnd = $index + 1 }
+            }
+            if ($argumentStart -ge 0 -and $argumentStart -lt $sourceTokens.Count) {
+                $nextToken = $sourceTokens[$argumentStart]
+                if ([string]::Equals($nextToken.text, '(')) {
+                    $localizeEnd = Get-MatchingTokenIndex -Tokens $sourceTokens -StartIndex $argumentStart -Open '(' -Close ')'
+                }
+                elseif ($nextToken.type -ceq 'string') { $localizeEnd = $argumentStart }
             }
             continue
         }

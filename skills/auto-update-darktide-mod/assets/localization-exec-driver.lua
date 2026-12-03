@@ -140,6 +140,7 @@ local function run()
     local gameModuleCache, gameModuleLoaded, gameModuleLoading = {}, {}, {}
     local gameGlobals, gameWriteOwners, gameGlobalAllow, gameGlobalExportAllow = {}, {}, {}, {}
     local stringExtensionAllow, stringExtensionExportAllow, gameStringExtensions, stubGlobalAllow = {}, {}, {}, {}
+    local stubMemberValues = {}
     local stubMemberWriteAllow = {}
     local absentEngineGlobalAllow = {}
     local strictMissingMemberAllow = {}
@@ -199,6 +200,8 @@ local function run()
     local gameModuleReads = {}
     local gameTaintedTables = setmetatable({}, {__mode="k"})
     local gameTaintedFunctionScalars = setmetatable({}, {__mode="k"})
+    local gameTaintedExportFunctions = setmetatable({}, {__mode="k"})
+    local trustedTaintHelpers = setmetatable({}, {__mode="k"})
     local anyGameTaint = false
     local protected = setmetatable({}, {__mode="k"})
     local function checkAbsentGameTaint(value)
@@ -211,6 +214,7 @@ local function run()
         if depth > 64 then budget() end
         local kind = type(value)
         if kind ~= "table" and kind ~= "function" then return end
+        if kind == "function" and trustedTaintHelpers[value] then return end
         if kind == "table" and protected[value] then return end
         if seen[value] then return end
         seen[value] = true
@@ -243,6 +247,7 @@ local function run()
         if depth > 64 then budget() end
         local kind = type(value)
         if kind ~= "table" and kind ~= "function" then return nil end
+        if kind == "function" and trustedTaintHelpers[value] then return nil end
         if kind == "table" and protected[value] then return nil end
         if seen[value] then return nil end
         seen[value] = true
@@ -268,6 +273,19 @@ local function run()
             index = index + 1
         end
         return nil
+    end
+    -- A function can be exported by more than one module. Keep the original
+    -- wrapper identity while making a tainted export fail through every alias.
+    local function markTaintedExportFunctions(value, name, seen, depth)
+        if depth > 64 then budget() end
+        local kind = type(value)
+        if kind == "function" then
+            gameTaintedExportFunctions[value] = gameTaintedExportFunctions[value] or name
+            return
+        end
+        if kind ~= "table" or protected[value] or seen[value] then return end
+        seen[value] = true
+        for _, child in next, value do markTaintedExportFunctions(child, name, seen, depth + 1) end
     end
     local hiddenStubViews = setmetatable({}, {__mode="k"})
     local function recordGameModuleWrite(ownerKey, target, member, value)
@@ -491,8 +509,19 @@ local function run()
             fail("execution_unsupported_value", record.label)
         end
     end
+    local function checkProxyArguments(...)
+        for i = 1, select("#", ...) do
+            local record = gameProxyRecords[select(i, ...)]
+            if record then checkAbsentGameTaint(record.source) end
+        end
+    end
+    -- This sandbox helper inspects proxy arguments itself. Its bookkeeping
+    -- table is not a dependency of every game function that captures a safe
+    -- string wrapper around it.
+    trustedTaintHelpers[checkProxyArguments] = true
     for _, name in ipairs({"select","tostring","error","assert"}) do
-        bindings[name] = _G[name]
+        local original = _G[name]
+        bindings[name] = function(...) checkProxyArguments(...); return original(...) end
     end
     local function checkProtectedResult(ok, ...)
         if not ok and symbolCount > 0 then
@@ -500,8 +529,9 @@ local function run()
         end
         return ok, ...
     end
-    bindings.pcall = function(...) return checkProtectedResult(pcall(...)) end
+    bindings.pcall = function(...) checkProxyArguments(...); return checkProtectedResult(pcall(...)) end
     bindings.type = function(v)
+        checkProxyArguments(v)
         if hiddenStubViews[v] then fail("execution_unbound_global", hiddenStubViews[v]) end
         return nodes[v] and "string" or type(v)
     end
@@ -515,6 +545,7 @@ local function run()
     end})
     local function guarded(name, fn)
         return function(...)
+            checkProxyArguments(...)
             for i = 1, select("#", ...) do
                 if protected[select(i, ...)] then fail("execution_unsupported_call", name) end
             end
@@ -523,6 +554,7 @@ local function run()
     end
     bindings.tonumber = guarded("tonumber", tonumber)
     bindings.rawequal = function(...)
+        checkProxyArguments(...)
         for i = 1, select("#", ...) do
             local value = select(i, ...)
             if gameProxyRecords[value] then checkAbsentGameTaint(gameProxyRecords[value].source) end
@@ -533,6 +565,7 @@ local function run()
         return rawequal(...)
     end
     bindings.next = function(t, key, ...)
+        checkProxyArguments(t, key, ...)
         local record = gameProxyRecords[t]
         if record then
             checkAbsentGameTaint(record.source)
@@ -550,6 +583,7 @@ local function run()
         return guarded("next", next)(t, key, ...)
     end
     bindings.unpack = function(t, first, last, ...)
+        checkProxyArguments(t, first, last, ...)
         local record = gameProxyRecords[t]
         if not record then return guarded("unpack", unpackValues)(t, first, last, ...) end
         checkAbsentGameTaint(record.source)
@@ -563,6 +597,7 @@ local function run()
         return unpackValues(values, 1, values.n)
     end
     bindings.rawget = function(...)
+        checkProxyArguments(...)
         local target = select(1, ...)
         local record = gameProxyRecords[target]
         if record then
@@ -594,6 +629,7 @@ local function run()
     end
     local function iterator(name, factory)
         return function(t)
+            checkProxyArguments(t)
             local record = gameProxyRecords[t]
             if record then
                 checkAbsentGameTaint(record.source)
@@ -631,10 +667,12 @@ local function run()
     end
     local getGuestMetatable, setGuestMetatable = bindings.getmetatable, bindings.setmetatable
     bindings.getmetatable = function(t, ...)
+        checkProxyArguments(t, ...)
         if gameProxyRecords[t] then return getGuestMetatable(t) end
         return guarded("getmetatable", getGuestMetatable)(t, ...)
     end
     bindings.setmetatable = function(t, mt, ...)
+        checkProxyArguments(t, mt, ...)
         if gameProxyRecords[t] then return setGuestMetatable(t, mt) end
         return guarded("setmetatable", setGuestMetatable)(t, mt, ...)
     end
@@ -659,6 +697,7 @@ local function run()
                 if gameSnapshotFunctions[value] then return end
                 local info = debug.getinfo(value, "S")
                 if not info or info.what == "C" or info.source ~= "@localization" then return end
+                gameFunctionOwners[value] = gameFunctionOwners[value] or owner
                 gameSnapshotFunctions[value] = true
                 local index = 1
                 while true do
@@ -840,7 +879,9 @@ local function run()
             local previousGameModule = activeGameModule
             if previousGameModule then
                 if anyGameTaint then
-                    local dependency = findAbsentDependency(fn, {}, 0)
+                    local dependency = (not isCallTimePure(fn, owner) and
+                        (gameModuleTaint[owner] or gameTaintedExportFunctions[fn])) or
+                        findAbsentDependency(fn, {}, 0)
                     if dependency then
                         if gameModuleLoading[previousGameModule] then
                             gameModuleTaint[previousGameModule] = gameModuleTaint[previousGameModule] or dependency
@@ -864,6 +905,10 @@ local function run()
             local copied, active, baselines = {}, {}, {}
             for index = 1, args.n do copiedArgs[index] = copyGameModuleArgument(args[index], copied, active, 0, false, baselines) end
             local pure = isCallTimePure(fn, owner)
+            local exportedTaint = gameModuleTaint[owner] or gameTaintedExportFunctions[fn]
+            if not pure and exportedTaint then
+                fail("execution_absent_engine_global", exportedTaint)
+            end
             if pure and verifyPureCalls then
                 verificationEvidence.pureCalls = verificationEvidence.pureCalls + 1
                 verifyingPureCall = true
@@ -984,6 +1029,7 @@ local function run()
     local safeStringValues = {}
     for k, fn in pairs(string) do
         safeStringValues[k] = function(...)
+            checkProxyArguments(...)
             for i = 1, select("#", ...) do
                 if nodes[select(i, ...)] then unsupported() end
             end
@@ -1050,6 +1096,7 @@ local function run()
             return v(...)
         end)
         safeTableValues[k] = function(...)
+            checkProxyArguments(...)
             local target = select(1, ...)
             local destination = k == "move" and (select(5, ...) or target) or target
             if mutators[k] and gameProxyRecords[destination] then
@@ -1106,15 +1153,50 @@ local function run()
         gameModuleLoading[filePath] = nil
         if exports == nil then exports = true end
         local absent = gameModuleTaint[filePath]
+        local seen = {}
+        local exportedSeen = {}
         if absent then
-            local seen = {}
             markAbsentDependency(exports, absent, seen, 0)
+            markTaintedExportFunctions(exports, absent, exportedSeen, 0)
             for value in pairs(gameModuleReads[filePath] or {}) do
                 markAbsentDependency(value, absent, seen, 0)
             end
-            for name, owner in pairs(gameWriteOwners) do
-                if owner == filePath and gameGlobals[name] ~= nil then
-                    markAbsentDependency(gameGlobals[name], absent, seen, 0)
+        end
+        for name, extension in pairs(gameStringExtensions) do
+            if extension.owner == filePath then
+                if absent then
+                    markAbsentDependency(extension.fn, absent, seen, 0)
+                    markTaintedExportFunctions(extension.fn, absent, exportedSeen, 0)
+                end
+                local member = name
+                registerGameSnapshot(extension.fn, "string." .. name, filePath, function()
+                    local current = gameStringExtensions[member]
+                    return current and current.fn
+                end)
+            end
+        end
+        for name, owner in pairs(gameWriteOwners) do
+            if owner == filePath then
+                local value = gameGlobals[name]
+                local getter, label
+                if value ~= nil then
+                    local globalName = name
+                    label = "global." .. name
+                    getter = function() return gameGlobals[globalName] end
+                else
+                    local stub, member = name:match("^([^.]+)%.(.+)$")
+                    local members = stub and stubMemberValues[stub]
+                    if members then
+                        value, label = members[member], name
+                        getter = function() return members[member] end
+                    end
+                end
+                if value ~= nil then
+                    if absent then
+                        markAbsentDependency(value, absent, seen, 0)
+                        markTaintedExportFunctions(value, absent, exportedSeen, 0)
+                    end
+                    registerGameSnapshot(value, label, filePath, getter)
                 end
             end
         end
@@ -1213,6 +1295,7 @@ local function run()
     local stubGlobals, blockedStubGlobals = {}, {}
     for name in pairs(stubGlobalAllow) do
         local members = {}
+        stubMemberValues[name] = members
         stubGlobals[name] = setmetatable({}, {__metatable=false,
             __index=function(_, member)
                 if not activeGameModule then fail("execution_unbound_global", name .. "." .. tostring(member)) end
@@ -1224,6 +1307,9 @@ local function run()
             end,
             __newindex=function(_, member, value)
                 local path = name .. "." .. tostring(member)
+                if activeGameModule and not gameModuleLoading[activeGameModule] then
+                    fail("execution_game_data_mutated", path)
+                end
                 if not activeGameModule or type(member) ~= "string" or not stubMemberWriteAllow[path] or
                     type(value) ~= "function" or members[member] ~= nil then
                     fail("execution_global_write", path)
@@ -1255,6 +1341,7 @@ local function run()
     protected[readOnlyGlobalView] = true
     -- Diagnose attempted raw writes to protected game data without performing them.
     local function rejectGuestRawset(target, key)
+        checkProxyArguments(target, key)
         local record = gameProxyRecords[target]
         if record then fail("execution_game_data_mutated", gameChildPath(record.label, key)) end
         if activeGameModule and not gameModuleLoading[activeGameModule] then
@@ -1331,9 +1418,18 @@ local function run()
         if not traceGameCalls then return end
         local info = debug.getinfo(2, "Sf")
         if not info or info.what ~= "Lua" or info.source ~= "@localization" then return end
+        if event == "call" and gameCallDepth > 0 and anyGameTaint then
+            local owner = gameFunctionOwners[info.func]
+            local dependency = owner and (gameModuleTaint[owner] or gameTaintedExportFunctions[info.func])
+            if dependency and not gameModuleLoading[owner] and not isCallTimePure(info.func, owner) then
+                fail("execution_absent_engine_global", dependency)
+            end
+        end
         local pure = false
-        for path in pairs(pureRules) do
-            if isCallTimePure(info.func, path) then pure = true; break end
+        if verifyPureCalls then
+            for path in pairs(pureRules) do
+                if isCallTimePure(info.func, path) then pure = true; break end
+            end
         end
         if event == "call" then
             if gameCallDepth > 0 and pure and verifyPureCalls then
@@ -1341,10 +1437,10 @@ local function run()
                 verifyingPureCall = true
                 verificationEvidence.pureCalls = verificationEvidence.pureCalls + 1
             end
-            if gameCallDepth > 0 and (verifyPureCalls or not pure) then assertGameSnapshotsIntact() end
+            if gameCallDepth > 0 then assertGameSnapshotsIntact() end
             gameCallDepth = gameCallDepth + 1
         elseif event == "return" or event == "tail return" then
-            if gameCallDepth > 1 and (verifyPureCalls or not pure) then assertGameSnapshotsIntact() end
+            if gameCallDepth > 1 then assertGameSnapshotsIntact() end
             local previousPure = gameCallPreviousPure[gameCallDepth]
             if previousPure then
                 verifyingPureCall = previousPure == 1

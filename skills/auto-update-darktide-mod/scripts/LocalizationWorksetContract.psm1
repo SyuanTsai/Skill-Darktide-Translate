@@ -1593,6 +1593,10 @@ function Get-LocalizationWorksetApplyPlan {
             if (-not [string]::Equals([string]$unit.reviewStatus, 'approved')) { throw ('AI_REQUIRED localization unit is not approved: {0}' -f ([string]$unit.unitId)) }
             $normalizedExpression = ConvertTo-NewlineStyle -Text ([string]$unit.suggestedZhTwExpression) -NewlineStyle ([string]$workset.new.newline)
             $target = Test-SafeLuaExpression -Expression $normalizedExpression -HeartbeatAction $HeartbeatAction -SyntaxCompilerForTest $SyntaxCompilerForTest -LuaJitPath $LuaJitPath -LuaJitReceiptPath $LuaJitReceiptPath
+            if ((Test-LuaModLocalizeCall $target.raw) -and
+                (Get-LuaExecutionProvenValue $target.raw) -isnot [Collections.IDictionary]) {
+                throw ('AI_REQUIRED localization expression has an unproven mod:localize call: {0}' -f ([string]$unit.unitId))
+            }
             if (-not (Test-LuaNonStringTokenSequence -Source ([string]$currentUnit.sourceExpression.raw) -Translation $target.raw)) {
                 throw ('AI_REQUIRED localization expression token structure differs from NEW English: {0}' -f ([string]$unit.unitId))
             }

@@ -2995,6 +2995,18 @@ Describe 'Localization execution cross-checks' -Tag 'ExecutionRuntime' {
             Copy-Item -Path (Join-Path $gameSourceRoot '*') -Destination $root -Recurse
             $root
         }
+        function New-Fix9GameSource([Collections.IDictionary] $Modules) {
+            $root = New-GameSourceFixtureRoot
+            $pin = $gameSourcePin | ConvertTo-Json -Depth 30 -Compress | ConvertFrom-Json -AsHashtable
+            foreach ($path in $Modules.Keys) {
+                $fullPath = Join-Path $root $path
+                $null = [IO.Directory]::CreateDirectory((Split-Path -Parent $fullPath))
+                $bytes = [Text.UTF8Encoding]::new($false).GetBytes([string]$Modules[$path])
+                [IO.File]::WriteAllBytes($fullPath, $bytes)
+                $pin.files[$path] = [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($bytes)).ToLowerInvariant()
+            }
+            @{ root=$root; pin=$pin }
+        }
         function New-GeneratedGameSource([switch] $IncludeGeneratedTranslation, [switch] $StaticRed,
             [switch] $AddNewGeneratedKey) {
             $staticRedRow = if ($StaticRed) { 'red = { en = "Static red", ["zh-tw"] = "既有" },' } else { '' }
@@ -3016,6 +3028,192 @@ return loc
         }
     }
     BeforeEach { Set-LocalizationExecutionTestContext -Engine $fixtureEngine -Pin $gameSourcePin }
+
+    It 'InterT743Fix9F6_Rejects a zero-upvalue function chosen by an absent global' {
+        $path = 'scripts/testmods/fix9_branch.lua'
+        $code = 'local M={}; if rawget(_G,"Pad1") then M.f=function() return "yes" end else M.f=function() return "no" end end; return M'
+        $harness = New-Fix9GameSource ([ordered]@{ $path = $code })
+        $run = Invoke-GameSourceExecution 'local m=require("scripts/testmods/fix9_branch"); return {entry={en=m.f()}}' $harness.root $harness.pin
+        $run.succeeded | Should -BeFalse
+        $run.blockers[0].code | Should -BeExactly 'execution_absent_engine_global'
+        $run.blockers[0].key | Should -BeExactly 'Pad1'
+    }
+    It 'InterT743Fix9F6_Still permits an audited function from a tainted module' {
+        $path = 'scripts/foundation/utilities/string.lua'
+        $code = 'local p=rawget(_G,"Pad1"); string.trim=function(s) return s end; string.split=function(s) return {s} end'
+        $harness = New-Fix9GameSource ([ordered]@{ $path = $code })
+        foreach ($entry in $harness.pin.callTimePureFunctions) {
+            if ($entry.file -ceq $path) { $entry.sha256 = $harness.pin.files[$path] }
+        }
+        $run = Invoke-GameSourceExecution 'return {entry={en=string.trim("ok")}}' $harness.root $harness.pin
+        $run.succeeded | Should -BeTrue -Because ($run.blockers | ConvertTo-Json -Compress)
+        $run.output.units['return/entry'].en | Should -BeExactly 'ok'
+    }
+
+    It 'InterT743Fix9F6_Rejects a shared unlisted function exported by a tainted module' {
+        $modules = [ordered]@{
+            'scripts/testmods/fix9_alias_clean.lua' = 'return {f=function() return "bypass" end}'
+            'scripts/testmods/fix9_alias_tainted.lua' = 'local a=require("scripts/testmods/fix9_alias_clean"); local p=rawget(_G,"Pad1"); return {f=a.f}'
+        }
+        $harness = New-Fix9GameSource $modules
+        $source = 'local a=require("scripts/testmods/fix9_alias_clean"); local f=a.f; ' +
+            'local b=require("scripts/testmods/fix9_alias_tainted"); assert(f==b.f); return {entry={en=b.f()}}'
+        $run = Invoke-GameSourceExecution $source $harness.root $harness.pin
+        $run.succeeded | Should -BeFalse
+        $run.blockers[0].code | Should -BeExactly 'execution_absent_engine_global'
+        $run.blockers[0].key | Should -BeExactly 'Pad1'
+    }
+
+    It 'InterT743Fix9Pure_Ignores internal proxy bookkeeping while still rejecting tainted arguments' {
+        $path = 'scripts/foundation/utilities/string.lua'
+        $taintedPath = 'scripts/testmods/fix9_pure_taint.lua'
+        $modules = [ordered]@{
+            $path = 'local sub=string.sub; string.trim=function(s) return sub(s,1) end; string.split=function(s) return {s} end'
+            $taintedPath = 'local p=rawget(_G,"Pad1"); return {p and "present" or "absent"}'
+        }
+        $harness = New-Fix9GameSource $modules
+        foreach ($entry in $harness.pin.callTimePureFunctions) {
+            if ($entry.file -ceq $path) { $entry.sha256 = $harness.pin.files[$path] }
+        }
+        $prefix = 'local m=require("scripts/testmods/fix9_pure_taint"); '
+        Set-LocalizationExecutionTestContext -Engine $fixtureEngine -Pin $harness.pin -VerifyPureCalls
+        $run = Invoke-LuaLocalizationExecution -Bytes ([Text.Encoding]::UTF8.GetBytes($prefix + 'return {entry={en=string.trim("ok")}}')) -GameSourceRoot $harness.root @runtime
+        $run.succeeded | Should -BeTrue -Because ($run.blockers | ConvertTo-Json -Compress)
+        $run.output.selfTestEvidence.pureCalls | Should -Be 1
+        $run.output.selfTestEvidence.pureMutations | Should -Be 0
+        $run.output.selfTestEvidence.pureTaintedTouches | Should -Be 0
+        Set-LocalizationExecutionTestContext -Engine $fixtureEngine -Pin $harness.pin -VerifyPureCalls
+        $blocked = Invoke-LuaLocalizationExecution -Bytes ([Text.Encoding]::UTF8.GetBytes($prefix + 'return {entry={en=string.trim(m)}}')) -GameSourceRoot $harness.root @runtime
+        $blocked.succeeded | Should -BeFalse
+        $blocked.blockers[0].code | Should -BeExactly 'execution_absent_engine_global'
+        $blocked.blockers[0].key | Should -BeExactly 'Pad1'
+    }
+
+    It 'InterT743Fix9F4_Protects module writes: <Name>' -TestCases @(
+        @{Name='string closure mutation'; Path='scripts/foundation/utilities/string.lua';
+          Code='local cache={n=0}; string.split=function(s) cache.n=cache.n+1; return {s,tostring(cache.n)} end';
+          Source='local v=string.split("a"); return {entry={en=v[2]}}'; Reason='execution_game_data_mutated'}
+        @{Name='string closure absent dependency'; Path='scripts/foundation/utilities/string.lua';
+          Code='local p=rawget(_G,"Pad1"); string.trim=function(s) return p and "yes" or "no" end';
+          Source='return {entry={en=string.trim("x")}}'; Reason='execution_absent_engine_global'}
+        @{Name='stub write after loading'; Path='scripts/foundation/utilities/string.lua';
+          Code='string.split=function(s) Application.warning=function() end; return s end';
+          Source='return {entry={en=string.split("x")}}'; Reason='execution_game_data_mutated'}
+        @{Name='unexported global closure mutation'; Path='scripts/foundation/utilities/error.lua';
+          Code='local cache={n=0}; fassert=function(s) cache.n=cache.n+1; return s end';
+          Source='local a=require("scripts/testmods/fix9_global"); return {entry={en=a.run()}}'; Reason='execution_game_data_mutated'}
+        @{Name='stub closure absent dependency'; Path='scripts/foundation/utilities/error.lua';
+          Code='local p=rawget(_G,"Pad1"); Application.warning=function() return p and "yes" or "no" end';
+          Source='local a=require("scripts/testmods/fix9_stub"); return {entry={en=a.run()}}'; Reason='execution_absent_engine_global'}
+    ) {
+        $modules = [ordered]@{ $Path = $Code }
+        if ($Name -ceq 'unexported global closure mutation') {
+            $modules['scripts/testmods/fix9_global.lua'] = 'return {run=function() return fassert("x") end}'
+        }
+        if ($Name -ceq 'stub closure absent dependency') {
+            $modules['scripts/testmods/fix9_stub.lua'] = 'return {run=function() return Application.warning() end}'
+        }
+        $harness = New-Fix9GameSource $modules
+        $run = Invoke-GameSourceExecution $Source $harness.root $harness.pin
+        $run.succeeded | Should -BeFalse -Because $Name
+        $run.blockers[0].code | Should -BeExactly $Reason -Because $Name
+    }
+
+    It 'InterT743Fix9F5_Rejects a dirty read through a nested listed function' {
+        $path = 'scripts/foundation/utilities/color.lua'
+        $code = 'local defs={red={255,0,0,255}}; Color={list={"red"}}; ' +
+            'Color.red=function(a,as_array) return {a,defs.red[2],0,a} end; ' +
+            'Color.dirty_read=function() defs.red[2]=99; local v=Color.red(255,true)[2]; defs.red[2]=0; return tostring(v) end; return Color'
+        $harness = New-Fix9GameSource ([ordered]@{ $path = $code })
+        $harness.pin.callTimePureFunctions[0].sha256 = $harness.pin.files[$path]
+        $direct = Invoke-GameSourceExecution 'return {entry={en=tostring(Color.red(255,true)[2])}}' $harness.root $harness.pin
+        $direct.succeeded | Should -BeTrue -Because ($direct.blockers | ConvertTo-Json -Compress)
+        $run = Invoke-GameSourceExecution 'return {entry={en=Color.dirty_read()}}' $harness.root $harness.pin
+        $run.succeeded | Should -BeFalse
+        $run.blockers[0].code | Should -BeExactly 'execution_game_data_mutated'
+    }
+
+    It 'InterT743Fix9F2_Rejects tainted proxy passed to <Name>' -TestCases @(
+        @{Name='table.concat'; Call='table.concat(m,",")'}
+        @{Name='table.insert'; Call='table.insert(m,"x")'}
+        @{Name='table.remove'; Call='table.remove(m)'}
+        @{Name='table.sort'; Call='table.sort(m)'}
+        @{Name='table.move source'; Call='table.move(m,1,1,1,{})'}
+        @{Name='table.move destination'; Call='table.move({"x"},1,1,1,m)'}
+        @{Name='table.foreach'; Call='table.foreach(m,function() end)'}
+        @{Name='table.foreachi'; Call='table.foreachi(m,function() end)'}
+        @{Name='table.getn'; Call='table.getn(m)'}
+        @{Name='table.maxn'; Call='table.maxn(m)'}
+        @{Name='unpack'; Call='unpack(m)'}
+        @{Name='select'; Call='select(1,m)'}
+        @{Name='tostring'; Call='tostring(m)'}
+        @{Name='tonumber'; Call='tonumber(m)'}
+        @{Name='type'; Call='type(m)'}
+        @{Name='length'; Call='#m'}
+        @{Name='pairs'; Call='pairs(m)'}
+        @{Name='ipairs'; Call='ipairs(m)'}
+        @{Name='next'; Call='next(m)'}
+        @{Name='rawget'; Call='rawget(m,1)'}
+        @{Name='rawset'; Call='rawset(m,1,"x")'}
+        @{Name='rawequal'; Call='rawequal(m,m)'}
+        @{Name='getmetatable'; Call='getmetatable(m)'}
+        @{Name='setmetatable'; Call='setmetatable(m,{})'}
+        @{Name='assert'; Call='assert(m)'}
+        @{Name='error'; Call='error(m)'}
+        @{Name='pcall'; Call='pcall(function() return "ok" end,m)'}
+        @{Name='string.format'; Call='string.format("%s",m)'}
+        @{Name='string.gsub replacement'; Call='string.gsub("x","x",m)'}
+        @{Name='string.byte'; Call='string.byte(m)'}
+        @{Name='string.char'; Call='string.char(m)'}
+        @{Name='string.find'; Call='string.find("x",m)'}
+        @{Name='string.gmatch'; Call='string.gmatch("x",m)'}
+        @{Name='string.len'; Call='string.len(m)'}
+        @{Name='string.lower'; Call='string.lower(m)'}
+        @{Name='string.match'; Call='string.match("x",m)'}
+        @{Name='string.rep'; Call='string.rep(m,1)'}
+        @{Name='string.reverse'; Call='string.reverse(m)'}
+        @{Name='string.sub'; Call='string.sub(m,1)'}
+        @{Name='string.upper'; Call='string.upper(m)'}
+    ) {
+        $path = 'scripts/testmods/fix9_tainted_array.lua'
+        $harness = New-Fix9GameSource ([ordered]@{ $path = 'local p=rawget(_G,"Pad1"); return {p and "present" or "absent"}' })
+        $source = 'local m=require("scripts/testmods/fix9_tainted_array"); local value=' + $Call + '; return {entry={en="unused"}}'
+        $run = Invoke-GameSourceExecution $source $harness.root $harness.pin
+        $run.succeeded | Should -BeFalse -Because $Name
+        $run.blockers[0].code | Should -BeExactly 'execution_absent_engine_global' -Because $Name
+        $run.blockers[0].key | Should -BeExactly 'Pad1' -Because $Name
+    }
+
+    # An attacker can replace the local mod binding with an arbitrary table.
+    It 'InterT743Fix9F1_Rejects an unprovable mod call in <Field> (<Binding>)' -TestCases @(
+        @{ Field='en'; Binding='table' }, @{ Field='zh-tw'; Binding='table' },
+        @{ Field='en'; Binding='metatable' }, @{ Field='zh-tw'; Binding='metatable' }
+    ) {
+        $replacement = if ($Binding -ceq 'table') { 'mod={localize=function(self,k) return "BAD" end}; ' }
+            else { 'mod=setmetatable({}, {__index=function(t,k) return function(self,key) return "BAD" end end}); ' }
+        $prefix = 'local mod=get_mod("fixture"); if not mod then return end; ' + $replacement
+        $expression = 'string.upper(mod:localize("loc_x")) .. " english"'
+        $row = if ($Field -ceq 'en') { 'en=' + $expression } else { 'en="source",["zh-tw"]=' + $expression }
+        $source = $prefix + 'return {entry={' + $row + '}}'
+        $old = Read-ExecutionSource $source
+        $new = Read-ExecutionSource $source
+        Set-LocalizationExecutionPair $old.doc $new.doc $old.bytes $new.bytes $null @runtime
+        $new.doc.Contains('executionProof') | Should -BeFalse -Because $Field
+        $new.doc.executionFailure | Should -BeExactly 'execution_static_mismatch:return/entry'
+    }
+    It 'InterT743Fix9F1_Rejects unprovable approved mod output with a structured blocker' {
+        $prefix = 'local mod=get_mod("fixture"); if not mod then return end; mod={localize=function(self,k) return "BAD" end}; '
+        $old = Read-ExecutionSource 'return {entry={en="source"}}'
+        $new = Read-ExecutionSource 'local text=require("scripts/utilities/ui/text"); return {entry={en="source"}}'
+        Set-LocalizationExecutionPair $old.doc $new.doc $old.bytes $new.bytes $null @runtime
+        $new.doc.Contains('executionProof') | Should -BeTrue
+        $translated = 'string.upper(mod:localize("loc_x")) .. " translated"'
+        $output = Read-ExecutionSource ($prefix + 'return {entry={en="source",["zh-tw"]=' + $translated + '}}')
+        $approval = [ordered]@{ units=@([ordered]@{ unitId=$new.doc.units[0].unitId; action='AI_REQUIRED';
+            reviewStatus='approved'; suggestedZhTwExpression=$translated }) }
+        { Assert-LocalizationExecutionOutput $old.doc $new.doc $output.doc $output.bytes $null @runtime -Workset $approval } |
+            Should -Throw '*execution_survival_failed:*entry*'
+    }
 
     # Each expression is tokenized independently of symbolic reconstruction.
     It 'InterT743Fix8bF1_Requires execution for nested mod localize calls' {
@@ -3161,20 +3359,20 @@ return loc
         }
     }
 
-    It 'InterT743Fix8cAbsent_Allows independent functions while retaining taint propagation' {
+    It 'InterT743Fix8cAbsent_Separates modules while retaining taint propagation' {
         $pin = $gameSourcePin | ConvertTo-Json -Depth 30 -Compress | ConvertFrom-Json -AsHashtable
         foreach ($path in @('scripts/testmods/fix8b_absent.lua', 'scripts/testmods/fix8c_dependent.lua')) {
             $bytes = [IO.File]::ReadAllBytes((Join-Path $gameSourceRoot $path))
             $pin.files[$path] = [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($bytes)).ToLowerInvariant()
         }
         foreach ($source in @(
-            'local a=require("scripts/testmods/fix8b_absent"); return {entry={en=a.independent()}}',
             'require("scripts/testmods/fix8b_absent"); return {entry={en=tostring(Color.red(255,true)[1])}}'
         )) {
             $run = Invoke-GameSourceExecution $source $gameSourceRoot $pin
             $run.succeeded | Should -BeTrue -Because ($run.blockers | ConvertTo-Json -Compress)
         }
         foreach ($source in @(
+            'local a=require("scripts/testmods/fix8b_absent"); return {entry={en=a.independent()}}',
             'local a=require("scripts/testmods/fix8b_absent"); return {entry={en=tostring(a.read_device())}}',
             'local a=require("scripts/testmods/fix8c_dependent"); return {entry={en=tostring(a.data.nested.keyboard)}}',
             'local a=require("scripts/testmods/fix8c_dependent"); return {entry={en=tostring(a.read())}}'

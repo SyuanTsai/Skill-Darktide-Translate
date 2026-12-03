@@ -55,6 +55,16 @@ function Get-ExecutionRows($Document, $Run) {
                 if ($gameSourceMode -and $null -ne $staticRow -and $staticRow.ContainsKey($language)) { throw "execution_static_mismatch:$key" }
                 continue
             }
+            if (Test-LuaModLocalizeCall ([string]$expression.raw)) {
+                $provenValue = Get-LuaExecutionProvenValue ([string]$expression.raw)
+                if ($provenValue -isnot [Collections.IDictionary] -or
+                    $null -eq $staticRow -or -not $staticRow.ContainsKey($language) -or
+                    $staticRow[$language] -isnot [Collections.IDictionary] -or
+                    -not (Test-LocalizationExecutionValueEqual $provenValue $staticRow[$language])) {
+                    throw "execution_static_mismatch:$key"
+                }
+                continue
+            }
             $literal = Get-LuaExecutionLiteral $expression.raw
             $symbolicConstruction = $language -ceq 'zh-tw' -and $null -ne $constructionRow -and
                 $constructionRow.ContainsKey('zh-tw') -and $constructionRow['zh-tw'] -is [Collections.IDictionary]
@@ -418,7 +428,24 @@ function Assert-LocalizationExecutionOutput {
     if (-not $run.succeeded) { throw ('execution_survival_failed:' + $run.blockers[0].code + ':' + $run.blockers[0].key) }
     if ($run.symbolObservation) { throw ('execution_survival_failed:execution_symbol_observation_unsupported:' + $run.symbolObservation) }
     try { $rows = Get-ExecutionRows $Output $run }
-    catch { throw ('execution_survival_failed:' + $_.Exception.Message) }
+    catch {
+        $failure = $_.Exception.Message
+        if ($failure -cmatch '^execution_static_mismatch:((?:return|global)/.+)$') {
+            $failedPath = $Matches[1]
+            foreach ($failedUnit in $Output.units) {
+                $root = if ($failedUnit.containerPath -ceq 'global' -or $failedUnit.containerPath.StartsWith('global.')) { 'global' } else { '$' }
+                $section = if ($root -ceq 'global') { 'global' } else { 'return' }
+                $path = $section + '/' + ($failedUnit.containerPath.Substring($root.Length) + '.' + $failedUnit.key).TrimStart('.')
+                if ($path -cne $failedPath) { continue }
+                foreach ($expression in @($failedUnit.sourceExpression, $failedUnit.zhTwExpression)) {
+                    if ($null -ne $expression -and (Test-LuaModLocalizeCall ([string]$expression.raw))) {
+                        throw "execution_survival_failed:$($failedUnit.key)"
+                    }
+                }
+            }
+        }
+        throw ('execution_survival_failed:' + $failure)
+    }
     $oldUnits = [Collections.Generic.Dictionary[string,object]]::new([StringComparer]::Ordinal)
     foreach ($unit in $Old.units) { $oldUnits.Add([string]$unit.unitId, $unit) }
     $outputUnits = [Collections.Generic.Dictionary[string,object]]::new([StringComparer]::Ordinal)
@@ -467,6 +494,7 @@ function Assert-LocalizationExecutionOutput {
             }
             $approvedZhTw = if ($null -ne $approvedExpression) { Get-LuaExecutionProvenValue $approvedExpression } else { $null }
             if ([string]::IsNullOrWhiteSpace($approvedExpression) -or
+                ((Test-LuaModLocalizeCall $approvedExpression) -and $approvedZhTw -isnot [Collections.IDictionary]) -or
                 $null -eq $outputUnit.zhTwExpression -or
                 -not [string]::Equals([string]$outputUnit.zhTwExpression.raw, $approvedExpression, [StringComparison]::Ordinal) -or
                 $null -eq $constructionRow -or -not $constructionRow.ContainsKey('zh-tw') -or
