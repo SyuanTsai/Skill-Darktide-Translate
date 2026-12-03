@@ -1686,7 +1686,7 @@ function Assert-LocalizationWorksetApplyPlan {
     }
 }
 
-Export-ModuleMember -Function Get-LocalizationWorksetApplyPlan, Assert-LocalizationWorksetApplyPlan, Get-LocalizationWorksetLegacyInput,
+Export-ModuleMember -Function ConvertTo-NewlineStyle, Get-LocalizationWorksetApplyPlan, Assert-LocalizationWorksetApplyPlan, Get-LocalizationWorksetLegacyInput,
     Get-LocalizationWorksetRawNewArchivePath,
     Get-ImmutableWorksetContractSha256, Get-LocalizationTranslationBinding, Get-LocalizationGitBlobBytes,
     Test-LocalizationExecutionSupportedValue, Test-LocalizationExecutionValueEqual, Test-LocalizationExecutionRowsEqual, Test-LocalizationExecutionFinalRowsEqual, Get-LocalizationExecutionDecision, Get-UnitSnapshotJson, Assert-LocalizationTranslationBinding, Assert-LocalizationDocumentMetadata,

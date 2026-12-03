@@ -473,21 +473,37 @@ function Assert-LocalizationExecutionOutput {
         $finalHasZhTw = $outputRow.ContainsKey('zh-tw')
         $localizedSource = $decision.changeType -ceq 'localized_source' -and $decision.action -ceq 'NONE'
         $generatedUntranslated = $unit.containerPath -ceq '$generated'
+        $preserveNew = $false
+        $approvedUnits = @()
+        if ($decision.action -ceq 'AI_REQUIRED' -and $null -ne $Workset) {
+            $approvedUnits = @($Workset.units | Where-Object { [string]::Equals([string]$_.unitId, [string]$id, [StringComparison]::Ordinal) })
+            if ($approvedUnits.Count -ne 1 -or [string]$approvedUnits[0].action -cne 'AI_REQUIRED') {
+                throw "execution_survival_failed:$($unit.key)"
+            }
+            $preserveNew = [string]::Equals([string]$approvedUnits[0].reviewStatus, 'preserved') -and
+                $null -eq $approvedUnits[0].suggestedZhTwExpression
+        }
         if (($finalHasZhTw -and -not (Test-LocalizationExecutionSupportedValue $outputRow['zh-tw'])) -or
-            (-not $finalHasZhTw -and -not $localizedSource -and -not $generatedUntranslated)) {
+            (-not $finalHasZhTw -and -not $localizedSource -and -not $generatedUntranslated -and -not $preserveNew)) {
             throw "execution_survival_failed:$($unit.key)"
         }
-        if ($decision.action -ceq 'AI_REQUIRED') {
+        if ($preserveNew) {
+            if (($null -eq $unit.zhTwExpression) -ne ($null -eq $outputUnit.zhTwExpression) -or
+                ($null -ne $unit.zhTwExpression -and
+                    -not [string]::Equals([string]$unit.zhTwExpression.raw, [string]$outputUnit.zhTwExpression.raw, [StringComparison]::Ordinal)) -or
+                -not (Test-LocalizationExecutionRowsEqual $unit.executionValues $outputValues 'zh-tw') -or
+                -not (Test-LocalizationExecutionFinalRowsEqual $unit.executionValues $outputValues 'zh-tw')) {
+                throw "execution_survival_failed:$($unit.key)"
+            }
+        }
+        elseif ($decision.action -ceq 'AI_REQUIRED') {
             $approvedExpression = $null
             if ($null -ne $Workset) {
-                $approvedUnits = @($Workset.units | Where-Object { [string]::Equals([string]$_.unitId, [string]$id, [StringComparison]::Ordinal) })
-                if ($approvedUnits.Count -ne 1 -or
-                    [string]$approvedUnits[0].action -cne 'AI_REQUIRED' -or
-                    [string]$approvedUnits[0].reviewStatus -cne 'approved' -or
+                if ([string]$approvedUnits[0].reviewStatus -cne 'approved' -or
                     [string]::IsNullOrWhiteSpace([string]$approvedUnits[0].suggestedZhTwExpression)) {
                     throw "execution_survival_failed:$($unit.key)"
                 }
-                $approvedExpression = [string]$approvedUnits[0].suggestedZhTwExpression
+                $approvedExpression = ConvertTo-NewlineStyle -Text ([string]$approvedUnits[0].suggestedZhTwExpression) -NewlineStyle ([string]$Workset.new.newline)
             }
             else {
                 if ($null -ne $outputUnit.zhTwExpression) { $approvedExpression = [string]$outputUnit.zhTwExpression.raw }

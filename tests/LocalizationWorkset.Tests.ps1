@@ -2435,6 +2435,79 @@ Describe 'Execution proof workset and independent receipt' -Tag 'ExecutionRuntim
     }
     BeforeEach { Set-LocalizationExecutionTestContext -Engine $fixtureEngine -Pin $null }
 
+    It 'InterT743Fix17F1_Preserves execution-proven NEW bytes with <Translation>' -TestCases @(
+        @{ Translation='an upstream translation'; ZhTw=', ["zh-tw"]="upstream"' }
+        @{ Translation='no upstream translation'; ZhTw='' }
+    ) {
+        $old = 'return {entry={en="Old"}}'
+        $new = 'local text=require("scripts/utilities/ui/text"); return {entry={en="New"' + $ZhTw + '}}'
+        $fixture = New-ExecutionFixture -OldSource $old -NewSource $new
+        (& "$scripts/New-LocalizationWorkset.ps1" @fixture @runtime -PassThru).outcome | Should -BeExactly 'ready'
+        $work = Get-Content -Raw $fixture.OutputPath | ConvertFrom-Json -AsHashtable
+        $work.new.coverage.executionProof.outputSha256 | Should -Match '^[a-f0-9]{64}$'
+        $unit = $work.units | Where-Object key -CEQ entry
+        $unit.action | Should -BeExactly 'AI_REQUIRED'
+        $unit.reviewStatus = 'preserved'
+        $unit.suggestedZhTwExpression = $null
+        $work | ConvertTo-Json -Depth 40 | Set-Content -LiteralPath $fixture.OutputPath -Encoding utf8
+        $merged = Join-Path $fixture.StagingModPath 'Spec_localization.lua'
+        $raw = Join-Path (Split-Path -Parent $fixture.OutputPath) 'new.lua'
+        Copy-Item -LiteralPath $merged -Destination $raw
+        (& "$scripts/Apply-LocalizationWorkset.ps1" -WorksetPath $fixture.OutputPath @runtime -PassThru).result | Should -BeExactly 'passed'
+        [Convert]::ToBase64String([IO.File]::ReadAllBytes($merged)) | Should -BeExactly ([Convert]::ToBase64String([IO.File]::ReadAllBytes($raw)))
+        $receipt = @{ WorksetPath=$fixture.OutputPath; NewPath=$raw; MergedPath=$merged; RepositoryRoot=$fixture.RepositoryRoot
+            ExpectedBaseOid=$fixture.BaseOid; ExpectedModRelativePath=$fixture.ModRelativePath }
+        (& "$scripts/Test-LocalizationWorksetReceipt.ps1" @receipt @runtime -PassThru).result | Should -BeExactly 'passed'
+    }
+
+    It 'InterT743Fix17F1_Rejects preserved review with a non-null suggestion' {
+        $old = 'return {entry={en="Old"}}'
+        $new = 'local text=require("scripts/utilities/ui/text"); return {entry={en="New", ["zh-tw"]="upstream"}}'
+        $fixture = New-ExecutionFixture -OldSource $old -NewSource $new
+        (& "$scripts/New-LocalizationWorkset.ps1" @fixture @runtime -PassThru).outcome | Should -BeExactly 'ready'
+        $work = Get-Content -Raw $fixture.OutputPath | ConvertFrom-Json -AsHashtable
+        $unit = $work.units | Where-Object key -CEQ entry
+        $unit.reviewStatus = 'preserved'
+        $unit.suggestedZhTwExpression = '"replacement"'
+        $work | ConvertTo-Json -Depth 40 | Set-Content -LiteralPath $fixture.OutputPath -Encoding utf8
+        { & "$scripts/Apply-LocalizationWorkset.ps1" -WorksetPath $fixture.OutputPath @runtime -PassThru } |
+            Should -Throw '*AI_REQUIRED localization unit is not approved*'
+    }
+
+    It 'InterT743Fix17F2_Normalizes <NewStyle> NEW with <SuggestionStyle> approved expression' -TestCases @(
+        @{ NewStyle='crlf'; SuggestionStyle='lf'; Newline="`r`n"; SuggestionNewline="`n" }
+        @{ NewStyle='lf'; SuggestionStyle='crlf'; Newline="`n"; SuggestionNewline="`r`n" }
+        @{ NewStyle='crlf'; SuggestionStyle='single-line'; Newline="`r`n"; SuggestionNewline=' ' }
+    ) {
+        $old = 'return {entry={en="Old"}}'
+        $new = ('local text=require("scripts/utilities/ui/text");' + "`n" + 'return {entry={en=("New " ..' + "`n" + '"source"), ["zh-tw"]="upstream"}}' + "`n").Replace("`n", $Newline)
+        $expression = '("translated " ..' + $SuggestionNewline + '"text")'
+        $fixture = New-ExecutionFixture -OldSource $old -NewSource $new
+        (& "$scripts/New-LocalizationWorkset.ps1" @fixture @runtime -PassThru).outcome | Should -BeExactly 'ready'
+        $work = Get-Content -Raw $fixture.OutputPath | ConvertFrom-Json -AsHashtable
+        $work.new.newline | Should -BeExactly $NewStyle
+        $work.new.coverage.executionProof.outputSha256 | Should -Match '^[a-f0-9]{64}$'
+        $unit = $work.units | Where-Object key -CEQ entry
+        $unit.action | Should -BeExactly 'AI_REQUIRED'
+        $unit.reviewStatus = 'approved'
+        $unit.suggestedZhTwExpression = $expression
+        $work | ConvertTo-Json -Depth 40 | Set-Content -LiteralPath $fixture.OutputPath -Encoding utf8
+        $merged = Join-Path $fixture.StagingModPath 'Spec_localization.lua'
+        $raw = Join-Path (Split-Path -Parent $fixture.OutputPath) 'new.lua'
+        Copy-Item -LiteralPath $merged -Destination $raw
+        (& "$scripts/Apply-LocalizationWorkset.ps1" -WorksetPath $fixture.OutputPath @runtime -PassThru).result | Should -BeExactly 'passed'
+        $expected = $expression.Replace("`r`n", "`n").Replace("`n", $Newline)
+        [IO.File]::ReadAllText($merged).Contains($expected) | Should -BeTrue
+        $receipt = @{ WorksetPath=$fixture.OutputPath; NewPath=$raw; MergedPath=$merged; RepositoryRoot=$fixture.RepositoryRoot
+            ExpectedBaseOid=$fixture.BaseOid; ExpectedModRelativePath=$fixture.ModRelativePath }
+        (& "$scripts/Test-LocalizationWorksetReceipt.ps1" @receipt @runtime -PassThru).result | Should -BeExactly 'passed'
+        $executionRuntime = $runtime.Clone()
+        if ($executionRuntime.ContainsKey('SyntaxCompilerForTest')) { $executionRuntime.Remove('SyntaxCompilerForTest') }
+        $executed = Invoke-LuaLocalizationExecution -Bytes ([IO.File]::ReadAllBytes($merged)) @executionRuntime
+        $executed.succeeded | Should -BeTrue
+        $executed.output.units['return/entry']['zh-tw'] | Should -BeExactly 'translated text'
+    }
+
     It 'InterT743Fix9F3_Apply rejects a changed <Provider> key' -TestCases @(
         @{Provider='mod with whitespace'; Call='mod : localize("mod_key")'; Wrong='mod : localize("wrong_key")'}
         @{Provider='TextUtils'; Call='TextUtils.localize_to_upper("orbit")'; Wrong='TextUtils.localize_to_upper("wrong_key")'}

@@ -3506,7 +3506,7 @@ return loc
         $new.doc.Contains('executionProof') | Should -BeTrue
         $translated = 'string.upper(mod:localize("loc_x")) .. " translated"'
         $output = Read-ExecutionSource ($prefix + 'return {entry={en="source",["zh-tw"]=' + $translated + '}}')
-        $approval = [ordered]@{ units=@([ordered]@{ unitId=$new.doc.units[0].unitId; action='AI_REQUIRED';
+        $approval = [ordered]@{ new=[ordered]@{newline=$new.doc.newline}; units=@([ordered]@{ unitId=$new.doc.units[0].unitId; action='AI_REQUIRED';
             reviewStatus='approved'; suggestedZhTwExpression=$translated }) }
         { Assert-LocalizationExecutionOutput $old.doc $new.doc $output.doc $output.bytes $null @runtime -Workset $approval } |
             Should -Throw '*execution_survival_failed:*entry*'
@@ -3969,7 +3969,7 @@ return loc
         $old = Read-ExecutionSource 'return {entry={en="source"}}'
         $new = Read-ExecutionSource 'local text=require("scripts/utilities/ui/text"); return {entry={en="source"}}'
         Set-LocalizationExecutionPair $old.doc $new.doc $old.bytes $new.bytes $null @runtime
-        $approved = [ordered]@{ units=@([ordered]@{ unitId=$new.doc.units[0].unitId; action='AI_REQUIRED';
+        $approved = [ordered]@{ new=[ordered]@{newline=$new.doc.newline}; units=@([ordered]@{ unitId=$new.doc.units[0].unitId; action='AI_REQUIRED';
             reviewStatus='approved'; suggestedZhTwExpression='Localize("loc_x") .. "字面"' }) }
         $source = 'local text=require("scripts/utilities/ui/text"); local original=Localize; ' +
             'local function Localize(k) return original("loc_other") end; ' +
@@ -3981,14 +3981,14 @@ return loc
         $gameOld = Read-ExecutionSource 'local InputUtils=require("scripts/managers/input/input_utils"); return {entry={en="source"}}'
         $gameNew = Read-ExecutionSource 'local InputUtils=require("scripts/managers/input/input_utils"); local x=1; return {entry={en="source"}}'
         Set-LocalizationExecutionPair $gameOld.doc $gameNew.doc $gameOld.bytes $gameNew.bytes $null @gameSourceRuntime
-        $gameApproved = [ordered]@{ units=@([ordered]@{ unitId=$gameNew.doc.units[0].unitId; action='AI_REQUIRED';
+        $gameApproved = [ordered]@{ new=[ordered]@{newline=$gameNew.doc.newline}; units=@([ordered]@{ unitId=$gameNew.doc.units[0].unitId; action='AI_REQUIRED';
             reviewStatus='approved'; suggestedZhTwExpression='Localize("loc_x") .. "字面"' }) }
         $gameOutput = Read-ExecutionSource 'local InputUtils=require("scripts/managers/input/input_utils"); local x=1; return {entry={en="source",["zh-tw"]=Localize("loc_x") .. "字面"}}'
         { Assert-LocalizationExecutionOutput $gameOld.doc $gameNew.doc $gameOutput.doc $gameOutput.bytes $null @gameSourceRuntime -Workset $gameApproved } |
             Should -Not -Throw
 
         $fakeMod = Read-ExecutionSource 'local mod={localize=function(self,k) return "偽造" end}; return {entry={en="source",["zh-tw"]=mod:localize("loc_x") .. "字面"}}'
-        $modApproval = [ordered]@{ units=@([ordered]@{ unitId=$new.doc.units[0].unitId; action='AI_REQUIRED';
+        $modApproval = [ordered]@{ new=[ordered]@{newline=$new.doc.newline}; units=@([ordered]@{ unitId=$new.doc.units[0].unitId; action='AI_REQUIRED';
             reviewStatus='approved'; suggestedZhTwExpression='mod:localize("loc_x") .. "字面"' }) }
         { Assert-LocalizationExecutionOutput $old.doc $new.doc $fakeMod.doc $fakeMod.bytes $null @runtime -Workset $modApproval } |
             Should -Throw '*execution_survival_failed:*entry*'
@@ -4740,17 +4740,64 @@ return loc
 '@
         $output = Read-ExecutionSource $outputSource
         $approvedUnit = [ordered]@{ unitId=$new.doc.units[0].unitId; action='AI_REQUIRED'; reviewStatus='approved'; suggestedZhTwExpression='"新建構翻譯"' }
-        $approvedWorkset = [ordered]@{ units=@($approvedUnit) }
+        $approvedWorkset = [ordered]@{ new=[ordered]@{newline=$new.doc.newline}; units=@($approvedUnit) }
         { Assert-LocalizationExecutionOutput $old.doc $new.doc $output.doc $output.bytes $null @gameSourceRuntime -Workset $approvedWorkset } |
             Should -Not -Throw
 
-        $wrongApproval = [ordered]@{ units=@([ordered]@{ unitId=$new.doc.units[0].unitId; action='AI_REQUIRED'; reviewStatus='approved'; suggestedZhTwExpression='"錯誤建構譯文"' }) }
+        $wrongApproval = [ordered]@{ new=[ordered]@{newline=$new.doc.newline}; units=@([ordered]@{ unitId=$new.doc.units[0].unitId; action='AI_REQUIRED'; reviewStatus='approved'; suggestedZhTwExpression='"錯誤建構譯文"' }) }
         { Assert-LocalizationExecutionOutput $old.doc $new.doc $output.doc $output.bytes $null @gameSourceRuntime -Workset $wrongApproval } |
             Should -Throw '*execution_survival_failed:entry*'
 
         $wrongOutputSource = $outputSource.Replace('New final', 'Wrong final')
         $wrongOutput = Read-ExecutionSource $wrongOutputSource
         { Assert-LocalizationExecutionOutput $old.doc $new.doc $wrongOutput.doc $wrongOutput.bytes $null @gameSourceRuntime -Workset $approvedWorkset } |
+            Should -Throw '*execution_survival_failed:entry*'
+    }
+
+    # Compare raw source, construction and final evidence for preserved AI_REQUIRED units.
+    It 'InterT743Fix17F1_Rejects changed preserved expressions and execution values' {
+        $oldSource = 'local InputUtils=require("scripts/managers/input/input_utils"); local loc={entry={en="Old",["zh-tw"]="upstream"}}; for _,v in pairs(loc) do v["zh-tw"]="final" end; return loc'
+        $newSource = $oldSource.Replace('en="Old"', 'en="New"')
+        $old = Read-ExecutionSource $oldSource
+        $new = Read-ExecutionSource $newSource
+        Set-LocalizationExecutionPair $old.doc $new.doc $old.bytes $new.bytes $null @gameSourceRuntime
+        $new.doc.executionProof | Should -Not -BeNullOrEmpty
+        (Get-LocalizationExecutionDecision $old.doc.units[0] $new.doc.units[0]).action | Should -BeExactly 'AI_REQUIRED'
+        $review = [ordered]@{ new=[ordered]@{newline=$new.doc.newline}; units=@([ordered]@{
+            unitId=$new.doc.units[0].unitId; action='AI_REQUIRED'; reviewStatus='preserved'; suggestedZhTwExpression=$null
+        }) }
+        $output = Read-ExecutionSource $newSource
+        { Assert-LocalizationExecutionOutput $old.doc $new.doc $output.doc $output.bytes $null @gameSourceRuntime -Workset $review } |
+            Should -Not -Throw
+
+        # The expression evaluates identically; only the raw upstream bytes changed.
+        $differentExpression = Read-ExecutionSource ($newSource.Replace('["zh-tw"]="upstream"', '["zh-tw"]=("upstream")'))
+        { Assert-LocalizationExecutionOutput $old.doc $new.doc $differentExpression.doc $differentExpression.bytes $null @gameSourceRuntime -Workset $review } |
+            Should -Throw '*execution_survival_failed:entry*'
+
+        # The constructor is unchanged, but postprocessing changes its final value.
+        $differentFinal = Read-ExecutionSource ($newSource.Replace('v["zh-tw"]="final"', 'v["zh-tw"]="changed"'))
+        { Assert-LocalizationExecutionOutput $old.doc $new.doc $differentFinal.doc $differentFinal.bytes $null @gameSourceRuntime -Workset $review } |
+            Should -Throw '*execution_survival_failed:entry*'
+
+        # No constructor expression can still have a final postprocessed value.
+        $withoutExpressionSource = $newSource.Replace('en="New",["zh-tw"]="upstream"', 'en="New"')
+        $withoutExpression = Read-ExecutionSource $withoutExpressionSource
+        Set-LocalizationExecutionPair $old.doc $withoutExpression.doc $old.bytes $withoutExpression.bytes $null @gameSourceRuntime
+        $review.units[0].unitId = $withoutExpression.doc.units[0].unitId
+        $outputWithoutExpression = Read-ExecutionSource $withoutExpressionSource
+        { Assert-LocalizationExecutionOutput $old.doc $withoutExpression.doc $outputWithoutExpression.doc $outputWithoutExpression.bytes $null @gameSourceRuntime -Workset $review } |
+            Should -Not -Throw
+        $addedExpression = Read-ExecutionSource $newSource
+        { Assert-LocalizationExecutionOutput $old.doc $withoutExpression.doc $addedExpression.doc $addedExpression.bytes $null @gameSourceRuntime -Workset $review } |
+            Should -Throw '*execution_survival_failed:entry*'
+        $differentFinalWithoutExpression = Read-ExecutionSource ($withoutExpressionSource.Replace('v["zh-tw"]="final"', 'v["zh-tw"]="changed"'))
+        { Assert-LocalizationExecutionOutput $old.doc $withoutExpression.doc $differentFinalWithoutExpression.doc $differentFinalWithoutExpression.bytes $null @gameSourceRuntime -Workset $review } |
+            Should -Throw '*execution_survival_failed:entry*'
+
+        $review.units[0].unitId = $new.doc.units[0].unitId
+        $review.units[0].suggestedZhTwExpression = '"replacement"'
+        { Assert-LocalizationExecutionOutput $old.doc $new.doc $output.doc $output.bytes $null @gameSourceRuntime -Workset $review } |
             Should -Throw '*execution_survival_failed:entry*'
     }
 
