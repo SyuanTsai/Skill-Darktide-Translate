@@ -82,9 +82,7 @@ if ($SelfTest) {
     function Run-GameSourceLua([string] $Source, [string] $Root = $gameSourceRoot,
         [Collections.IDictionary] $Pin = $gameSourcePin) {
         Set-LocalizationExecutionTestContext -Pin $Pin
-        Invoke-LuaLocalizationExecution -Bytes ([Text.Encoding]::UTF8.GetBytes($Source)) `
-            -LuaJitPath $runtime.LuaJitPath -LuaJitReceiptPath $runtime.LuaJitReceiptPath `
-            -GameSourceRoot $Root
+        Invoke-LuaLocalizationExecution -Bytes ([Text.Encoding]::UTF8.GetBytes($Source)) -LuaJitPath $runtime.LuaJitPath -LuaJitReceiptPath $runtime.LuaJitReceiptPath -GameSourceRoot $Root
     }
     $script:syntheticGameSourceRoots = [Collections.Generic.List[string]]::new()
     function New-SyntheticGameSourceRoot([Collections.IDictionary] $Modules) {
@@ -424,8 +422,7 @@ if ($SelfTest) {
             }.GetNewClosure()
             Set-LocalizationExecutionTestContext -Pin $pin -Engine $oldEngine
             $oldRun = Invoke-LuaLocalizationExecution -Bytes ([Text.Encoding]::UTF8.GetBytes(
-                'local a=require("scripts/testmods/freeze_fix8"); a.nested_return_restore(); return {entry={en="ok"}}')) `
-                -GameSourceRoot $gameSourceRoot @runtime
+                'local a=require("scripts/testmods/freeze_fix8"); a.nested_return_restore(); return {entry={en="ok"}}')) -GameSourceRoot $gameSourceRoot @runtime
             Assert-RuntimeBeExactly ($oldRun.succeeded) $true
         } finally {
             Remove-Item -LiteralPath $oldDriver -Force -ErrorAction SilentlyContinue
@@ -541,8 +538,7 @@ return {entry={en="ok"}}
         Assert-RuntimeBeExactly ($valid.succeeded) $true
         Assert-RuntimeBeExactly ($valid.output.units['return/entry'].en) 'changed'
         Set-LocalizationExecutionTestContext -Pin $harness.pin -VerifyPureCalls
-        $verified = Invoke-LuaLocalizationExecution -Bytes ([Text.Encoding]::UTF8.GetBytes($source)) `
-            -GameSourceRoot $harness.root @runtime
+        $verified = Invoke-LuaLocalizationExecution -Bytes ([Text.Encoding]::UTF8.GetBytes($source)) -GameSourceRoot $harness.root @runtime
         Assert-RuntimeBeExactly ($verified.succeeded) $false
         Assert-RuntimeBeExactly ($verified.blockers[0].code) 'execution_game_data_mutated'
         Assert-RuntimeBeExactly ($verified.selfTestEvidence.pureMutations) 1L

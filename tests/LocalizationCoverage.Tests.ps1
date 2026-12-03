@@ -3025,8 +3025,7 @@ Describe 'Localization execution cross-checks' -Tag 'ExecutionRuntime' {
         }
         $fixtureEngine = $null
         if (-not $ExecutionTestRuntime -or $null -ne $ExecutionFixtureRecords) {
-            $fixtureEngine = New-LocalizationExecutionFixtureEngine -FixtureDirectory "$PSScriptRoot/fixtures/localization-execution" `
-                -Runtime $ExecutionTestRuntime -Records $ExecutionFixtureRecords
+            $fixtureEngine = New-LocalizationExecutionFixtureEngine -FixtureDirectory "$PSScriptRoot/fixtures/localization-execution" -Runtime $ExecutionTestRuntime -Records $ExecutionFixtureRecords
         }
         if ($runtime.ContainsKey('ExecutionEngineForTest')) { $runtime.Remove('ExecutionEngineForTest') }
         $executionTranslationRepositoryTemplate = Join-Path $TestDrive 'execution-translation-template'
@@ -4899,9 +4898,7 @@ return loc
         $rows = [Collections.Generic.Dictionary[string,object]]::new([StringComparer]::Ordinal)
         $old = [ordered]@{ generated=$oldGenerated; generatedWrites=@('return/entry'); rows=$rows }
         $new = [ordered]@{ generated=$newGenerated; generatedWrites=@('return/entry'); rows=$rows }
-        Test-LocalizationExecutionRowsEqual `
-            ([ordered]@{ final=[ordered]@{ en='1' }; construction=[ordered]@{ en='1' } }) `
-            ([ordered]@{ final=[ordered]@{ en=1 }; construction=[ordered]@{ en=1 } }) 'en' | Should -BeFalse
+        Test-LocalizationExecutionRowsEqual ([ordered]@{ final=[ordered]@{ en='1' }; construction=[ordered]@{ en='1' } }) ([ordered]@{ final=[ordered]@{ en=1 }; construction=[ordered]@{ en=1 } }) 'en' | Should -BeFalse
         $module = Get-Module LocalizationCoverage
         { & $module { param($OldInfo, $NewInfo) Assert-GeneratedExecutionPair $OldInfo $NewInfo } $old $new } |
             Should -Throw '*execution_unit_without_static_location:entry*'

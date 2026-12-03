@@ -1828,7 +1828,7 @@ local function run()
         traceGameCalls = enabled
     end)
     -- LuaJIT with a nonzero count omits return events unless line tracing is
-    -- enabled as well. Ignore line events while retaining the count budget.
+    -- enabled as well. Line events are skipped; the instruction count budget still applies.
     debug.sethook(executionHook, "crl", 10000)
     if gameEnabled then
         for _, path in ipairs(preloadPaths) do loadGameModule(path, path, false) end

@@ -2405,8 +2405,7 @@ Describe 'Execution proof workset and independent receipt' -Tag 'ExecutionRuntim
         }
         $fixtureEngine = $null
         if (-not $ExecutionTestRuntime -or $null -ne $ExecutionFixtureRecords) {
-            $fixtureEngine = New-LocalizationExecutionFixtureEngine -FixtureDirectory "$PSScriptRoot/fixtures/localization-execution" `
-                -Runtime $ExecutionTestRuntime -Records $ExecutionFixtureRecords
+            $fixtureEngine = New-LocalizationExecutionFixtureEngine -FixtureDirectory "$PSScriptRoot/fixtures/localization-execution" -Runtime $ExecutionTestRuntime -Records $ExecutionFixtureRecords
         }
         if ($runtime.ContainsKey('ExecutionEngineForTest')) { $runtime.Remove('ExecutionEngineForTest') }
         $scripts = "$PSScriptRoot/../skills/auto-update-darktide-mod/scripts"
@@ -2513,8 +2512,7 @@ Describe 'Execution proof workset and independent receipt' -Tag 'ExecutionRuntim
         @{Provider='TextUtils'; Call='TextUtils.localize_to_upper("orbit")'; Wrong='TextUtils.localize_to_upper("wrong_key")'}
     ) {
         $prefix = 'local mod=get_mod("fixture"); if not mod then return end; local TextUtils=require("scripts/utilities/ui/text"); '
-        $fixture = New-ExecutionFixture -OldSource ($prefix + 'return {entry={en="Old"}}') `
-            -NewSource ($prefix + 'return {entry={en=' + $Call + ' .. " source"}}')
+        $fixture = New-ExecutionFixture -OldSource ($prefix + 'return {entry={en="Old"}}') -NewSource ($prefix + 'return {entry={en=' + $Call + ' .. " source"}}')
         (& "$scripts/New-LocalizationWorkset.ps1" @fixture @runtime -PassThru).outcome | Should -BeExactly 'ready'
         $work = Get-Content -LiteralPath $fixture.OutputPath -Raw | ConvertFrom-Json -AsHashtable
         $unit = $work.units | Where-Object key -CEQ entry
@@ -2530,8 +2528,7 @@ Describe 'Execution proof workset and independent receipt' -Tag 'ExecutionRuntim
         @{Provider='TextUtils'; Call='TextUtils.localize_to_upper("orbit")'; Wrong='TextUtils.localize_to_upper("wrong_key")'}
     ) {
         $prefix = 'local mod=get_mod("fixture"); if not mod then return end; local TextUtils=require("scripts/utilities/ui/text"); '
-        $fixture = New-ExecutionFixture -OldSource ($prefix + 'return {entry={en="Old"}}') `
-            -NewSource ($prefix + 'return {entry={en=' + $Call + ' .. " source"}}')
+        $fixture = New-ExecutionFixture -OldSource ($prefix + 'return {entry={en="Old"}}') -NewSource ($prefix + 'return {entry={en=' + $Call + ' .. " source"}}')
         (& "$scripts/New-LocalizationWorkset.ps1" @fixture @runtime -PassThru).outcome | Should -BeExactly 'ready'
         $work = Get-Content -LiteralPath $fixture.OutputPath -Raw | ConvertFrom-Json -AsHashtable
         $unit = $work.units | Where-Object key -CEQ entry
@@ -2581,8 +2578,7 @@ Describe 'Execution proof workset and independent receipt' -Tag 'ExecutionRuntim
 
     It 'InterT743Fix9F1_Apply rejects an unprovable approved mod expression' {
         $prefix = 'local mod=get_mod("fixture"); if not mod then return end; '
-        $fixture = New-ExecutionFixture -OldSource ($prefix + 'return {entry={en="old"}}') `
-            -NewSource ($prefix + 'return {entry={en=mod:localize("loc_x") .. " source"}}')
+        $fixture = New-ExecutionFixture -OldSource ($prefix + 'return {entry={en="old"}}') -NewSource ($prefix + 'return {entry={en=mod:localize("loc_x") .. " source"}}')
         (& "$scripts/New-LocalizationWorkset.ps1" @fixture @runtime -PassThru).outcome | Should -BeExactly 'ready'
         $work = Get-Content -LiteralPath $fixture.OutputPath -Raw | ConvertFrom-Json -AsHashtable
         $unit = $work.units | Where-Object key -CEQ entry
