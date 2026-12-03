@@ -1401,6 +1401,11 @@ function ConvertTo-NewlineStyle {
     $normalized
 }
 
+function Get-LocalizationApprovedExpressionText {
+    param([string] $Text, [string] $NewlineStyle)
+    (ConvertTo-NewlineStyle -Text $Text -NewlineStyle $NewlineStyle).Trim()
+}
+
 function Test-SafeLuaExpression {
     param([string] $Expression, [scriptblock] $HeartbeatAction, [scriptblock] $SyntaxCompilerForTest, [string] $LuaJitPath, [string] $LuaJitReceiptPath)
     if ([string]::IsNullOrWhiteSpace($Expression)) { throw 'Approved zh-tw expression cannot be empty.' }
@@ -1591,8 +1596,8 @@ function Get-LocalizationWorksetApplyPlan {
         elseif ([string]::Equals($action, 'AI_REQUIRED')) {
             if ([string]::Equals([string]$unit.reviewStatus, 'preserved') -and $null -eq $unit.suggestedZhTwExpression) { continue }
             if (-not [string]::Equals([string]$unit.reviewStatus, 'approved')) { throw ('AI_REQUIRED localization unit is not approved: {0}' -f ([string]$unit.unitId)) }
-            $normalizedExpression = ConvertTo-NewlineStyle -Text ([string]$unit.suggestedZhTwExpression) -NewlineStyle ([string]$workset.new.newline)
-            $target = Test-SafeLuaExpression -Expression $normalizedExpression -HeartbeatAction $HeartbeatAction -SyntaxCompilerForTest $SyntaxCompilerForTest -LuaJitPath $LuaJitPath -LuaJitReceiptPath $LuaJitReceiptPath
+            $approvedExpression = Get-LocalizationApprovedExpressionText -Text ([string]$unit.suggestedZhTwExpression) -NewlineStyle ([string]$workset.new.newline)
+            $target = Test-SafeLuaExpression -Expression $approvedExpression -HeartbeatAction $HeartbeatAction -SyntaxCompilerForTest $SyntaxCompilerForTest -LuaJitPath $LuaJitPath -LuaJitReceiptPath $LuaJitReceiptPath
             if ((Test-LuaModLocalizeCall $target.raw) -and
                 (Get-LuaExecutionProvenValue $target.raw) -isnot [Collections.IDictionary]) {
                 throw ('AI_REQUIRED localization expression has an unproven mod:localize call: {0}' -f ([string]$unit.unitId))
@@ -1686,7 +1691,7 @@ function Assert-LocalizationWorksetApplyPlan {
     }
 }
 
-Export-ModuleMember -Function ConvertTo-NewlineStyle, Get-LocalizationWorksetApplyPlan, Assert-LocalizationWorksetApplyPlan, Get-LocalizationWorksetLegacyInput,
+Export-ModuleMember -Function ConvertTo-NewlineStyle, Get-LocalizationApprovedExpressionText, Get-LocalizationWorksetApplyPlan, Assert-LocalizationWorksetApplyPlan, Get-LocalizationWorksetLegacyInput,
     Get-LocalizationWorksetRawNewArchivePath,
     Get-ImmutableWorksetContractSha256, Get-LocalizationTranslationBinding, Get-LocalizationGitBlobBytes,
     Test-LocalizationExecutionSupportedValue, Test-LocalizationExecutionValueEqual, Test-LocalizationExecutionRowsEqual, Test-LocalizationExecutionFinalRowsEqual, Get-LocalizationExecutionDecision, Get-UnitSnapshotJson, Assert-LocalizationTranslationBinding, Assert-LocalizationDocumentMetadata,

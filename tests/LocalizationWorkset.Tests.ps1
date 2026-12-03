@@ -2434,6 +2434,29 @@ Describe 'Execution proof workset and independent receipt' -Tag 'ExecutionRuntim
     }
     BeforeEach { Set-LocalizationExecutionTestContext -Engine $fixtureEngine -Pin $null }
 
+    It 'InterT743Fix18_Shared approved text matches the legacy validated raw bytes' -TestCases @(
+        @{ Style='lf'; Expression=('  ("first" ..' + "`r`n" + '"second")' + "`n") }
+        @{ Style='crlf'; Expression=([string][char]0x00a0 + '("first" ..' + "`n" + '"second")' + "`r`n") }
+        @{ Style='lf'; Expression=("`t" + '"單行"' + "`r`n") }
+        @{ Style='crlf'; Expression=('"literal"') }
+    ) {
+        $contract = Get-Module LocalizationWorksetContract | Select-Object -First 1
+        $legacy = & $contract {
+            param($Text, $Style)
+            $normalized = ConvertTo-NewlineStyle -Text $Text -NewlineStyle $Style
+            Test-SafeLuaExpression -Expression $normalized -SyntaxCompilerForTest { 'valid' }
+        } $Expression $Style
+        $shared = Get-LocalizationApprovedExpressionText -Text $Expression -NewlineStyle $Style
+        $validated = & $contract {
+            param($Text)
+            Test-SafeLuaExpression -Expression $Text -SyntaxCompilerForTest { 'valid' }
+        } $shared
+        $utf8 = [Text.UTF8Encoding]::new($false, $true)
+        [Convert]::ToBase64String($utf8.GetBytes($shared)) | Should -BeExactly ([Convert]::ToBase64String($utf8.GetBytes($legacy.raw)))
+        [Convert]::ToBase64String($utf8.GetBytes($validated.raw)) | Should -BeExactly ([Convert]::ToBase64String($utf8.GetBytes($legacy.raw)))
+        $validated.canonical | Should -BeExactly $legacy.canonical
+    }
+
     It 'InterT743Fix17F1_Preserves execution-proven NEW bytes with <Translation>' -TestCases @(
         @{ Translation='an upstream translation'; ZhTw=', ["zh-tw"]="upstream"' }
         @{ Translation='no upstream translation'; ZhTw='' }
@@ -2497,6 +2520,39 @@ Describe 'Execution proof workset and independent receipt' -Tag 'ExecutionRuntim
         (& "$scripts/Apply-LocalizationWorkset.ps1" -WorksetPath $fixture.OutputPath @runtime -PassThru).result | Should -BeExactly 'passed'
         $expected = $expression.Replace("`r`n", "`n").Replace("`n", $Newline)
         [IO.File]::ReadAllText($merged).Contains($expected) | Should -BeTrue
+        $receipt = @{ WorksetPath=$fixture.OutputPath; NewPath=$raw; MergedPath=$merged; RepositoryRoot=$fixture.RepositoryRoot
+            ExpectedBaseOid=$fixture.BaseOid; ExpectedModRelativePath=$fixture.ModRelativePath }
+        (& "$scripts/Test-LocalizationWorksetReceipt.ps1" @receipt @runtime -PassThru).result | Should -BeExactly 'passed'
+        $executionRuntime = $runtime.Clone()
+        if ($executionRuntime.ContainsKey('SyntaxCompilerForTest')) { $executionRuntime.Remove('SyntaxCompilerForTest') }
+        $executed = Invoke-LuaLocalizationExecution -Bytes ([IO.File]::ReadAllBytes($merged)) @executionRuntime
+        $executed.succeeded | Should -BeTrue
+        $executed.output.units['return/entry']['zh-tw'] | Should -BeExactly 'translated text'
+    }
+
+    It 'InterT743Fix18_Trimmed <Whitespace> suggestion survives <NewStyle> NEW' -TestCases @(
+        @{ NewStyle='lf'; Newline="`n"; Whitespace='trailing LF'; Prefix=''; Suffix="`n" }
+        @{ NewStyle='lf'; Newline="`n"; Whitespace='leading space'; Prefix='  '; Suffix='' }
+        @{ NewStyle='crlf'; Newline="`r`n"; Whitespace='trailing CRLF'; Prefix=''; Suffix="`r`n" }
+        @{ NewStyle='crlf'; Newline="`r`n"; Whitespace='leading space'; Prefix='  '; Suffix='' }
+    ) {
+        $old = 'return {entry={en="Old"}}'
+        $new = ('local text=require("scripts/utilities/ui/text");' + "`n" + 'return {entry={en=("New " ..' + "`n" + '"source"), ["zh-tw"]="upstream"}}' + "`n").Replace("`n", $Newline)
+        $expression = $Prefix + '("translated " ..' + $Newline + '"text")' + $Suffix
+        $fixture = New-ExecutionFixture -OldSource $old -NewSource $new
+        (& "$scripts/New-LocalizationWorkset.ps1" @fixture @runtime -PassThru).outcome | Should -BeExactly 'ready'
+        $work = Get-Content -Raw $fixture.OutputPath | ConvertFrom-Json -AsHashtable
+        $work.new.newline | Should -BeExactly $NewStyle
+        $unit = $work.units | Where-Object key -CEQ entry
+        $unit.action | Should -BeExactly 'AI_REQUIRED'
+        $unit.reviewStatus = 'approved'
+        $unit.suggestedZhTwExpression = $expression
+        $work | ConvertTo-Json -Depth 40 | Set-Content -LiteralPath $fixture.OutputPath -Encoding utf8
+        $merged = Join-Path $fixture.StagingModPath 'Spec_localization.lua'
+        $raw = Join-Path (Split-Path -Parent $fixture.OutputPath) 'new.lua'
+        Copy-Item -LiteralPath $merged -Destination $raw
+        (& "$scripts/Apply-LocalizationWorkset.ps1" -WorksetPath $fixture.OutputPath @runtime -PassThru).result | Should -BeExactly 'passed'
+        [IO.File]::ReadAllText($merged).Contains($expression.Trim()) | Should -BeTrue
         $receipt = @{ WorksetPath=$fixture.OutputPath; NewPath=$raw; MergedPath=$merged; RepositoryRoot=$fixture.RepositoryRoot
             ExpectedBaseOid=$fixture.BaseOid; ExpectedModRelativePath=$fixture.ModRelativePath }
         (& "$scripts/Test-LocalizationWorksetReceipt.ps1" @receipt @runtime -PassThru).result | Should -BeExactly 'passed'

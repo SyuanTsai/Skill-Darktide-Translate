@@ -501,7 +501,7 @@ function Assert-LocalizationExecutionOutput {
                     [string]::IsNullOrWhiteSpace([string]$approvedUnits[0].suggestedZhTwExpression)) {
                     throw "execution_survival_failed:$($unit.key)"
                 }
-                $approvedExpression = ConvertTo-NewlineStyle -Text ([string]$approvedUnits[0].suggestedZhTwExpression) -NewlineStyle ([string]$Workset.new.newline)
+                $approvedExpression = Get-LocalizationApprovedExpressionText -Text ([string]$approvedUnits[0].suggestedZhTwExpression) -NewlineStyle ([string]$Workset.new.newline)
             }
             else {
                 if ($null -ne $outputUnit.zhTwExpression) { $approvedExpression = [string]$outputUnit.zhTwExpression.raw }

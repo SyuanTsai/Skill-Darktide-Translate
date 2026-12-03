@@ -4753,6 +4753,26 @@ return loc
             Should -Throw '*execution_survival_failed:entry*'
     }
 
+    It 'InterT743Fix18_Rejects changed approved content even with matching boundary whitespace' {
+        $oldSource = 'local InputUtils=require("scripts/managers/input/input_utils"); return {entry={en="Old",["zh-tw"]="upstream"}}' + "`n"
+        $newSource = $oldSource.Replace('en="Old"', 'en="New"')
+        $old = Read-ExecutionSource $oldSource
+        $new = Read-ExecutionSource $newSource
+        Set-LocalizationExecutionPair $old.doc $new.doc $old.bytes $new.bytes $null @gameSourceRuntime
+        (Get-LocalizationExecutionDecision $old.doc.units[0] $new.doc.units[0]).action | Should -BeExactly 'AI_REQUIRED'
+        $review = [ordered]@{ new=[ordered]@{newline=$new.doc.newline}; units=@([ordered]@{
+            unitId=$new.doc.units[0].unitId; action='AI_REQUIRED'; reviewStatus='approved'; suggestedZhTwExpression=('  "甲"' + "`n")
+        }) }
+        $differentContent = Read-ExecutionSource ($newSource.Replace('"upstream"', '"乙"'))
+        { Assert-LocalizationExecutionOutput $old.doc $new.doc $differentContent.doc $differentContent.bytes $null @gameSourceRuntime -Workset $review } |
+            Should -Throw '*execution_survival_failed:entry*'
+
+        # Equal execution values still cannot hide a different raw expression.
+        $differentRaw = Read-ExecutionSource ($newSource.Replace('"upstream"', '("甲")'))
+        { Assert-LocalizationExecutionOutput $old.doc $new.doc $differentRaw.doc $differentRaw.bytes $null @gameSourceRuntime -Workset $review } |
+            Should -Throw '*execution_survival_failed:entry*'
+    }
+
     # Compare raw source, construction and final evidence for preserved AI_REQUIRED units.
     It 'InterT743Fix17F1_Rejects changed preserved expressions and execution values' {
         $oldSource = 'local InputUtils=require("scripts/managers/input/input_utils"); local loc={entry={en="Old",["zh-tw"]="upstream"}}; for _,v in pairs(loc) do v["zh-tw"]="final" end; return loc'
