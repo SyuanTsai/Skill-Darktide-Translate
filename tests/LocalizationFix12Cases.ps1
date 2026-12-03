@@ -12,7 +12,15 @@ function Get-LocalizationFix12Cases {
     $error = 'M.inner=function() state.alpha=9; error(tostring(state.alpha),0) end; '
     $pcall = 'M.outer=function() local _,err=pcall(M.inner); state.alpha=1; return err end; return M'
     $probe = 'scripts/testmods/fix12_probe.lua'
+    $relay = 'scripts/testmods/fix13_relay.lua'
+    $helper = 'scripts/testmods/fix13_helper.lua'
     @(
+        @{ name='Fix13 F1 tail rawget tainted global'; modules=[ordered]@{ $writer='local p=rawget(_G,"Pad1"); COLORS_INITIALIZED=p and "present" or "absent"; return {}'; $reader='return {read=function() return rawget(_G,"COLORS_INITIALIZED") end}'; $relay='local r=require("scripts/testmods/fix12_reader"); local v=r.read(); return {}' }; source='require("scripts/testmods/fix12_writer"); require("scripts/testmods/fix13_relay"); return {entry={en="ok"}}'; code='execution_absent_engine_global'; key='Pad1' }
+        @{ name='Fix13 F1 tail tainted wrapped function'; modules=[ordered]@{ $writer='local p=rawget(_G,"Pad1"); FIX11_FUNCTION=function() return "no" end; return {}'; $reader='return {run=function(f) return f() end}'; $relay='local r=require("scripts/testmods/fix12_reader"); local f=FIX11_FUNCTION; local v=r.run(f); return {}' }; source='require("scripts/testmods/fix12_writer"); require("scripts/testmods/fix13_relay"); return {entry={en="ok"}}'; code='execution_absent_engine_global'; key='Pad1' }
+        @{ name='Fix13 F1 caught error restores loading reader'; modules=[ordered]@{ $reader='return {boom=function() error("expected",0) end}'; $relay='local r=require("scripts/testmods/fix12_reader"); local ok=pcall(r.boom); local v=rawget(_G,"Pad1"); return {}' }; source='require("scripts/testmods/fix13_relay"); return {entry={en="ok"}}'; success=$true; value='ok' }
+        @{ name='Fix13 F2 returned factory closure'; modules=[ordered]@{ $reader='return {make=function() return function() return rawget(_G,"Pad1") end end}'; $writer='local r=require("scripts/testmods/fix12_reader"); local fn=r.make(); local v=fn(); return {}' }; source='require("scripts/testmods/fix12_writer"); return {entry={en="ok"}}'; code='execution_absent_engine_global'; key='Pad1' }
+        @{ name='Fix13 F2 callback owned by loading module'; modules=[ordered]@{ $helper='return {apply=function(cb) return cb() end}'; $writer='local h=require("scripts/testmods/fix13_helper"); local v=h.apply(function() return rawget(_G,"Pad1") end); return {}' }; source='require("scripts/testmods/fix12_writer"); return {entry={en="ok"}}'; success=$true; value='ok' }
+        @{ name='Fix13 F2 similar source names remain distinct'; modules=[ordered]@{ 'scripts/testmods/fix13_a.lua'='return {make=function() return function() return rawget(_G,"Pad1") end end}'; 'scripts/testmods/fix13_a_extra.lua'='local a=require("scripts/testmods/fix13_a"); local f=a.make(); local v=f(); return {}' }; source='require("scripts/testmods/fix13_a_extra"); return {entry={en="ok"}}'; code='execution_absent_engine_global'; key='Pad1' }
         @{ name='F1 pcall unwind'; modules=[ordered]@{ $mut=($prefix+$error+$pcall) }; source=$source; code='execution_game_data_mutated' }
         @{ name='F1 runtime error unwind'; modules=[ordered]@{ $mut=($prefix+'M.inner=function() state.alpha=9; local n=nil; return n+1 end; '+$pcall) }; source=$source; code='execution_game_data_mutated' }
         @{ name='F1 error escapes wrapper'; modules=[ordered]@{ $mut=($prefix+$error+'M.outer=function() return M.inner() end; return M') }; source=$source; code='execution_game_data_mutated' }
@@ -69,9 +77,54 @@ function Get-LocalizationFix12Cases {
                 }
             }
         }
+        foreach ($case in @(Get-LocalizationFix13CapabilityCases)) { $case }
     )
 }
 
 function Set-LocalizationFix12Pin($Pin, $Case) {
     Set-LocalizationFix11Pin $Pin $Case
+}
+
+# The source-owner registry is trustworthy only while neither guest context can
+# create chunks, inspect or change execution environments, or access debug.
+# Assert the actual blocker code and key for every route and execution phase.
+function Get-LocalizationFix13CapabilityCases {
+    $probe = 'scripts/testmods/fix13_capability.lua'
+    foreach ($name in @('load','loadstring','loadfile','dofile','debug','debug.getinfo','debug.sethook','setfenv','getfenv','string.dump')) {
+        $parts = $name.Split('.')
+        $root = $parts[0]
+        $member = if ($parts.Count -gt 1) { '.' + $parts[1] } else { '' }
+        foreach ($context in @('main', 'game-load', 'game-call')) {
+            foreach ($route in @('direct', '_G', 'rawget', 'require')) {
+                $expression = switch ($route) {
+                    'direct' { $name }
+                    '_G' { '_G.' + $name }
+                    'rawget' { 'rawget(_G,"' + $root + '")' + $member }
+                    'require' { 'require("' + $root + '")' + $member }
+                }
+                $module = 'return {}'
+                if ($context -ceq 'main') {
+                    $main = 'local v=' + $expression + '; return {entry={en="ok"}}'
+                } elseif ($context -ceq 'game-load') {
+                    $module = 'local v=' + $expression + '; return {}'
+                    $main = 'require("scripts/testmods/fix13_capability"); return {entry={en="ok"}}'
+                } else {
+                    $module = 'return {probe=function() local v=' + $expression + '; return "ok" end}'
+                    $main = 'local p=require("scripts/testmods/fix13_capability"); p.probe(); return {entry={en="ok"}}'
+                }
+                if ($route -ceq 'require') {
+                    $code = 'execution_unsupported_require'; $key = $root
+                } elseif ($context -ceq 'main' -and $route -ceq 'rawget') {
+                    $code = 'execution_unsupported_call'; $key = 'rawget'
+                } elseif ($context -ceq 'main' -and $route -ceq '_G') {
+                    $code = 'execution_unbound_global'; $key = '_G.' + $root
+                } elseif ($root -ceq 'string') {
+                    $code = 'execution_unsupported_call'; $key = 'string.dump'
+                } else {
+                    $code = 'execution_unbound_global'; $key = $root
+                }
+                @{ name="Fix13 capability $name $context $route"; modules=[ordered]@{ $probe=$module }; source=$main; code=$code; key=$key }
+            }
+        }
+    }
 }

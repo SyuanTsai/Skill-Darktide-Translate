@@ -144,6 +144,26 @@ if ($SelfTest) {
         Assert-RuntimeMatch ($result | Out-String) 'main/game mark/find, wrappers and registered helpers passed'
     }
 
+    Invoke-RuntimeCase 'InterT743Fix13F2_Rejects unregistered chunk sources' {
+        $ownerTest = Join-Path $PSScriptRoot 'LocalizationChunkOwner.LuaJIT.lua'
+        $driver = Join-Path $scripts '../assets/localization-exec-driver.lua'
+        $result = & $runtime.LuaJitPath $ownerTest $driver 2>&1
+        if ($LASTEXITCODE -ne 0) { throw ($result | Out-String) }
+        Assert-RuntimeMatch ($result | Out-String) 'unregistered rejected, distinct sources and internal identity passed'
+    }
+
+    Invoke-RuntimeCase 'InterT743Fix13F2_Sideload callbacks retain main ownership' {
+        $modulePath = 'scripts/testmods/fix13_side.lua'
+        $harness = New-SyntheticGameSourceRoot ([ordered]@{ $modulePath='return {run=function(cb) return cb() end}' })
+        $side = [Text.Encoding]::UTF8.GetBytes('local m=require("scripts/testmods/fix13_side"); m.run(function() return "bad" end); return {entry={en="ok"}}')
+        $binding = @{ path='data/callback'; bytes=$side; sha256=[Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($side)).ToLowerInvariant() }
+        $source = [Text.Encoding]::UTF8.GetBytes('local mod=get_mod("m"); if not mod then return end; return mod:io_dofile("data/callback")')
+        Set-LocalizationExecutionTestContext -Pin $harness.pin
+        $run = Invoke-LuaLocalizationExecution -Bytes $source -Sideloads @($binding) -GameSourceRoot $harness.root @runtime
+        Assert-RuntimeBeExactly ($run.succeeded) $false
+        Assert-RuntimeBeExactly ($run.blockers[0].code) 'execution_game_callback_rejected'
+    }
+
     foreach ($case in @(Get-LocalizationFix12Cases)) {
         Invoke-RuntimeCase ("InterT743Fix12_$($case.name)") {
             $harness = New-SyntheticGameSourceRoot $case.modules

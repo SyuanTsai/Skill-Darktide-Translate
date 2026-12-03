@@ -9,7 +9,7 @@ local first = assert(driver:find("    local function executionHook(event)", 1, t
 local suffix = "end; registerInternalFunction(executionHook)"
 local last = assert(driver:find(suffix, first, true))
 local hook = driver:sub(first, last + #suffix - 1)
-local ownerFirst = assert(driver:find("    local function inheritGuestOwner(fn, firstCaller, tailCaller)", 1, true))
+local ownerFirst = assert(driver:find("    local function inheritGuestOwner(fn)", 1, true))
 local ownerSuffix = "end; registerInternalFunction(inheritGuestOwner)"
 local ownerLast = assert(driver:find(ownerSuffix, ownerFirst, true))
 local owner = driver:sub(ownerFirst, ownerLast + #ownerSuffix - 1)
@@ -23,6 +23,8 @@ assert(tonumber(empiricalCount) * tonumber(interval) == 500000000,
 
 local setup = [[
 local driverInternalFunctions, gameFunctionOwners, mainFunctions = {}, {}, {}
+local mainChunkOwner = {}
+local chunkSourceOwners = { ["@hook-boundary-test"] = "game" }
 local lastGuestModule, lastGuestFunction, activeGameModule = nil, nil, "game"
 local traceGameCalls, gameCallDepth, gameCallPreviousPure = false, 0, {}
 local anyGameTaint, verifyPureCalls, verifyingPureCall = false, false, false

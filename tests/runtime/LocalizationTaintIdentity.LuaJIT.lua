@@ -1,7 +1,8 @@
 -- SPDX-FileCopyrightText: 2026 SyuanTsai
 -- SPDX-License-Identifier: Apache-2.0
 -- Exercise the driver's actual two walkers in isolation.  The extracted code is
--- not modified; both guest factories use the driver's real load chunk name.
+-- not modified; both guest factories use the historical @localization chunk
+-- name to prove the walkers identify internal functions by identity alone.
 local input = assert(io.open(assert(arg[1]), "rb"))
 local driver = input:read("*a")
 input:close()

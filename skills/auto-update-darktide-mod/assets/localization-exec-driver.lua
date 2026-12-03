@@ -6,8 +6,8 @@ local modules = {
     ["scripts/utilities/ui/text"] = { localize_to_upper = "TextUtils.localize_to_upper" },
 }
 local limit = 4 * 1024 * 1024
--- Only functions created by this driver are registered here. Guest chunks can
--- choose any chunk name, so their origin cannot be inferred from debug source.
+-- Only functions created by this driver are registered here. Internal-function
+-- identity is never inferred from a chunk name.
 local driverInternalFunctions = setmetatable({}, {__mode="k"})
 local function registerInternalFunction(fn)
     driverInternalFunctions[fn] = true
@@ -358,48 +358,38 @@ local function run()
     local gameFunctionWrappers = setmetatable({}, {__mode="k"})
     local gameFunctionOwners = setmetatable({}, {__mode="k"})
     local mainFunctions = setmetatable({}, {__mode="k"})
+    -- Guest code cannot create chunks or change environments. Names are
+    -- generated here and matched exactly, never derived from guest paths.
+    local mainChunkSource = "@localization:main"
+    local mainChunkOwner = {}
+    local chunkSourceOwners = {[mainChunkSource] = mainChunkOwner}
+    local moduleChunkSources = {}
+    local nextGameChunkId = 0
     local assertGameSnapshotsIntact, setGameCallHook
     local gameCallDepth, traceGameCalls = 0, false
     local gameCallPreviousPure = {}
     local lastGuestModule, lastGuestFunction
-    local function inheritGuestOwner(fn, firstCaller, tailCaller)
+    local function inheritGuestOwner(fn)
+        if driverInternalFunctions[fn] then return nil end
         local owner = gameFunctionOwners[fn]
         if owner or mainFunctions[fn] then return owner end
-        local level = firstCaller
-        local nearest, nearestIsMain, tailOnStack
-        while true do
-            local info = debug.getinfo(level, "Sf")
-            if not info then break end
-            if info.what == "Lua" and not driverInternalFunctions[info.func] then
-                if info.func == tailCaller then tailOnStack = true end
-                if not nearest and not nearestIsMain then
-                    if mainFunctions[info.func] then nearestIsMain = true
-                    else nearest = gameFunctionOwners[info.func] end
-                end
-            end
-            level = level + 1
-        end
-        -- LuaJIT removes a tail caller before the callee's call hook. Preserve
-        -- that logical caller by identity, including the main chunk boundary.
-        if tailCaller and not tailOnStack then
-            owner = gameFunctionOwners[tailCaller]
-            if owner then gameFunctionOwners[fn] = owner; return owner end
-            if mainFunctions[tailCaller] then mainFunctions[fn] = true; return nil end
-        end
-        if nearestIsMain then mainFunctions[fn] = true; return nil end
-        if nearest then gameFunctionOwners[fn] = nearest; return nearest end
-        if activeGameModule then gameFunctionOwners[fn] = activeGameModule
-        else mainFunctions[fn] = true end
-        return activeGameModule
+        local info = debug.getinfo(fn, "S")
+        local source = info and info.source
+        owner = source and chunkSourceOwners[source]
+        if owner == mainChunkOwner then mainFunctions[fn] = true; return nil end
+        if not owner then fail("execution_invalid_binding", "guest_function_source") end
+        gameFunctionOwners[fn] = owner
+        return owner
     end; registerInternalFunction(inheritGuestOwner)
     local function currentReadModule()
+        if lastGuestModule then return lastGuestModule end
         if not activeGameModule then return nil end
         local level = 2
         while true do
             local info = debug.getinfo(level, "Sf")
             if not info then return activeGameModule end
             if info.what == "Lua" and not driverInternalFunctions[info.func] then
-                return inheritGuestOwner(info.func, level + 2)
+                return inheritGuestOwner(info.func)
             end
             level = level + 1
         end
@@ -509,7 +499,17 @@ local function run()
     end; registerInternalFunction(symbolic)
     local function execute(src, gameModulePath)
         if src:byte(1) == 27 then fail("execution_bytecode") end
-        local f = load(src, "@localization", "t")
+        local chunkSource = mainChunkSource
+        if gameModulePath then
+            chunkSource = moduleChunkSources[gameModulePath]
+            if not chunkSource then
+                nextGameChunkId = nextGameChunkId + 1
+                chunkSource = "@game:" .. tostring(nextGameChunkId)
+                moduleChunkSources[gameModulePath] = chunkSource
+                chunkSourceOwners[chunkSource] = gameModulePath
+            end
+        end
+        local f = load(src, chunkSource, "t")
         if not f then fail("execution_invalid_source") end
         if gameModulePath then gameFunctionOwners[f] = gameModulePath else mainFunctions[f] = true end
         setfenv(f, env)
@@ -639,11 +639,15 @@ local function run()
     bindings.pcall = registerInternalFunction(function(...)
         checkProxyArguments(...)
         local savedDepth, savedTrace, savedPure = gameCallDepth, traceGameCalls, verifyingPureCall
+        local savedGuestModule, savedGuestFunction = lastGuestModule, lastGuestFunction
         local savedPreviousPure = {}
         if savedTrace then
             for depth, value in pairs(gameCallPreviousPure) do savedPreviousPure[depth] = value end
         end
         local result = pack(pcall(...))
+        if not result[1] then
+            lastGuestModule, lastGuestFunction = savedGuestModule, savedGuestFunction
+        end
         if not result[1] and (traceGameCalls or savedTrace) then
             -- LuaJIT emits no return hooks for frames discarded by an error.
             -- Compare before guest code can restore a temporary mutation, then
@@ -827,7 +831,7 @@ local function run()
                 if driverInternalFunctions[value] then return end
                 local info = debug.getinfo(value, "S")
                 if not info or info.what == "C" then return end
-                gameFunctionOwners[value] = gameFunctionOwners[value] or owner
+                inheritGuestOwner(value)
                 gameSnapshotFunctions[value] = true
                 local index = 1
                 while true do
@@ -1041,7 +1045,7 @@ local function run()
         if gameWrapperTargets[fn] then return fn end
         local wrapped = gameFunctionWrappers[fn]
         if wrapped then return wrapped end
-        gameFunctionOwners[fn] = gameFunctionOwners[fn] or owner
+        inheritGuestOwner(fn)
         wrapped = registerInternalFunction(function(...)
             local args = pack(...)
             local previousGameModule = activeGameModule
@@ -1629,7 +1633,7 @@ local function run()
         local current = debug.getinfo(2, "Sf")
         if current and current.what == "Lua" then
             if event == "call" and not driverInternalFunctions[current.func] then
-                lastGuestModule = inheritGuestOwner(current.func, 4, lastGuestFunction)
+                lastGuestModule = inheritGuestOwner(current.func)
                 lastGuestFunction = current.func
             elseif (event == "return" or event == "tail return") and
                 (not driverInternalFunctions[current.func] or current.func == bindings.require or current.func == bindings.rawget) then
@@ -1640,7 +1644,7 @@ local function run()
                     local caller = debug.getinfo(level, "Sf")
                     if not caller then break end
                     if caller.what == "Lua" and not driverInternalFunctions[caller.func] then
-                        lastGuestModule = inheritGuestOwner(caller.func, level + 2)
+                        lastGuestModule = inheritGuestOwner(caller.func)
                         lastGuestFunction = caller.func
                         break
                     end
@@ -1651,7 +1655,7 @@ local function run()
                 -- without a separate guest return event in LuaJIT.
                 local caller = debug.getinfo(3, "Sf")
                 if caller and caller.what == "Lua" and not driverInternalFunctions[caller.func] then
-                    lastGuestModule = inheritGuestOwner(caller.func, 5)
+                    lastGuestModule = inheritGuestOwner(caller.func)
                     lastGuestFunction = caller.func
                 end
             end

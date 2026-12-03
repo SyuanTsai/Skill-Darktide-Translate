@@ -66,10 +66,19 @@ has one defined purpose:
   read fails immediately, or as soon as a later observation establishes that
   its writer was tainted. The executing function's owner determines whether the
   read is load-time even when one module calls another during loading. This also
-  covers dynamically created closures: their owner is inherited from the
-  nearest identified guest caller, including a LuaJIT tail caller whose stack
-  frame has already disappeared. Main chunks and their closures retain their
-  own identity rather than acquiring a game-module owner. The same rule
+  covers dynamically created closures: their lexical source determines their
+  owner, including when a LuaJIT tail call removes the caller's stack frame.
+  The driver assigns each game module a unique `@game:` chunk name and records
+  its exact name-to-module mapping. Main and sideload chunks use a separate
+  driver-assigned name registered as main. An unknown source fails closed as
+  `execution_invalid_binding:guest_function_source`; it is never inferred from
+  the dynamic call stack. This source-based guest ownership relies on guests
+  being unable to create chunks, change environments or access debug. The
+  synthetic LuaJIT and fixture tests check `load`, `loadstring`, `loadfile`,
+  `dofile`, `string.dump`, `debug`, `debug.getinfo`, `debug.sethook`,
+  `setfenv` and `getfenv` through direct, `_G`, `rawget(_G, ...)` and `require`
+  access in the main chunk, game loading and game-function execution. Main
+  chunks and their closures retain main ownership. The same rule
   applies to scalar or function `require` results, game and exported globals,
   string extensions and initialized stub members. Load-time `rawset` of an
   allowed global, string extension or stub member uses the same checked write
@@ -140,10 +149,13 @@ source data, with the source's iteration order. Writes, including assignment,
 `execution_game_data_mutated:<path>` blocker. Proxy arguments to table, string,
 and base operations are checked for absent-global taint; observing tainted data
 fails closed. The driver records the identities of its own functions in a weak
-key table as it creates them. Taint and snapshot walks do not inspect those
-functions' internal bookkeeping; a game-function wrapper is instead followed to
-its original function. Guest functions are traversed regardless of their chunk
-name, including functions loaded with `@localization`. Wrappers still check each
+key table as it creates them. Driver-internal functions are identified only by
+this identity table, never by their chunk names. Taint and snapshot walks do not
+inspect those functions' internal bookkeeping; a game-function wrapper is instead
+followed to its original function. Guest functions are traversed regardless of
+their chunk name, including the `@localization` identity-test harness. The
+registered chunk names described above are used solely to determine guest
+ownership under the tested sandbox constraints. Wrappers still check each
 actual proxy argument. Inspecting a proxy's metatable is
 unsupported, and a proxy anywhere in localization output is rejected as
 `execution_unsupported_value`.

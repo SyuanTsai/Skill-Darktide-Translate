@@ -1,12 +1,12 @@
 {
   "schemaVersion": 1,
-  "driverSha256": "31dfb04a5bf8d3c88b356340bd928c6c5ea9704f94e4010537eb421ae03c1e2a",
+  "driverSha256": "647bb6e5c6310a837f3137458bd646a6e116f226a56d27bccc5847bd9f6a0c11",
   "results": {
     "005697d825efa898fc8ba84272731bb171a251433edbe997f3a93cf402e6de00/41c49cdf9d6dc64a78a539414ae874ee45f69bda6b50670a39b90b2f1e7dbfe8": {
       "failure": "execution_unsupported_call:mod:localize"
     },
     "0061b44e7862755a6158283cb1519a6919def8247d84dd6c26a5a5c0aac0d5ff/43343e74ed49bbbd490a15b7ed60791ea27d9971e533c5a8d71b3704dd802865": {
-      "failure": "execution_game_data_mutated:scripts/testmods/freeze_fix8.lua.state.alpha"
+      "failure": "execution_game_data_mutated:scripts/testmods/freeze_fix8.lua.alpha"
     },
     "00bc45e7dc029daccba009604cc40fac1113b12307f481baacbe5a98ef8a4a2a/b90185ad1851f4b364d4a07546eae64381465e2a1d6cbc1f6248a60b01ec2931": {
       "failure": "execution_game_data_mutated:scripts/testmods/fix8c_upvalue.lua.<upvalue:helper>"
@@ -393,7 +393,7 @@
       "failure": "execution_unsupported_call:Localize"
     },
     "0dd101fbbed2b2ba872bec8d3544165dedc76e00e82bb52cd46d4844bf885637/a8ec87aeaaa531bcb41c17f70f131105ebb9cba0dbb6eade19e953431992056e": {
-      "failure": "execution_game_data_mutated:scripts/testmods/freeze_fix8.lua.<metatable>.tag"
+      "failure": "execution_game_data_mutated:scripts/testmods/freeze_fix8.lua.state.<metatable>.tag"
     },
     "0e12799d09ada22d2eaaa70552d8b188bb0a31b7095ad74b7d3993611054c430/26e27f5ed726bbd3efbc5a135f27f72ecb95fbcd2dfb6780237fcf52fe2ae2f3": {
       "data": {
@@ -508,6 +508,9 @@
         }
       },
       "sha256": "0dc6eb55cbad414bc3de250d43a6142d28318d3de84db458e6dd8fc537ceadd0"
+    },
+    "0f2409eade3c33b2ef52072fecd78748cbd065630677e16d7199005d5e13e9aa/6b272cafb933202573a6f5fb117c5330e21445e81e6132f5262101d41bd4a937": {
+      "failure": "execution_unbound_global:_G.dofile"
     },
     "0f8094061bc0610fceda66b7340d0c344f81094fda009971af93cd138232322f/1c38ff497ec2c7869302686970afe7044ccb6d5c3325fce69f5da6fec4de216b": {
       "data": {
@@ -706,7 +709,10 @@
       "sha256": "a80098f5cb80aa5341597f53c3fb25442680e2926767dca649e461530492462f"
     },
     "10ff7112139f30d3613b4871d78240fd43ad5d060cd3516e832771ed27c6e622/35a1c601e385eb8707c77a7aaa14320362f9a384c92c9033fa0f110ed03e9af0": {
-      "failure": "execution_game_data_mutated:scripts/testmods/freeze_fix8.lua.<metatable>"
+      "failure": "execution_game_data_mutated:scripts/testmods/freeze_fix8.lua.state.<metatable>"
+    },
+    "11135b59690c5c6343c31b392f15cfa891b26cfa3b12214a3826f7b5889d3105/f55e9f48bdbf7811f548082813f9864ae62c36f2b3c0e52009a824bd7d808159": {
+      "failure": "execution_unsupported_require:loadfile"
     },
     "1172c646e67300395eea3a695ef1e74ff26dbb7a3318c4864cc9a3249543a517/73854d125c1ad3906287fec418107039807fd5ded200742a854bdceac146c2d5": {
       "failure": "execution_game_data_mutated:scripts/testmods/freeze_fix8.lua.alpha"
@@ -742,6 +748,9 @@
       "failure": "execution_absent_engine_global:Pad1"
     },
     "1447ae3299c9019c63debd59dc3f87905bd99eb399e2724436d316c518be57cd/9231be12ec400f34c6a2f2da7a6cd6f1897a18e6c87cfd846b38ada97e9346cf": {
+      "failure": "execution_absent_engine_global:Pad1"
+    },
+    "146e64ec031f6216253815194728e97bae1ac048169ad388bd4853ff88177e25/1084834e5c4bb85560178f6a937a99391ed36a3848a46bb6cc08cb14ec66c3d4": {
       "failure": "execution_absent_engine_global:Pad1"
     },
     "146e64ec031f6216253815194728e97bae1ac048169ad388bd4853ff88177e25/1b3aeb931f8264baf477b2a92d2cceae7da900b619b32874941fd69133c21ccc": {
@@ -786,6 +795,56 @@
         }
       },
       "sha256": "e550b46793f81d77f5bfd75a5f8105737a978bbb8899926b103c476507475009"
+    },
+    "146e64ec031f6216253815194728e97bae1ac048169ad388bd4853ff88177e25/5164f3b7085b1e51d82862fe010ef4bda35ae1770a1609dcc97fceeeb1c3557f": {
+      "data": {
+        "units": {
+          "return/entry": {
+            "en": "ok"
+          }
+        },
+        "globalStrings": {},
+        "constructionUnits": {
+          "return/entry": {
+            "en": "ok"
+          }
+        },
+        "constructionGlobalStrings": {},
+        "calls": [
+          "require(scripts/foundation/utilities/error)",
+          "require(scripts/testmods/fix12_writer)",
+          "require(scripts/testmods/fix13_helper)"
+        ],
+        "symbolCount": 0,
+        "loadedSideloads": [],
+        "generatedKeyWrites": [],
+        "gameSource": {
+          "commit": "synthetic-test-fixture",
+          "files": [
+            {
+              "path": "scripts/foundation/utilities/string.lua",
+              "sha256": "3e3fd78ab9b1c5e46100b67ae4a7fb1f0b0c373be7f0468774901566cefd4a79"
+            },
+            {
+              "path": "scripts/foundation/utilities/color.lua",
+              "sha256": "025125c819852c755fb35005710ec918964648369f9974779e515c4e2fb9d7d3"
+            },
+            {
+              "path": "scripts/foundation/utilities/error.lua",
+              "sha256": "f9429518d4fb32eea5649a264cbf8f518869296fd408389f2e6bf204c835ccd5"
+            },
+            {
+              "path": "scripts/testmods/fix12_writer.lua",
+              "sha256": "77fdb26acfb27322a1677780a7468eced8d9bdd50749b90746985b6fc3ef4924"
+            },
+            {
+              "path": "scripts/testmods/fix13_helper.lua",
+              "sha256": "d9354dbd3e7c941fcef3791fe9418ae9154a28633d0d31b601ab3beebb8f7111"
+            }
+          ]
+        }
+      },
+      "sha256": "47b81de32b6bb368413440d6bf439f55d340ae4868de36c8f209f16480174042"
     },
     "146e64ec031f6216253815194728e97bae1ac048169ad388bd4853ff88177e25/702186ffc8d55da77c44b2b96c9482673db6a69b4a3b16bc6a2a44d43c0763d7": {
       "data": {
@@ -832,6 +891,54 @@
       },
       "sha256": "a963d93f4adf0d37b898f54836935ba54c6b42ca19c75efb0cc9c1fdd45a5ce9"
     },
+    "146e64ec031f6216253815194728e97bae1ac048169ad388bd4853ff88177e25/70a6c8d98b0eedb05e0df133d679c0e2d9c1748d5bd75aad2a4db1fdf3b40ae5": {
+      "data": {
+        "units": {
+          "return/entry": {
+            "en": "ok"
+          }
+        },
+        "globalStrings": {},
+        "constructionUnits": {
+          "return/entry": {}
+        },
+        "constructionGlobalStrings": {},
+        "calls": [
+          "require(scripts/foundation/utilities/error)",
+          "require(scripts/testmods/fix12_writer)",
+          "require(scripts/testmods/fix13_helper)"
+        ],
+        "symbolCount": 0,
+        "loadedSideloads": [],
+        "generatedKeyWrites": [],
+        "gameSource": {
+          "commit": "synthetic-test-fixture",
+          "files": [
+            {
+              "path": "scripts/foundation/utilities/string.lua",
+              "sha256": "3e3fd78ab9b1c5e46100b67ae4a7fb1f0b0c373be7f0468774901566cefd4a79"
+            },
+            {
+              "path": "scripts/foundation/utilities/color.lua",
+              "sha256": "025125c819852c755fb35005710ec918964648369f9974779e515c4e2fb9d7d3"
+            },
+            {
+              "path": "scripts/foundation/utilities/error.lua",
+              "sha256": "f9429518d4fb32eea5649a264cbf8f518869296fd408389f2e6bf204c835ccd5"
+            },
+            {
+              "path": "scripts/testmods/fix12_writer.lua",
+              "sha256": "77fdb26acfb27322a1677780a7468eced8d9bdd50749b90746985b6fc3ef4924"
+            },
+            {
+              "path": "scripts/testmods/fix13_helper.lua",
+              "sha256": "d9354dbd3e7c941fcef3791fe9418ae9154a28633d0d31b601ab3beebb8f7111"
+            }
+          ]
+        }
+      },
+      "sha256": "b7b3e4e60dc88b95047e1cbf23d8b5ad545aa13e770b9480e8ecafe0115443e8"
+    },
     "146e64ec031f6216253815194728e97bae1ac048169ad388bd4853ff88177e25/e89bdd23f662db922623f563b37519bb5aab115d9df65bd07eed9bf658464ea0": {
       "failure": "execution_absent_engine_global:Pad1"
     },
@@ -866,6 +973,9 @@
     },
     "171bb0b3b5bf543ec579d9e0299382f6a510f7eddf58a3063c2991d51c4b26a4/ac76f220553d316c660431b9b576e8e138e44cd8a8081d08419bac12dbc71dd5": {
       "failure": "execution_game_argument_mutated:scripts/testmods/fix8d_arg_mutations.lua.metatable"
+    },
+    "1759d7fd302ff5d2c070c740a269a432e8c54ec91b1397c00739d8712c8f9777/14ec0124246f38f069f4eb9d0863551338250d19e04efdb64741ce0423bb3d3a": {
+      "failure": "execution_unbound_global:_G.loadstring"
     },
     "17e41891e6aa46db42164126e44810893ebc2df00ed13faf1bd3d8a4609061e0/de3618a955a6b87d0be92c3ac047a50bb3153f35657cfaca1233cfa50812c96c": {
       "failure": "execution_game_data_mutated:scripts/testmods/proxy_suite.lua.list[1]"
@@ -955,6 +1065,12 @@
         }
       },
       "sha256": "1bf9ef6ee96dbdbe9b5f4a98b65d052152fffa79ae15ae1b233dfbbb3f54329a"
+    },
+    "1cd537713ee45a9ae60f1a8c5aa7637ffa76a8db586a9b1c002c2065cc95347a/e0d1db0d53cc5a3a33896b758003a8b10e605091a0a7b5ffcf5af9dbe4358cfb": {
+      "failure": "execution_unsupported_call:rawget"
+    },
+    "1cdac9cc32ef2934f98c716f95c8e764b7e57fec3b5f256e1939b692cd76cfd6/090b40909da29e78e0e0eeb24b2832b877e1451ffc39df32cf48d7529cffe386": {
+      "failure": "execution_unsupported_require:string"
     },
     "1cea8c26e3f23a3c6379421dfe0866455298b46de6cf3698249db358684ae2ae/9276a1414b01b638595c03568380d2ac1b2d1718d8da5fd533840cc1971020b9": {
       "data": {
@@ -1195,6 +1311,9 @@
     },
     "1e27038e1e8f2ca343f4c453b495e2e04e5d87456dec16a06686e5aef58f5049/ceb2ebe9b7c9b2201fa9344683621e46b551ef7e5ee3aee2e421305370186907": {
       "failure": "execution_unsupported_call:Application.create_color"
+    },
+    "1f3bf14adb3cecef3e1768556b36c07229a7fbb23bd376324e85aaa2710adf1c/e2e4f05b7ebbd039a1cc99b98c2ce108c384ae714785bc1a6301e4612f8bb278": {
+      "failure": "execution_unbound_global:load"
     },
     "204b2b102b7048d52d8cfeaa235182838d4ffade2cc04a7e6f1e0f65babf2607/78397a926f689d88fc07cfa1ebf4abf7e9cbe21e0ce37c3febd4a7baae49b2a7": {
       "failure": "execution_unsupported_call:setmetatable:__mode"
@@ -1678,6 +1797,9 @@
     },
     "3125ab2a4413e4bc3e0dcc33c3da1840bdb5da15dcd95e43d3f58abff06cb5e1/e3cdddca4400045a394b57041d270274826660872a8b29cd29e710cac183103e": {
       "failure": "execution_unsupported_call:getmetatable"
+    },
+    "3178eb9de863d8aaf7e02c5547589e025ccd8adde6375dc0d05b113ba29079b4/43ad0d8ef67b134c3c900e83942b0a4b9613409387637461ad6b66998d89ed79": {
+      "failure": "execution_unsupported_require:debug"
     },
     "325789a1201237c605cd9bed174e6aaa4489fdfd9a2753623db2c675fd2f8c19/0442d1af60d8b808035f8e6b6d111f9619d4b796ea8cb973a4cda3b342377e42": {
       "failure": "execution_absent_engine_global:Pad1"
@@ -8639,11 +8761,17 @@
         "pureTaintedTouches": 0
       }
     },
+    "39f885d6d8d8e1bef902c9e95bd174400aa5065eaa876e5d239bc8d42e651815/0743016ce478aecbd5832bb99f1e2b97be16fa7afa3422311f7640db0aa1b530": {
+      "failure": "execution_unsupported_require:debug"
+    },
     "3a46cfe3a49a1441e839ce05e83834f49babd2a790430841367e2d6341d413f9/caf97d0f52b5fcb2c0fa46f27a56ee80dff83fb96f5b5398818d120bbdb99051": {
       "failure": "execution_game_data_mutated:scripts/testmods/freeze_fix8.lua.alpha"
     },
     "3a71dabdd6975f204f17d7c77c85fc09606de6f977fa800683d36776ca60ef81/4628531df0d1f2e1c6af4d48f9167cdf95257f62954640015c899506f8ae8fc0": {
       "failure": "execution_absent_engine_global:Pad1"
+    },
+    "3a9d0733d13905fe2aa873b5c6e3eb24a7b4bb0a37c3a6ec633c39861addacbe/5dd07b699418997ab1c540c881c44e00bb23dc0b3fd123e2540080166b4224b2": {
+      "failure": "execution_unbound_global:getfenv"
     },
     "3af9fdf2cdd3f0b38b7730677af996d0346c7d0160ba10f69fc618cca3c3a48e/b06158104840df8f7e5153a0864850005959c7ce3c86b0ab5108bfb61ab5a0e5": {
       "failure": "execution_unsupported_call:setmetatable:__mode"
@@ -8707,6 +8835,126 @@
     },
     "3c9257657b092374a09e9550363d15992978ea1507b8066be9d182b5d7985dbb/2ce8fdf4bbf82856c3c502dedd20e1f5b4a88eda2a81ce2f7859da3481e99d7d": {
       "failure": "execution_unsupported_call:ipairs"
+    },
+    "3df100f8d6deed8b5b94d8d65aebebbc7b4a6918724f2b2f7d4d9ba34379b4f2/0048c108c16131e450c4685ef0274065c7c0dcb93cc91a75dbea21690b7cc170": {
+      "failure": "execution_unbound_global:load"
+    },
+    "3df100f8d6deed8b5b94d8d65aebebbc7b4a6918724f2b2f7d4d9ba34379b4f2/07918bc77143a25087af12d537d1bc739c282077f6815c6be6e064412cfc57c5": {
+      "failure": "execution_unbound_global:setfenv"
+    },
+    "3df100f8d6deed8b5b94d8d65aebebbc7b4a6918724f2b2f7d4d9ba34379b4f2/0aa092f970504d55a42004bffb9c6e2ba029391aa24be149f0d5cd9f14c97350": {
+      "failure": "execution_unbound_global:dofile"
+    },
+    "3df100f8d6deed8b5b94d8d65aebebbc7b4a6918724f2b2f7d4d9ba34379b4f2/1208cf34388ff154441af73bc7c681922213a3d40326237cb654cb6dea8873aa": {
+      "failure": "execution_unbound_global:load"
+    },
+    "3df100f8d6deed8b5b94d8d65aebebbc7b4a6918724f2b2f7d4d9ba34379b4f2/143e9fb478cab7d06e38334096df4191242dd702c237edd6f732067b85d34a11": {
+      "failure": "execution_unsupported_call:string.dump"
+    },
+    "3df100f8d6deed8b5b94d8d65aebebbc7b4a6918724f2b2f7d4d9ba34379b4f2/163e3d99d6233da86dc8a7374cbffba9de50b2ef400f3c073b92eb855e6c0b9c": {
+      "failure": "execution_unsupported_require:loadstring"
+    },
+    "3df100f8d6deed8b5b94d8d65aebebbc7b4a6918724f2b2f7d4d9ba34379b4f2/1acb25119e8de97587b85b9b5840b36bba121699352b6606e57055b990d87a87": {
+      "failure": "execution_unbound_global:debug"
+    },
+    "3df100f8d6deed8b5b94d8d65aebebbc7b4a6918724f2b2f7d4d9ba34379b4f2/2127e3fc71fd720c65f693498235904ebb0be6934a2b8e510d01c5040e37ec0e": {
+      "failure": "execution_unsupported_require:loadfile"
+    },
+    "3df100f8d6deed8b5b94d8d65aebebbc7b4a6918724f2b2f7d4d9ba34379b4f2/2baae391ec80e4c787e95f1cf75b3a6b5270e42cd57af71d22562c7219a9587e": {
+      "failure": "execution_unsupported_require:setfenv"
+    },
+    "3df100f8d6deed8b5b94d8d65aebebbc7b4a6918724f2b2f7d4d9ba34379b4f2/30cf01f616b30b7826d150b011e205aea3c463488f41aca182673e42c2b83879": {
+      "failure": "execution_unbound_global:debug"
+    },
+    "3df100f8d6deed8b5b94d8d65aebebbc7b4a6918724f2b2f7d4d9ba34379b4f2/3802332f093713b2b6aa3aaceac6a422025fc47bc9b5f07a8ae35bcdad3d9268": {
+      "failure": "execution_unbound_global:debug"
+    },
+    "3df100f8d6deed8b5b94d8d65aebebbc7b4a6918724f2b2f7d4d9ba34379b4f2/3ee0a791724a6bfdc6ee74141070e94c78cbccecebe413b6e47d8b2cb71c80ed": {
+      "failure": "execution_unbound_global:setfenv"
+    },
+    "3df100f8d6deed8b5b94d8d65aebebbc7b4a6918724f2b2f7d4d9ba34379b4f2/46eff94c6208889fa202009bdf9564d811f8c9f108b022ab94fcf49a130da45a": {
+      "failure": "execution_unsupported_require:string"
+    },
+    "3df100f8d6deed8b5b94d8d65aebebbc7b4a6918724f2b2f7d4d9ba34379b4f2/524a0336d6b3f2c161b138920276d4ad62f75a5fcb4fccc434448caa0d49f915": {
+      "failure": "execution_unsupported_require:load"
+    },
+    "3df100f8d6deed8b5b94d8d65aebebbc7b4a6918724f2b2f7d4d9ba34379b4f2/5487014e6119197ddb4c64eb9010fff3d80b19cf05a703498b639f301f4cdc35": {
+      "failure": "execution_unsupported_require:debug"
+    },
+    "3df100f8d6deed8b5b94d8d65aebebbc7b4a6918724f2b2f7d4d9ba34379b4f2/5528c66d03f97145e8910f7ceea66f5ee1582329638eb9f236c0f82580d96972": {
+      "failure": "execution_unbound_global:debug"
+    },
+    "3df100f8d6deed8b5b94d8d65aebebbc7b4a6918724f2b2f7d4d9ba34379b4f2/6d7942200b8d02a0d678f2a62f2d789ecf5ebc39d7f3175e9a128bf3fc7b1770": {
+      "failure": "execution_unbound_global:debug"
+    },
+    "3df100f8d6deed8b5b94d8d65aebebbc7b4a6918724f2b2f7d4d9ba34379b4f2/7000ddf6f87523e3db952b3451cbb615cb26b1f78887486410ca90343d3e2312": {
+      "failure": "execution_unbound_global:debug"
+    },
+    "3df100f8d6deed8b5b94d8d65aebebbc7b4a6918724f2b2f7d4d9ba34379b4f2/9376cf4a7ce921dcd27d1476db6dec282d31322c564ef30ae6a4bbefbaa34195": {
+      "failure": "execution_unbound_global:getfenv"
+    },
+    "3df100f8d6deed8b5b94d8d65aebebbc7b4a6918724f2b2f7d4d9ba34379b4f2/97a90246508b8619a84743416fad93ad0fa73a8ebe3cd735f51a5e90e8f5c0a2": {
+      "failure": "execution_unbound_global:loadfile"
+    },
+    "3df100f8d6deed8b5b94d8d65aebebbc7b4a6918724f2b2f7d4d9ba34379b4f2/9afeb45d96a6c4b857c0ed776d358222525a7b271818dbbfc74863549a473329": {
+      "failure": "execution_unsupported_require:dofile"
+    },
+    "3df100f8d6deed8b5b94d8d65aebebbc7b4a6918724f2b2f7d4d9ba34379b4f2/a103a0c45816a8583623a0bb28335cf477d6f0ddfa1cb0a7e0ceff3d12440603": {
+      "failure": "execution_unbound_global:loadstring"
+    },
+    "3df100f8d6deed8b5b94d8d65aebebbc7b4a6918724f2b2f7d4d9ba34379b4f2/a40a914c14d1530cf332ba419b1b6bc082aa26205f87d59bbbb2b7156f600fe0": {
+      "failure": "execution_unbound_global:getfenv"
+    },
+    "3df100f8d6deed8b5b94d8d65aebebbc7b4a6918724f2b2f7d4d9ba34379b4f2/a5834310e2fb8023a9bd8e2ab44e025956537b231b65400b98dab1a4cc1a5da8": {
+      "failure": "execution_unbound_global:dofile"
+    },
+    "3df100f8d6deed8b5b94d8d65aebebbc7b4a6918724f2b2f7d4d9ba34379b4f2/a59230a5b123a162ebd290147a0c27e29eb1ef3ef689e9724cfa50c5294ea8ef": {
+      "failure": "execution_unbound_global:loadfile"
+    },
+    "3df100f8d6deed8b5b94d8d65aebebbc7b4a6918724f2b2f7d4d9ba34379b4f2/a95ff0ba153408a7bddb5be44a011367d51dc992dcf05002d96ffb27f436de54": {
+      "failure": "execution_unbound_global:load"
+    },
+    "3df100f8d6deed8b5b94d8d65aebebbc7b4a6918724f2b2f7d4d9ba34379b4f2/aedd738e8f21ce075a777da717f1227aeb210430c9759e2bccefe37aae035a8a": {
+      "failure": "execution_unsupported_call:string.dump"
+    },
+    "3df100f8d6deed8b5b94d8d65aebebbc7b4a6918724f2b2f7d4d9ba34379b4f2/afb40bf40f5b3bc49d4c394a70f9dc8f67a0afefa945b464dca8c8b764cc7c83": {
+      "failure": "execution_unbound_global:debug"
+    },
+    "3df100f8d6deed8b5b94d8d65aebebbc7b4a6918724f2b2f7d4d9ba34379b4f2/b6cf92c042a46a01c8fd7015b49be0180e5814b39b587ca2d11878c8ed183433": {
+      "failure": "execution_unbound_global:setfenv"
+    },
+    "3df100f8d6deed8b5b94d8d65aebebbc7b4a6918724f2b2f7d4d9ba34379b4f2/b87f611eb5f46517663425321fc8d8c54e9d41aef60edbf2143f120aab9e625f": {
+      "failure": "execution_unbound_global:debug"
+    },
+    "3df100f8d6deed8b5b94d8d65aebebbc7b4a6918724f2b2f7d4d9ba34379b4f2/c12bee41e4f017c3db83b6c76419dd6ac5cca50a39e2b969a3fb0715a7e016c6": {
+      "failure": "execution_unsupported_require:debug"
+    },
+    "3df100f8d6deed8b5b94d8d65aebebbc7b4a6918724f2b2f7d4d9ba34379b4f2/cad9698f2e82cdc781ccd491e8870a20f433fb9db74bb5ff3a30f7e1c474d306": {
+      "failure": "execution_unbound_global:loadstring"
+    },
+    "3df100f8d6deed8b5b94d8d65aebebbc7b4a6918724f2b2f7d4d9ba34379b4f2/d1c9bb50ecf3dea1b604fc18ea5e388bb9f75875df5620ec1cd1ffb59d473fed": {
+      "failure": "execution_unbound_global:loadstring"
+    },
+    "3df100f8d6deed8b5b94d8d65aebebbc7b4a6918724f2b2f7d4d9ba34379b4f2/d5188e097a6eec058a33145e95da78743d6e1e7acaa009ff8166a1af55a294fa": {
+      "failure": "execution_unsupported_require:getfenv"
+    },
+    "3df100f8d6deed8b5b94d8d65aebebbc7b4a6918724f2b2f7d4d9ba34379b4f2/d8b28c13f599bfaee158d1eb11e8bf276252dea7600406763e9838b1280acc23": {
+      "failure": "execution_unbound_global:debug"
+    },
+    "3df100f8d6deed8b5b94d8d65aebebbc7b4a6918724f2b2f7d4d9ba34379b4f2/dfaf7d2c5a9af31385ada3036b843690b10c2f15d7429fd7a636df23e474f42e": {
+      "failure": "execution_unbound_global:dofile"
+    },
+    "3df100f8d6deed8b5b94d8d65aebebbc7b4a6918724f2b2f7d4d9ba34379b4f2/e982e5c96c731523ccbd494516f165feb8cf4ef002db8ea6828c1629e0cde021": {
+      "failure": "execution_unsupported_call:string.dump"
+    },
+    "3df100f8d6deed8b5b94d8d65aebebbc7b4a6918724f2b2f7d4d9ba34379b4f2/f7a018ac315750fc2ab85c0fae8146ccba37d987c2bc2490a1ebba31e20e7cfe": {
+      "failure": "execution_unbound_global:loadfile"
+    },
+    "3df100f8d6deed8b5b94d8d65aebebbc7b4a6918724f2b2f7d4d9ba34379b4f2/f862172eb33f4d79bb77fadcee9e78c06ac78d1e58c1ca7ecccd78731de60fab": {
+      "failure": "execution_unbound_global:getfenv"
+    },
+    "3df100f8d6deed8b5b94d8d65aebebbc7b4a6918724f2b2f7d4d9ba34379b4f2/f97b4b64b158df5e4ad17cfc4ebff54382aa7185f0af34c17c9988b330586f47": {
+      "failure": "execution_unsupported_require:debug"
     },
     "3e1d188b0fb1c9d1be6e4bda101fba2b7b6d9ba836e9a5cbaa49a1fa62476cf9/5ba0ff2f5462196240f3cd0f744eea90094f2b7d9ca72aaa3f21da91c8c37396": {
       "data": {
@@ -8830,6 +9078,12 @@
     },
     "40667ef9183acc7f99274ec449baaa000876eec31a651ad86602cbaf504a5528/2342e5628b0e8038f7c0b36ccdeb668efb7044efacc865551d6846e5dd59b5ab": {
       "failure": "execution_unsupported_call:table.clear"
+    },
+    "40e1ac27db910b3cfdf18bd57308fa8dd75e364d38e706b4cf3075ff3ef51690/39a791fd79638ee6959ff3817ff3d8aa596c2a21f22cc91c2f79c57fc1c0114e": {
+      "failure": "execution_unsupported_call:rawget"
+    },
+    "425ffc6ed14af3eed4735525cf4374cb49b691f9d8ba3879a4aff24b56c9f182/a89dde2c23e16526586596a945c08a68bd9e9bf284c3f27d1a3ee4eeaf570034": {
+      "failure": "execution_unbound_global:_G.debug"
     },
     "43081093a414411720e434ac677f813100cd28950ad9b18624dbc49815a6c2be/00c9323f26e63f055f96f9d46d6dc59eefbdd0df1dc5f37ed0c39c848a275231": {
       "failure": "execution_absent_engine_global:Pad1"
@@ -10251,6 +10505,9 @@
     "5e5c86679748130a911470d100b4f908941fdf2b7e4c8e1f864937cf1ffa7971/094f7012e318a870b759ae14c313bcbcff0770e7ddbfa7568db8d206f986e87c": {
       "failure": "execution_unsupported_call:getmetatable"
     },
+    "5ec6bb9d0459d7ce97f9fb80791dd6a415c4687ca24c0a9734b4885427adcc4d/ac24b33f83f5ea23f969f69156805b98eabfaf7f6526873c48844ed721b18a28": {
+      "failure": "execution_unbound_global:_G.string"
+    },
     "5fbf9a22bc59d7f4256d13ed46d9b4a83f6c744cf5912449a0ec77ea12ec2366/4d9d3d2512e622619422708f39bc626b4fc2eb1bb6428e4f9ec6fd6b8a6312a7": {
       "data": {
         "units": {
@@ -10626,6 +10883,9 @@
     "64ee4609906d1b34a071b91b9a8cb0f5bfc47f78cc0549d9e6cc6db4dffb0ed1/696ce1bf9228314a39853201538e9c02ee155e4ecc0f125c72f778b9dc2e722c": {
       "failure": "execution_absent_engine_global:Pad1"
     },
+    "6554d0d9872cc3578df0391d8efad19320ab76be24dfbaa4197873f7e8a5319b/32b43a9f177dd59f4c61fe61d558053166df5d0fee818d1ce5e2a3f4ca918fb8": {
+      "failure": "execution_unsupported_call:rawget"
+    },
     "657fd418f93a9df4cfd05563e8b0505321eb552b1c24a006d3ba4308c286c186/319b514eea9a91a992cbc153e4acb41db3dad65c7c6c13010f559a2d6fa24b20": {
       "failure": "execution_absent_engine_global:Pad1"
     },
@@ -10872,6 +11132,9 @@
     },
     "69ef16a7b9eeeaa5bcfbd23231f2720b2d49616d52f87697659972536eeb20b2/e2cdf40aa656fe18ee91ff161cde40b5d740ad87a5c2d378ae9bdae864dc237c": {
       "failure": "execution_unsupported_call:mod:localize"
+    },
+    "6a1d9fe8a039c982be7f9ba350d216805c5765c093d5cb880091b8eb9fd54092/b8d4dffb55f94f262d4541d0dcfcfd308d6fe99973ef7bf3586a07cdd5b870f9": {
+      "failure": "execution_unsupported_require:getfenv"
     },
     "6a7a3842391bbf8e240c9e8b3ee493c051352c6a8c41f16814e8da174228ccbf/d39bb8d350587ed55b6bdf9ea47a4427872a02f764d329343a32d1c0893c4012": {
       "data": {
@@ -11242,6 +11505,9 @@
     },
     "6d701ef1a249261a2d8cfb1b994c1cd6b62942d05197a7f64cfc1866894965c2/7cbfe7f99f23046380b4a7f5034a87b292d72615a23f3cadd1250175c222b859": {
       "failure": "execution_absent_engine_global:Pad1"
+    },
+    "6de1a2dc7269d756248ab025a65867b1949ffc22af312b620b469cd3552cf358/a783d686d5d48404e48d56aeeb7aa510a168905d43bd7aa3351a6f88c0de1bd5": {
+      "failure": "execution_unbound_global:_G.load"
     },
     "6f4424fb4fa57717cd500b53f1f4d4a7e14d8174c5a090fd0d3a0dfd80bf2864/bd9d58e8f7e6a6775f44bd6d8f14a21533425c1dcc7c9a97e2b7c3c998b684da": {
       "failure": "execution_game_source_unavailable:scripts/managers/input/input_utils.lua"
@@ -11786,6 +12052,9 @@
     "7783fcfd9a56ed3873e416fe2b9a123fa648ae57a59252eb4639539f2fe48b1d/7abb1d12f78533f0360dd0fa1b41b3e2b267d26cd10364abf9312375f628745e": {
       "failure": "execution_unsupported_value:return/entry.en"
     },
+    "79c26fc953924fb6643137b1836d08cc420e84aefb6a6cf662c3198d2a856d24/bd3dca975c2319af20d6f878d30c70d17d434644389b7b8367b4911e350a39b2": {
+      "failure": "execution_unsupported_require:setfenv"
+    },
     "79e17bcce08afe2089ff99a11b826d9941200e9e6c1f17cfcb74a8e03f3acdae/9c10b2d3dbbc38d700b740fdcb787e7169582d8681f5e12d3ae5038cabcc95e3": {
       "failure": "execution_unsupported_call:TextUtils.localize_to_upper"
     },
@@ -12049,6 +12318,9 @@
         }
       },
       "sha256": "748f543f193bcd190ced9177214994ed565f53f5cb1bc11d4e044a04f4252122"
+    },
+    "7c5b1488977d81b3864702e16e824873c72e279f7597065775761da56bac161e/959a50d4189c5bb1c237da0c112d4cf9794218db24196bec58a52b3a8be98fd4": {
+      "failure": "execution_unsupported_require:loadstring"
     },
     "7ca0763cb59b89b263a14971ddb76ae9110dab8f611c1e85bd030b0057e2fd74/a759b457f06df97df9207070ee50165d437ebc94c3e9acb336ccc63357871d30": {
       "data": {
@@ -12567,6 +12839,9 @@
     "8377fe8b1bf0a8d241b1b809f3a473fec326b80b07b5ee93efc00ea80b63b965/b0da80ac48b66b1c2fb2bb3925349e585cc21878b4b1a7a396533c7f3d1471eb": {
       "failure": "execution_absent_engine_global:Pad1"
     },
+    "85a0d06e390f68fbb34b10763c4e03447cf3366abd68699922ee1db6d34e57a0/5732520b2c43031249b091886dcc5d8bac30f0e2a7800277d129d4e9eae14dc0": {
+      "failure": "execution_unbound_global:dofile"
+    },
     "863e8d845bcca82266849f88a57645eddd9360e87931acae0b15555fe2ede042/6e6abdab499746f26742978e7e3321816b3b1dc2e6042cfcef8d7c9604a9d420": {
       "failure": "execution_absent_engine_global:Pad1"
     },
@@ -13021,6 +13296,9 @@
     "8b45db88d338a5923110311a712bc9b54c7eabfa741a67b04d83d29b42dcb453/6e82b8696d6d7e7c0f993daf6308f5e73d9238745dc08dc263ceea767f0f8a99": {
       "failure": "execution_unsupported_call:Application.user_setting"
     },
+    "8c31899ba65f01882e803afa3f0a4624574cb1e4ce1b20bb2e89319b43d0d02b/5fa0db3a638be1917e56fb2b8d0f811befc63b812b58da1bd2ef0f5bb5fa0c21": {
+      "failure": "execution_unbound_global:_G.loadfile"
+    },
     "8d31d3f847f438f20e1c7186a8025f59c52af2eb418e05dd6d979a35b4c4ca9e/6d5b7187c650a6f06a9df574f64ff503badf77a6e980dcd6edb74777815914cb": {
       "failure": "execution_absent_engine_global:Pad1"
     },
@@ -13155,6 +13433,9 @@
     },
     "926b2a58fc57e7f1c302dc22eecf4aaf8da8900b866aaba980d09b6e3ffe9761/9922067837287cbb7388f4ab0a23691cd7a3d004c8f1d29c379ab037a6928d1e": {
       "failure": "execution_unsupported_call:get_mod:m"
+    },
+    "92fd38e0304585b3b9195e209133a863202dd125b2926400276f3bb9dc682144/12bc1e5dea01d5cfa47e159dcdcef0dd327508f0c3fdf347f3703fde919dc5c4": {
+      "failure": "execution_unbound_global:debug"
     },
     "93516e66e8ca1054d333518c97a7813bfb1071f2aa50cf7931f9c343519c431f/9a7fbf44e7d01e51372ce6a381d0dc1e1ce512c5edef3e4403a6a466ee7563a7": {
       "failure": "execution_absent_engine_global:Pad1"
@@ -13469,6 +13750,9 @@
     "98c5b81c0a404bfe5aa10f4a52d3ccb8a80664e5334b1cff8e479fbfce6e2f74/989a0c600ce4dd60844a5dac105d7a4983e069fc5ff46ba151bf5c6482627e47": {
       "failure": "execution_absent_engine_global:Pad1"
     },
+    "9968d126a81efd39f83cc05d072b92bb0e3b44cabd33e2576601eb5a4cb22746/5539620335b7192dd038f451fc79829c3ff79cb88ce3c82769b5ec656e3df377": {
+      "failure": "execution_unsupported_call:rawget"
+    },
     "9987d2bb194a113c3096130ef766693db2adbfd93efa6ec92da85a9fd024f39d/3ce79d290a7d7a25286eb259b4cae7104a7898c54272a0d6d29a2bba457095fa": {
       "data": {
         "units": {
@@ -13559,6 +13843,12 @@
     },
     "998cdeed824bb175dfb8598f5e4af0ddebda9264e0bbf66b2e9d70fb83511610/ce3f52ffd9d49a6b2dab0fe35f42e55cb34cc949aefe59a7956e2015b8ed082c": {
       "failure": "execution_game_argument_mutated:scripts/testmods/fix8d_arg_mutations.lua.remove"
+    },
+    "9a1f71441f94be9150c53877d7c29cf21196c3adbad260ceb897c20a1526e3cb/33ae0f4e2a0fcaa13fa5f800d7660d7822669fb9e3107a5e630b50f9cc1e50cf": {
+      "failure": "execution_unsupported_call:rawget"
+    },
+    "9b09d52193ae0c57f356ce55be4ce817781a8e6a90d30b49bbbfed36fb13f2bd/e3d92da55228e7eb44c9a44b54af59f686e169abaa297ae8744c19223419e459": {
+      "failure": "execution_unbound_global:loadfile"
     },
     "9c13f4e74c7583e94e3fa727544f23c90c5fa234b15e6aecacc5c7502186fbd7/2c8450114f02547b852f2c36556b0fc6e7f68c3df0c5cede0a501db055e74637": {
       "failure": "execution_unsupported_call:table.maxn"
@@ -13656,6 +13946,9 @@
         }
       },
       "sha256": "6b11685520b5cdfff5820a5b2ce9863064749efb0988734a0cbb3b6babdbf617"
+    },
+    "9cf634f6820e7996dda592933650f62828e0781c154cc6e63acc8110c8a20bcb/9791b37fc693ba3275aeb48da590e236009cef9c7767775e199b1b9cda4d3924": {
+      "failure": "execution_unsupported_call:string.dump"
     },
     "9d0e82e1d05407371ad21919804eaf5d53e4a62b02dddf675acc4298b51e9612/d4d883f848021214c12b60ccb5205b1f9be488561efd96c6c4cf78c19a8ca4ce": {
       "failure": "execution_game_data_mutated:global.Color.red[2]"
@@ -13831,6 +14124,9 @@
     "a3233bcea86b8acc141bc2b1d4bf750a0c5efd57293110a8dfc51d6b5fdc4720/3d3d87300932a304759c7bfa5c227630884e261727431e3c43ab128a3a8db73c": {
       "failure": "execution_game_data_mutated:scripts/testmods/proxy_suite.lua"
     },
+    "a355182c2979fc7ef4a1e45f2a4b14cbac791376e4d85c3af03d59f54665958d/25de8501bd8151be8765a38667e52310ed1af933c4469393d2c9fb4f8d180600": {
+      "failure": "execution_unbound_global:_G.debug"
+    },
     "a3d559b5158f8b2b9922225d8fedaf38f855799c95fb01a465d4fbfdf1262908/725d14266f7ea156c9662489207691af9d3bf9a11b44d588f65cdacf6a4c67f9": {
       "data": {
         "units": {
@@ -13885,6 +14181,126 @@
         }
       },
       "sha256": "8fe0094aea4aa5b2875689f19463c96927d19710298f1c18b22c74b48d218189"
+    },
+    "a5722ff07034eed48b43cdc3b54979c1d97ca40534da69ebbab184013b093002/065283dad6930e48823519a38bbabf97a1d433eccf11aa527b8b869d8c753ae0": {
+      "failure": "execution_unbound_global:loadstring"
+    },
+    "a5722ff07034eed48b43cdc3b54979c1d97ca40534da69ebbab184013b093002/081e0469b4e08eea0a56a0e6d4dad0f1dfbf2b4aadd0138af93be8fe3d7e5c0d": {
+      "failure": "execution_unbound_global:loadstring"
+    },
+    "a5722ff07034eed48b43cdc3b54979c1d97ca40534da69ebbab184013b093002/087ff2f17d0a8cd380ef8540f7eaaa2aac7252c1596753dd1fadf435a5fbfd30": {
+      "failure": "execution_unbound_global:setfenv"
+    },
+    "a5722ff07034eed48b43cdc3b54979c1d97ca40534da69ebbab184013b093002/0992211fb2203250a4e2b50f2e67af62f1ec8b55e6111041fd66928901674e42": {
+      "failure": "execution_unbound_global:getfenv"
+    },
+    "a5722ff07034eed48b43cdc3b54979c1d97ca40534da69ebbab184013b093002/167b9400acf788fdea73972d93b010899218c7ff61681673fa81bf6c2095b056": {
+      "failure": "execution_unsupported_require:load"
+    },
+    "a5722ff07034eed48b43cdc3b54979c1d97ca40534da69ebbab184013b093002/27229b77976f2f0cb1f42a1d2ccbe0762d59080e11972f800871410c6b141be8": {
+      "failure": "execution_unsupported_require:loadstring"
+    },
+    "a5722ff07034eed48b43cdc3b54979c1d97ca40534da69ebbab184013b093002/2a7e2e0107cf9e2014a2fa9f8e2cd244cff3522275dc5e66c36d514dc3130c52": {
+      "failure": "execution_unbound_global:getfenv"
+    },
+    "a5722ff07034eed48b43cdc3b54979c1d97ca40534da69ebbab184013b093002/362ed1b35d7e0bd466840665e85dc8be06d681770773f0da9e489b2dff1eacd3": {
+      "failure": "execution_unbound_global:debug"
+    },
+    "a5722ff07034eed48b43cdc3b54979c1d97ca40534da69ebbab184013b093002/3f70c587c2659e97e90c78a5de49957413063b7642303d95fdc2346e7df00fde": {
+      "failure": "execution_unsupported_require:string"
+    },
+    "a5722ff07034eed48b43cdc3b54979c1d97ca40534da69ebbab184013b093002/44e37f242769378226eb09dfc6cfd09b19fc1c7b7d7b78614195198ab4fd5463": {
+      "failure": "execution_unbound_global:load"
+    },
+    "a5722ff07034eed48b43cdc3b54979c1d97ca40534da69ebbab184013b093002/4fd1c50a27f1ac1da1ec01ab7861d0a648ef1cc49caff67d9ff449a9fd4013d7": {
+      "failure": "execution_unbound_global:dofile"
+    },
+    "a5722ff07034eed48b43cdc3b54979c1d97ca40534da69ebbab184013b093002/56c6c96ea55bacbac4a836e8fc531c4bd61bde5bd41af1a35391e15ebf5654b2": {
+      "failure": "execution_unbound_global:debug"
+    },
+    "a5722ff07034eed48b43cdc3b54979c1d97ca40534da69ebbab184013b093002/5ea352888351a7b8f6492ef921cc72c4850cf1c6e69393b9f43ac94550865de3": {
+      "failure": "execution_unbound_global:loadfile"
+    },
+    "a5722ff07034eed48b43cdc3b54979c1d97ca40534da69ebbab184013b093002/612c3bfe25ec97817d29c22866b00b75cd0bf4db37442a6594b5349f38f600e2": {
+      "failure": "execution_unbound_global:debug"
+    },
+    "a5722ff07034eed48b43cdc3b54979c1d97ca40534da69ebbab184013b093002/63241581816ef0da1d43a22b7f1a7d635e3bed2ee7acb7c9e469022468ab724d": {
+      "failure": "execution_unsupported_require:debug"
+    },
+    "a5722ff07034eed48b43cdc3b54979c1d97ca40534da69ebbab184013b093002/6b03c1245c7cb2f6b6f6d207dd52d3fc8df25b4257b99dd62df69058c04f3bac": {
+      "failure": "execution_unsupported_require:loadfile"
+    },
+    "a5722ff07034eed48b43cdc3b54979c1d97ca40534da69ebbab184013b093002/73569359466e6198f11705f957807c00c40a9233b9bced75518cf9eab784681e": {
+      "failure": "execution_unsupported_require:debug"
+    },
+    "a5722ff07034eed48b43cdc3b54979c1d97ca40534da69ebbab184013b093002/7bdcfebc2e5b1fa5878c3972d64940da50e27f7d90d4100052a2b64aa20a528a": {
+      "failure": "execution_unbound_global:debug"
+    },
+    "a5722ff07034eed48b43cdc3b54979c1d97ca40534da69ebbab184013b093002/8e016ee133db660500931551eda7dcc5cd63042d43ade6cbb04d118052697ba7": {
+      "failure": "execution_unbound_global:setfenv"
+    },
+    "a5722ff07034eed48b43cdc3b54979c1d97ca40534da69ebbab184013b093002/91eac6919e59d64ce08fc3249a1bfec71d00a9bd5925a6507b5ffdf57f0f9b0f": {
+      "failure": "execution_unbound_global:debug"
+    },
+    "a5722ff07034eed48b43cdc3b54979c1d97ca40534da69ebbab184013b093002/92581ae7bee291818022912052db5e679a95e2078fc0499e3b04c520dfdf1b9e": {
+      "failure": "execution_unbound_global:dofile"
+    },
+    "a5722ff07034eed48b43cdc3b54979c1d97ca40534da69ebbab184013b093002/9a109beefb04914c62505a88132056794b572944050aadcea8933d6418fcdef9": {
+      "failure": "execution_unsupported_require:debug"
+    },
+    "a5722ff07034eed48b43cdc3b54979c1d97ca40534da69ebbab184013b093002/9a5e2b08b1fd4eb57a5073ea9c7e9df50be72452e6fa24798a14c36ad1452984": {
+      "failure": "execution_unbound_global:debug"
+    },
+    "a5722ff07034eed48b43cdc3b54979c1d97ca40534da69ebbab184013b093002/9e2029912d01a8e56ddfe9aadc16e2154eb9216a0b6c7e1b18a4271e4fce9924": {
+      "failure": "execution_unsupported_call:string.dump"
+    },
+    "a5722ff07034eed48b43cdc3b54979c1d97ca40534da69ebbab184013b093002/a04cc332c0c3e38436ac1da029f34e15c646873ab1dc4f91c9961aa3ae62c568": {
+      "failure": "execution_unsupported_require:getfenv"
+    },
+    "a5722ff07034eed48b43cdc3b54979c1d97ca40534da69ebbab184013b093002/a922e5143ecc6c8e842da7f50ce5f07f7e826be824f9108c5fda4dba3834009b": {
+      "failure": "execution_unsupported_require:setfenv"
+    },
+    "a5722ff07034eed48b43cdc3b54979c1d97ca40534da69ebbab184013b093002/aa9009788c5a6e3c53eade04a1288ae6375641d0f989c90fc276cf5ea501fcb7": {
+      "failure": "execution_unbound_global:loadstring"
+    },
+    "a5722ff07034eed48b43cdc3b54979c1d97ca40534da69ebbab184013b093002/ae045dd240aec223e97d58dd0123ffaab404f4b2f756e4b56d746cab456e3561": {
+      "failure": "execution_unsupported_call:string.dump"
+    },
+    "a5722ff07034eed48b43cdc3b54979c1d97ca40534da69ebbab184013b093002/b0a6349cead55eb78137eab50787d4535e4fae30683556b3b28716443df93509": {
+      "failure": "execution_unbound_global:getfenv"
+    },
+    "a5722ff07034eed48b43cdc3b54979c1d97ca40534da69ebbab184013b093002/bbc8eeb558d0e16d2a8b5e84a0312da657c5134054ef0f37023fbc19c71cdc9c": {
+      "failure": "execution_unbound_global:load"
+    },
+    "a5722ff07034eed48b43cdc3b54979c1d97ca40534da69ebbab184013b093002/bdc8d7b6b84c779ea80b476485cffa9bfd9c0c2c220c2e638b6d7c93ecbb621b": {
+      "failure": "execution_unbound_global:loadfile"
+    },
+    "a5722ff07034eed48b43cdc3b54979c1d97ca40534da69ebbab184013b093002/bfb1054a898a0ef3e39ded69a6116e92e577833c7c572c8be42ee31e60bb0068": {
+      "failure": "execution_unbound_global:debug"
+    },
+    "a5722ff07034eed48b43cdc3b54979c1d97ca40534da69ebbab184013b093002/c1c3e73ff3961bb1588c3f3675cc9c3e3d4151254441e788dfd495cbe10c20ec": {
+      "failure": "execution_unsupported_call:string.dump"
+    },
+    "a5722ff07034eed48b43cdc3b54979c1d97ca40534da69ebbab184013b093002/c28b834ad2ac9873a102f5289da7a2e539f4a1e51e9ae8f7811e929e261a085f": {
+      "failure": "execution_unbound_global:dofile"
+    },
+    "a5722ff07034eed48b43cdc3b54979c1d97ca40534da69ebbab184013b093002/cc9860e8727352dd6412e6eaf0e80d597392cbe7a8a6b2af1d0cfe56c9a83fc8": {
+      "failure": "execution_unbound_global:debug"
+    },
+    "a5722ff07034eed48b43cdc3b54979c1d97ca40534da69ebbab184013b093002/d33effd1107ee604cb1fb59bd7e14e9e612716940f2cf1ad67e769c3e3414622": {
+      "failure": "execution_unbound_global:debug"
+    },
+    "a5722ff07034eed48b43cdc3b54979c1d97ca40534da69ebbab184013b093002/d47656bd73e2130b589b75b55473ee20568a2a86a8b9a78faa5cf394743525bf": {
+      "failure": "execution_unbound_global:loadfile"
+    },
+    "a5722ff07034eed48b43cdc3b54979c1d97ca40534da69ebbab184013b093002/d47e332c7eece75e2858901c5d781266046d22fcc61ecfe5e7414093828e02c8": {
+      "failure": "execution_unbound_global:setfenv"
+    },
+    "a5722ff07034eed48b43cdc3b54979c1d97ca40534da69ebbab184013b093002/e1e6fee83e6726d8bbd46101eb9a1159109ca44382927d45a24a3ab08c47641c": {
+      "failure": "execution_unbound_global:load"
+    },
+    "a5722ff07034eed48b43cdc3b54979c1d97ca40534da69ebbab184013b093002/f87dfb567105adc9d7d55547975b0c79af8363bc54cd465a99e0a7108200cc4a": {
+      "failure": "execution_unsupported_require:dofile"
     },
     "a601314ab188bbb8c906e2241159d921fc5c848790913313549f49782691a0fb/3ebd0f5e5831795b70f2e7425aaf7d21d537b3892f54236714b40c15f642438a": {
       "failure": "execution_unbound_global:Application"
@@ -14712,6 +15128,9 @@
     "b521ed6c88ad912adcfc79615aed29b0ef4f4ed896657cc4f6fb6dfd0da6eaed/96f822c50073d331a1fde73b34070294e0c71eb878867e5a1babd21029cf7f10": {
       "failure": "execution_absent_engine_global:Pad1"
     },
+    "b52f4f46f7643f8c63a82ef2128ead266e451d8c80a6656fa0224c7bac1b3442/6854b69064870728888cbfa8508102c5e8a2c884a13e8079d238ee00f56356e4": {
+      "failure": "execution_unbound_global:_G.debug"
+    },
     "b5416773b50d0625a2ad1d4f98476c174a202ebf9b66b2b59bdbbb732ed08984/0b826f1eb8ea92ac970442a84ed588b46342732b6ec8feb428d2f59d348db7d0": {
       "data": {
         "units": {
@@ -14799,6 +15218,9 @@
         }
       },
       "sha256": "e538a3da670e704d4a9f44c92047aec074ac2ff19670b9aaf85a9e4d0c27ffac"
+    },
+    "b54dccf2a00b221d12e5f6d8bb18f21fc594d8f474448e3838eda1cb1ad9355a/404b8550d2332605b5e740a6fd2423c544aeda5f9b8d657d7d5543d9c3c62161": {
+      "failure": "execution_unsupported_require:debug"
     },
     "b586494e7142553179b2d7233c6ddcb29134c8d8deba403be53511b376c990f2/cd02c97dc6f550ef834aaea68730844a13da4e55abb12adfdf58feba8dcdfc98": {
       "data": {
@@ -15228,6 +15650,9 @@
         }
       },
       "sha256": "fd7d235e3941fc479d7f02e0999d05814856c8a2de1f5d335c249f8893702185"
+    },
+    "b8a4f6d981cd5026e7c663da23d26c33c6c1a8152cc40e4fdf4016bc689e0ba2/5415531dbda381a276308f33708890cbc4981eccb61343b13f64ff3e7ec40c85": {
+      "failure": "execution_unbound_global:debug"
     },
     "b9b9eecc9cac6ffeeceb3549fea95cf5338392d292632822f2d77f15df773c59/11055ca72aaaa99fbdf18c42dec3ea8783d423b56b7fc8fa2c81eddf4825e59c": {
       "data": {
@@ -16545,6 +16970,9 @@
       },
       "sha256": "446c6baf27147e292fff41509a352ad1f9758291de8e04f625c051beb4946f1f"
     },
+    "c877a0731ee0837f4847f72f5df2dbe8c8323646910f31712decfca2344eb4b3/173360b0ab8c977061b19af2486ff56f63f6608b30a4c8376096dcaf7a5cc12c": {
+      "failure": "execution_unsupported_call:rawget"
+    },
     "c8e54e5fcd13a86cfc2951e198c3eca88d7bc308030c2f6928ea21526963907c/8505e3c5ad1ff36e55c8c8b8a84600b19bc52bb41db18e860b2abf02e7d1d934": {
       "failure": "execution_game_data_mutated:global.Color"
     },
@@ -16605,6 +17033,9 @@
     },
     "c9ef2935b6b09bb8543d5095a386fc1a5f5b0e5fda9a4f5d0b55aafef41fa743/b775a547b84d2191022c6d59f9bc0f260f1e8b0406e717c6bb1338edf0b953e7": {
       "failure": "execution_game_argument_mutated:scripts/testmods/fix8d_arg_mutations.lua.change"
+    },
+    "cade91cb12743515cd46842dd5cfdfc920184be0c3871e755587f943f1ca8716/6afb83101b6ef18d9b015d75abc5b2ce8a6983a0f6dc6eb847d909e5b4117244": {
+      "failure": "execution_unbound_global:setfenv"
     },
     "cc00e3b484b21e5dc80276e1ce25b62ef6a46989a44a20d85f3533be6197a240/35ca228d8045d0d44f8de69b92806f11b3dd2187e61967db40b3bc126ebe89d3": {
       "data": {
@@ -17142,6 +17573,12 @@
     "d26eb858e41afba646b966f610c6ad160553d723bd107f2b4a18dddb00958d09/1ebc6ba4f908967a1a6d62ebb2bf3b6eb7461cf2584d0b1ec383e8f3877d628c": {
       "failure": "execution_unsupported_call:get_mod:m"
     },
+    "d301888fedf317a8c4fb94f7e9b37a19215cdaf716157bdba75dc12b4d999be6/0b9a78f7ce270190890f810c149acca84611c1700c82fb57d899b391ba018649": {
+      "failure": "execution_absent_engine_global:Pad1"
+    },
+    "d301888fedf317a8c4fb94f7e9b37a19215cdaf716157bdba75dc12b4d999be6/28363c495817e164bcfd78ab6cbf7af56ab69ebc7cbd6b49a31409d60fba7175": {
+      "failure": "execution_absent_engine_global:Pad1"
+    },
     "d3d495db8f84284088d1c8d150197eb8e1d3f6df01774bf059c76bdba3684f2f/25907a07a66662c53f19cc108f0643ec6612a706c7b2aae6bf135ab07fc6c437": {
       "data": {
         "units": {
@@ -17647,6 +18084,9 @@
     "d3d495db8f84284088d1c8d150197eb8e1d3f6df01774bf059c76bdba3684f2f/eae4dfbba353b46e52ccf4d44b8e388e7227ec8bc4a9aa4a9df7772ec783f577": {
       "failure": "execution_absent_engine_global:Pad1"
     },
+    "d3fd9fd17c560536d2c399cd74674171bd273be2ea26481b4cf5ad20c87e5ad1/190d7fc15bc0505edcda4adb328f1274a435ef2d91a3591efdaa8ab7c9b527d7": {
+      "failure": "execution_absent_engine_global:Pad1"
+    },
     "d40e19ab3c2ac6ef80b64f98b1e072e90b65d5c91bdd688721e735aad168aa50/0f391dd4e8e5f68d9ee176838f99b0572c4856d13bed18745e2eec20ddb158a8": {
       "data": {
         "units": {
@@ -17770,6 +18210,9 @@
         }
       },
       "sha256": "e9e5d7bf1f88737062952158f4ceb2550b1e58717dc91440f8a8c6ff59e3413e"
+    },
+    "d574bd695fb4d3fc0961fbef4c85d2007e121b59da2d0b332772558cf1a3d295/4bc466a8be0e3a621f9dd8d08d07ddaf406e3e6becf79365b8e73b1869eb0033": {
+      "failure": "execution_unbound_global:_G.getfenv"
     },
     "d5aeee9c45e812d529b0b38ab972b7a516d9c63d60ac70e7287925afd9bd4402/7316fde18a567980d5f9a065bd1c2709b88b609f533eb39cd5da4ebf11535381": {
       "data": {
@@ -24453,6 +24896,9 @@
     "d5d771956386ab408ed285ba49e66be3fb9b01308482142c0c83b4bb0acce6f2/5eb48eb3ae1b5327faef3c044e0501148970126489816810994b3238f73a5373": {
       "failure": "execution_game_data_mutated:string.split.n"
     },
+    "d66b612d5e62679441afedba1a11c6aad2e39907ea3017f9e55d9675422b2351/b0e5d7dad8e6f64fa6de44a46326eba0a90cd5c883b0ee87932ee15f3d58d6b5": {
+      "failure": "execution_unbound_global:_G.setfenv"
+    },
     "d6a87045e0b44570a4e4de93cccc65f9079228152eff3deb6f26bf408f9665ef/a5f84535211f964e7d54dd6ca40f1957d2772a722f72643f88dacd5153b584ec": {
       "data": {
         "units": {
@@ -24557,11 +25003,112 @@
       },
       "sha256": "5f9c1bea354fbab492348992561799deb049c3020745ff851892e782870b23fc"
     },
+    "d7ef45f6493dadbcaff2b49c107e995b5868d759de7d766c3b04e7c42f575c6b/bd8700ff28e2a7d03cc7d4aeb22664075faf25589d588440c7193cf755fba0c4": {
+      "failure": "execution_unbound_global:debug"
+    },
     "d884389b47ebe8591be0da109e492b0a97904dea02155df566b32b8ca6a615f8/8d9ea36d0a66d8aac3d80f2088823ffb07abed1c752c2b2c51d600ab5f6cd6f5": {
       "failure": "execution_unsupported_value:pcall_error"
     },
     "d9006af9ede5c13170cc443cf497a3e2bf08321b28e804eec8d1c0578ee3da0e/76090f3ec569ed12fd2216b62ee312f4bd4cfa4f1ad7405d41429da6e9d03fa8": {
       "failure": "execution_absent_engine_global:Pad1"
+    },
+    "d95d4e044c171acbf31c7aea3087a59ae32059276c9f0d2d89b4e2f49c7f3a09/13845e8c7f9da29b742c2aa45fcadd78143158c823dacc90c4ae9dbe03bc6d2a": {
+      "data": {
+        "units": {
+          "return/entry": {
+            "en": "ok"
+          }
+        },
+        "globalStrings": {},
+        "constructionUnits": {
+          "return/entry": {
+            "en": "ok"
+          }
+        },
+        "constructionGlobalStrings": {},
+        "calls": [
+          "require(scripts/foundation/utilities/error)",
+          "require(scripts/testmods/fix13_relay)",
+          "require(scripts/testmods/fix12_reader)"
+        ],
+        "symbolCount": 0,
+        "loadedSideloads": [],
+        "generatedKeyWrites": [],
+        "gameSource": {
+          "commit": "synthetic-test-fixture",
+          "files": [
+            {
+              "path": "scripts/foundation/utilities/string.lua",
+              "sha256": "3e3fd78ab9b1c5e46100b67ae4a7fb1f0b0c373be7f0468774901566cefd4a79"
+            },
+            {
+              "path": "scripts/foundation/utilities/color.lua",
+              "sha256": "025125c819852c755fb35005710ec918964648369f9974779e515c4e2fb9d7d3"
+            },
+            {
+              "path": "scripts/foundation/utilities/error.lua",
+              "sha256": "f9429518d4fb32eea5649a264cbf8f518869296fd408389f2e6bf204c835ccd5"
+            },
+            {
+              "path": "scripts/testmods/fix13_relay.lua",
+              "sha256": "758b82b458fa17aa9f713b9998e72d21f2ca8c2d30c5bc6838f36ea527281aed"
+            },
+            {
+              "path": "scripts/testmods/fix12_reader.lua",
+              "sha256": "94605de81df85aef4a9857228a9695d1d255a07dffb3a11f9fb1aac3fe5681b3"
+            }
+          ]
+        }
+      },
+      "sha256": "f432bab0a6b368fa7c7c82e6e460027586c093995fc1fe57ee9c47c50e4cb7c3"
+    },
+    "d95d4e044c171acbf31c7aea3087a59ae32059276c9f0d2d89b4e2f49c7f3a09/db2e52e8fc1f0b7a4c2b8e4e5d3112c6eb59ee963a6a9ab11a00db65f54150bb": {
+      "data": {
+        "units": {
+          "return/entry": {
+            "en": "ok"
+          }
+        },
+        "globalStrings": {},
+        "constructionUnits": {
+          "return/entry": {}
+        },
+        "constructionGlobalStrings": {},
+        "calls": [
+          "require(scripts/foundation/utilities/error)",
+          "require(scripts/testmods/fix13_relay)",
+          "require(scripts/testmods/fix12_reader)"
+        ],
+        "symbolCount": 0,
+        "loadedSideloads": [],
+        "generatedKeyWrites": [],
+        "gameSource": {
+          "commit": "synthetic-test-fixture",
+          "files": [
+            {
+              "path": "scripts/foundation/utilities/string.lua",
+              "sha256": "3e3fd78ab9b1c5e46100b67ae4a7fb1f0b0c373be7f0468774901566cefd4a79"
+            },
+            {
+              "path": "scripts/foundation/utilities/color.lua",
+              "sha256": "025125c819852c755fb35005710ec918964648369f9974779e515c4e2fb9d7d3"
+            },
+            {
+              "path": "scripts/foundation/utilities/error.lua",
+              "sha256": "f9429518d4fb32eea5649a264cbf8f518869296fd408389f2e6bf204c835ccd5"
+            },
+            {
+              "path": "scripts/testmods/fix13_relay.lua",
+              "sha256": "758b82b458fa17aa9f713b9998e72d21f2ca8c2d30c5bc6838f36ea527281aed"
+            },
+            {
+              "path": "scripts/testmods/fix12_reader.lua",
+              "sha256": "94605de81df85aef4a9857228a9695d1d255a07dffb3a11f9fb1aac3fe5681b3"
+            }
+          ]
+        }
+      },
+      "sha256": "cb7205d5f8026641120ca304143dcc0639d731fd8b64f9836e97dcabf3f2fc5c"
     },
     "da0bcbb3a1b472e2b22f12856123c7439a0237a7b0e318695166897370ac7056/25af66166a21f400c800deabde17de00a8e0144ebd326f502e958cc1d5716374": {
       "failure": "execution_absent_engine_global:Pad1"
@@ -24716,6 +25263,9 @@
         }
       },
       "sha256": "3ac6e5336b8c0a134c51e5d6bbbaf38c4f84080b77df9bab6aa4b593155c9a35"
+    },
+    "dbcc73d89bdaab047423a52effbf6c1c8830e3c6aa9df39ef5a62dbef532cf8d/89f262eacfc26a0528b1bf7e16a02249d14a8467194cbf2953f87e4f73c916bd": {
+      "failure": "execution_unsupported_call:rawget"
     },
     "dc42a739841266bcfad34f88e3eb0f6792bf63a3488b796798c0d02ec680dbbd/1b3670710082db7afb4a1317c983906f97e30239cd0e41245cdfd33f2ab27d5c": {
       "failure": "execution_unsupported_call:get_mod:m"
@@ -25057,6 +25607,9 @@
     },
     "e49159191cfd2f96dbed17afcd004bdde396b1f54d94f2190527ae1fa778620d/1cdca69257eb9badb9f9a3edf17e6ad862be1271b967c519d1aeb1ba8bf905be": {
       "failure": "execution_absent_engine_global:Pad1"
+    },
+    "e52fe0c17eee5d683f1f8dc58be98abcecc1a0d68dd3e9845c1a41f894a56b62/259060c310329c3b2d284427a25703b8d8c26dfceac71c97feca2ab3a40c3ed2": {
+      "failure": "execution_unsupported_call:rawget"
     },
     "e68a2ba0b872de8e778c4c143a7446c99dec96d48cb9e1bba590a12e4e858604/37f64acf84ede914933163ebac9bbc7f338dea4507926cc6c27b8af3d3b6641a": {
       "failure": "execution_absent_engine_global:Pad1"
@@ -25466,6 +26019,9 @@
       },
       "sha256": "ae0d370df6e8f88a239ce6ab09856b81603bc6fb7e4f7efb1d966e52c3796a5b"
     },
+    "ee4f78cad5873f58609fcf55c4db543026cd36791daca68c25c6e00b12d93e49/9eaf151e9affeda8119e8758eb231d8402201268e2556ebd85b56269ebd8aeab": {
+      "failure": "execution_unsupported_require:dofile"
+    },
     "ee62ed9d019ed01615f1d00e44c863f66c37414ff3a0c331abe31617a63b9d55/7b8bd25f5df0423bfc94f2a85a3c1eac4a5670fb66e0ce74180a4a46afbc659c": {
       "failure": "execution_global_write:string.unlisted"
     },
@@ -25560,11 +26116,14 @@
       },
       "sha256": "10941e447507fe54becbde608f5ded007fddc2cdc53892c6a8f0c4a112578001"
     },
+    "f13604182df41a960bb99c602210e3a2be288b6def8c9b99caee8d3a37fb38f8/fbfd0cbfb261a2b142e02b910ba227eca523805e5eae5979dcdc3483f293d68f": {
+      "failure": "execution_unsupported_call:rawget"
+    },
     "f21cfb1a9610c16c19a89ab28b49e931cbc2f94a70913a13e396bc0b0a1fe0dd/1460fca9bff6c55ad88819659b28f9edc54567cba18f9cf5aa896c00850c609a": {
       "failure": "execution_game_data_mutated:scripts/testmods/fix12_mut.lua.alpha"
     },
     "f21cfb1a9610c16c19a89ab28b49e931cbc2f94a70913a13e396bc0b0a1fe0dd/6a3162501601999a7f0ec3b7d01c4c0ff675c541f3f5d548b45b10950376aca0": {
-      "failure": "execution_game_data_mutated:scripts/testmods/fix12_mut.lua.state.alpha"
+      "failure": "execution_game_data_mutated:scripts/testmods/fix12_mut.lua.alpha"
     },
     "f21cfb1a9610c16c19a89ab28b49e931cbc2f94a70913a13e396bc0b0a1fe0dd/6fb7df421e62517aa2d9ec0a00644030d61aa6025e35b1a61851da7592c6f3a4": {
       "data": {
@@ -25667,6 +26226,9 @@
     },
     "f21cfb1a9610c16c19a89ab28b49e931cbc2f94a70913a13e396bc0b0a1fe0dd/e1c21c73b25d26c972647af82003abe1d63a89e7bfada509ef7802119fb1d7fa": {
       "failure": "execution_game_data_mutated:Application.warning"
+    },
+    "f30eee0bac7ac71efae1b84e34389941571f3f67068baf0b42594c36c25b4b39/7509f37b6261a5f257b20d0942a1355343c2b44621e85e72fbac550d2f2cbf1a": {
+      "failure": "execution_unbound_global:loadstring"
     },
     "f35d4d02411083de1d44e14a6f266c09f2e0b2a1a590a987820bd784db68c8fa/2c8df7ef7072e40afafc0bad0e361713ceac763292092d0c75fe3a9cb68861d9": {
       "data": {
@@ -25820,11 +26382,17 @@
       },
       "sha256": "e2d3c886ec245f772f527c71dfbef921028bc4a83d5ee80a6f1c61d4e82cf53e"
     },
+    "fba6ac0a681fc77d105675cb71f80f855bce1b732c4657794a4435f2d30f758f/4c3a99595883e54db8c7d559cf387d146a9dc23b46726041a5007b86e6df4d39": {
+      "failure": "execution_unsupported_require:load"
+    },
     "fc83c4d9e2648ae252dba3a58dfda8c1fbf2e2f26bdcb59358bc04eb10da669d/0f30bd92e2030b4fd7225f75200e43e24254e773bc25ce9f571742cebfe7c5b7": {
       "failure": "execution_unsupported_call:rawget"
     },
     "fd0a78504a68e8517f18b1b10564db126853d6bdc0f592fed7060f5039fc03f3/1e565368a84d716afeb9d4252f4bf7fc3a5951b5242496b30220fcae91593f94": {
       "failure": "execution_absent_engine_global:Pad1"
+    },
+    "fd57d7213582fe0260c07d9b0b8945f67caac2a0c6c91eacf898757e87a66030/3849305505504d7a71c7f92c03c6da204bf6927c809aaa1629f755e1414d9ac8": {
+      "failure": "execution_unsupported_call:rawget"
     },
     "fdc19e60a1227618b87a0c4d52086c0b84ccf78d4f29dc1535efa5768ae3e472/8140886d1d67cc7af8e03368bf89c001165dc6a30f2f9eeeb86a53696c76c2d9": {
       "data": {
