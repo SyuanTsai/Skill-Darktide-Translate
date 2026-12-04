@@ -723,11 +723,21 @@ function Get-ImmutableWorksetContractSha256 {
         }
     }
     $unitContracts = @($Workset.units | ForEach-Object {
-        [ordered]@{
+        $unitContract = [ordered]@{
             unitId = $_.unitId; sourceId = $_.sourceId; containerPath = $_.containerPath
             key = $_.key; occurrence = $_.occurrence; old = $_.old; new = $_.new
             changeType = $_.changeType; action = $_.action; blockedReason = $_.blockedReason
         }
+        if ($_.Contains('zhTwPostprocessed')) { $unitContract.zhTwPostprocessed = $_.zhTwPostprocessed }
+        if ($_.Contains('executionFinalZhTw')) { $unitContract.executionFinalZhTw = $_.executionFinalZhTw }
+        if ($null -ne $_.new -and $_.new -is [Collections.IDictionary] -and
+            $_.new.Contains('generatedExecution') -and $_.new.generatedExecution) {
+            foreach ($field in @('tableOpenByte', 'tableCloseByte', 'startByte', 'lengthByte', 'fieldStartByte',
+                    'fieldLengthByte', 'separatorStartByte', 'separatorLengthByte')) {
+                $unitContract[$field] = if ($_.Contains($field)) { $_[$field] } else { [ordered]@{ missing = $true } }
+            }
+        }
+        $unitContract
     })
     $contract = [ordered]@{
         schemaVersion = $Workset.schemaVersion
@@ -905,14 +915,81 @@ function Get-ExpressionSnapshot {
     }
 }
 
+function Test-LocalizationExecutionSymbolPart($Part, [int] $Depth) {
+    if ($Depth -gt 24) { return $false }
+    if ($Part -is [string]) { return $true }
+    if ($Part -isnot [Collections.IDictionary] -or -not $Part.Contains('kind')) { return $false }
+    if ($Part.kind -ceq 'call') {
+        return $Part.Count -eq 3 -and $Part.Contains('name') -and $Part.Contains('args') -and
+            $Part.name -cin @('Localize', 'mod:localize', 'TextUtils.localize_to_upper') -and
+            $Part.args -is [array] -and $Part.args.Count -eq 1 -and $Part.args[0] -is [string]
+    }
+    if ($Part.kind -ceq 'concat') {
+        return $Part.Count -eq 2 -and $Part.Contains('parts') -and $Part.parts -is [array] -and
+            $Part.parts.Count -eq 2 -and
+            ($Part.parts[0] -is [Collections.IDictionary] -or $Part.parts[1] -is [Collections.IDictionary]) -and
+            (Test-LocalizationExecutionSymbolPart $Part.parts[0] ($Depth + 1)) -and
+            (Test-LocalizationExecutionSymbolPart $Part.parts[1] ($Depth + 1))
+    }
+    $false
+}
+
+function Test-LocalizationExecutionSupportedValue($Value) {
+    if ($Value -is [string]) { return $true }
+    if ($Value -isnot [Collections.IDictionary] -or $Value.Count -ne 1 -or
+        -not $Value.Contains('$sym') -or $Value['$sym'] -isnot [string]) { return $false }
+    try {
+        # Each symbolic concat adds both an object and a parts array in JSON.
+        $node = ConvertFrom-Json -InputObject $Value['$sym'] -AsHashtable -Depth 64 -ErrorAction Stop
+        return $node -is [Collections.IDictionary] -and (Test-LocalizationExecutionSymbolPart $node 0)
+    } catch { return $false }
+}
+
 function Test-LocalizationExecutionValueEqual($Left, $Right) {
     if ($Left -is [string] -and $Right -is [string]) { return [string]::Equals($Left, $Right) }
+    if ($Left -is [ValueType] -and $Right -is [ValueType] -and
+        $Left.GetType() -eq $Right.GetType() -and $Left -is [IConvertible] -and $Right -is [IConvertible]) {
+        return $Left.Equals($Right)
+    }
     if ($Left -is [Collections.IDictionary] -and $Right -is [Collections.IDictionary] -and
         $Left.Count -eq 1 -and $Right.Count -eq 1 -and
         $Left['$sym'] -is [string] -and $Right['$sym'] -is [string]) {
         return [string]::Equals($Left['$sym'], $Right['$sym'])
     }
     return $false
+}
+
+function Test-LocalizationExecutionRowsEqual($Left, $Right, [ValidateSet('en', 'zh-tw')][string] $Language) {
+    $section = if ($Language -ceq 'en') { 'final' } else { 'construction' }
+    $leftRow = if ($null -ne $Left -and $Left.Contains($section)) { $Left[$section] } else { $null }
+    $rightRow = if ($null -ne $Right -and $Right.Contains($section)) { $Right[$section] } else { $null }
+    $leftHas = $false
+    if ($null -ne $leftRow) {
+        $leftHas = if ($null -ne $leftRow.PSObject.Methods['ContainsKey']) { $leftRow.ContainsKey($Language) } else { $leftRow.Contains($Language) }
+    }
+    $rightHas = $false
+    if ($null -ne $rightRow) {
+        $rightHas = if ($null -ne $rightRow.PSObject.Methods['ContainsKey']) { $rightRow.ContainsKey($Language) } else { $rightRow.Contains($Language) }
+    }
+    if ($leftHas -ne $rightHas) { return $false }
+    if (-not $leftHas) { return $true }
+    Test-LocalizationExecutionValueEqual $leftRow[$Language] $rightRow[$Language]
+}
+
+function Test-LocalizationExecutionFinalRowsEqual($Left, $Right, [ValidateSet('en', 'zh-tw')][string] $Language) {
+    $leftRow = if ($null -ne $Left -and $Left.Contains('final')) { $Left['final'] } else { $null }
+    $rightRow = if ($null -ne $Right -and $Right.Contains('final')) { $Right['final'] } else { $null }
+    $leftHas = $false
+    if ($null -ne $leftRow) {
+        $leftHas = if ($null -ne $leftRow.PSObject.Methods['ContainsKey']) { $leftRow.ContainsKey($Language) } else { $leftRow.Contains($Language) }
+    }
+    $rightHas = $false
+    if ($null -ne $rightRow) {
+        $rightHas = if ($null -ne $rightRow.PSObject.Methods['ContainsKey']) { $rightRow.ContainsKey($Language) } else { $rightRow.Contains($Language) }
+    }
+    if ($leftHas -ne $rightHas) { return $false }
+    if (-not $leftHas) { return $true }
+    Test-LocalizationExecutionValueEqual $leftRow[$Language] $rightRow[$Language]
 }
 
 function Get-LocalizationExecutionDecision {
@@ -923,15 +1000,38 @@ function Get-LocalizationExecutionDecision {
     $sourceExpression = if ($NewUnit.Contains('sourceExpression')) { $NewUnit.sourceExpression } else { $null }
     if (-not $oldHasZhTw -and -not $newHasZhTw -and
         $null -ne $sourceExpression -and [bool]$sourceExpression.isFullyLocaleResolvedExpression) {
-        return [ordered]@{ changeType = 'localized_source'; action = 'NONE'; blockedReason = $null }
+        if ($null -ne $OldUnit -and $OldUnit.Contains('executionValues') -and $NewUnit.Contains('executionValues')) {
+            if (-not (Test-LocalizationExecutionFinalRowsEqual $OldUnit.executionValues $NewUnit.executionValues 'zh-tw')) {
+                return [ordered]@{ changeType = 'localized_source'; action = 'BLOCKED';
+                    blockedReason = 'execution_translation_postprocess_changed:' + [string]$NewUnit.key }
+            }
+            return [ordered]@{ changeType = 'localized_source'; action = 'NONE'; blockedReason = $null }
+        }
+        $newHasFinalZhTw = $false
+        if ($NewUnit.Contains('executionValues') -and $null -ne $NewUnit.executionValues.final) {
+            $finalRow = $NewUnit.executionValues.final
+            $newHasFinalZhTw = if ($null -ne $finalRow.PSObject.Methods['ContainsKey']) {
+                $finalRow.ContainsKey('zh-tw')
+            } else { $finalRow.Contains('zh-tw') }
+        }
+        if (-not $newHasFinalZhTw) {
+            return [ordered]@{ changeType = 'localized_source'; action = 'NONE'; blockedReason = $null }
+        }
     }
     if (-not $NewUnit.Contains('executionEn')) { return }
     if ($null -eq $OldUnit) { $change = 'new_key'; $action = 'AI_REQUIRED' }
-    elseif (-not (Test-LocalizationExecutionValueEqual $OldUnit.executionEn $NewUnit.executionEn)) {
+    elseif (-not $(if ($OldUnit.Contains('executionValues') -and $NewUnit.Contains('executionValues')) {
+                Test-LocalizationExecutionRowsEqual $OldUnit.executionValues $NewUnit.executionValues 'en'
+            } else { Test-LocalizationExecutionValueEqual $OldUnit.executionEn $NewUnit.executionEn })) {
         $change = 'source_changed_translation_unchanged'; $action = 'AI_REQUIRED'
-        $oldTranslation = if ($OldUnit.zhTwExpression) { $OldUnit.zhTwExpression.canonical }
-        $newTranslation = if ($NewUnit.zhTwExpression) { $NewUnit.zhTwExpression.canonical }
-        if (-not [string]::Equals($oldTranslation, $newTranslation)) {
+        $translationsEqual = if ($OldUnit.Contains('executionValues') -and $NewUnit.Contains('executionValues')) {
+            Test-LocalizationExecutionRowsEqual $OldUnit.executionValues $NewUnit.executionValues 'zh-tw'
+        } else {
+            $oldTranslation = if ($OldUnit.zhTwExpression) { $OldUnit.zhTwExpression.canonical }
+            $newTranslation = if ($NewUnit.zhTwExpression) { $NewUnit.zhTwExpression.canonical }
+            [string]::Equals($oldTranslation, $newTranslation)
+        }
+        if (-not $translationsEqual) {
             $change = 'source_and_translation_changed'
         }
     }
@@ -940,13 +1040,22 @@ function Get-LocalizationExecutionDecision {
             $change = 'missing_zh_tw'; $action = 'AI_REQUIRED'
         }
         elseif ($oldHasZhTw -and $newHasZhTw -and
-            [string]::Equals($OldUnit.zhTwExpression.canonical, $NewUnit.zhTwExpression.canonical)) {
+            $(if ($OldUnit.Contains('executionValues') -and $NewUnit.Contains('executionValues')) {
+                Test-LocalizationExecutionRowsEqual $OldUnit.executionValues $NewUnit.executionValues 'zh-tw'
+            } else { [string]::Equals($OldUnit.zhTwExpression.canonical, $NewUnit.zhTwExpression.canonical) })) {
             $change = 'unchanged'; $action = 'NONE'
         }
         elseif ($oldHasZhTw) { $change = 'zh_tw_only_changed'; $action = 'RESTORE_OLD_ZH_TW' }
         else { $change = 'source_and_translation_changed'; $action = 'AI_REQUIRED' }
     }
-    [ordered]@{ changeType=$change; action=$action; blockedReason=$null }
+    $blockedReason = $null
+    if ($action -ceq 'NONE' -and $null -ne $OldUnit -and
+        $OldUnit.Contains('executionValues') -and $NewUnit.Contains('executionValues') -and
+        -not (Test-LocalizationExecutionFinalRowsEqual $OldUnit.executionValues $NewUnit.executionValues 'zh-tw')) {
+        $action = 'BLOCKED'
+        $blockedReason = 'execution_translation_postprocess_changed:' + [string]$NewUnit.key
+    }
+    [ordered]@{ changeType=$change; action=$action; blockedReason=$blockedReason }
 }
 
 function Get-UnitSnapshotJson {
@@ -1292,6 +1401,11 @@ function ConvertTo-NewlineStyle {
     $normalized
 }
 
+function Get-LocalizationApprovedExpressionText {
+    param([string] $Text, [string] $NewlineStyle)
+    (ConvertTo-NewlineStyle -Text $Text -NewlineStyle $NewlineStyle).Trim()
+}
+
 function Test-SafeLuaExpression {
     param([string] $Expression, [scriptblock] $HeartbeatAction, [scriptblock] $SyntaxCompilerForTest, [string] $LuaJitPath, [string] $LuaJitReceiptPath)
     if ([string]::IsNullOrWhiteSpace($Expression)) { throw 'Approved zh-tw expression cannot be empty.' }
@@ -1482,8 +1596,12 @@ function Get-LocalizationWorksetApplyPlan {
         elseif ([string]::Equals($action, 'AI_REQUIRED')) {
             if ([string]::Equals([string]$unit.reviewStatus, 'preserved') -and $null -eq $unit.suggestedZhTwExpression) { continue }
             if (-not [string]::Equals([string]$unit.reviewStatus, 'approved')) { throw ('AI_REQUIRED localization unit is not approved: {0}' -f ([string]$unit.unitId)) }
-            $normalizedExpression = ConvertTo-NewlineStyle -Text ([string]$unit.suggestedZhTwExpression) -NewlineStyle ([string]$workset.new.newline)
-            $target = Test-SafeLuaExpression -Expression $normalizedExpression -HeartbeatAction $HeartbeatAction -SyntaxCompilerForTest $SyntaxCompilerForTest -LuaJitPath $LuaJitPath -LuaJitReceiptPath $LuaJitReceiptPath
+            $approvedExpression = Get-LocalizationApprovedExpressionText -Text ([string]$unit.suggestedZhTwExpression) -NewlineStyle ([string]$workset.new.newline)
+            $target = Test-SafeLuaExpression -Expression $approvedExpression -HeartbeatAction $HeartbeatAction -SyntaxCompilerForTest $SyntaxCompilerForTest -LuaJitPath $LuaJitPath -LuaJitReceiptPath $LuaJitReceiptPath
+            if ((Test-LuaModLocalizeCall $target.raw) -and
+                (Get-LuaExecutionProvenValue $target.raw) -isnot [Collections.IDictionary]) {
+                throw ('AI_REQUIRED localization expression has an unproven mod:localize call: {0}' -f ([string]$unit.unitId))
+            }
             if (-not (Test-LuaNonStringTokenSequence -Source ([string]$currentUnit.sourceExpression.raw) -Translation $target.raw)) {
                 throw ('AI_REQUIRED localization expression token structure differs from NEW English: {0}' -f ([string]$unit.unitId))
             }
@@ -1573,10 +1691,10 @@ function Assert-LocalizationWorksetApplyPlan {
     }
 }
 
-Export-ModuleMember -Function Get-LocalizationWorksetApplyPlan, Assert-LocalizationWorksetApplyPlan, Get-LocalizationWorksetLegacyInput,
+Export-ModuleMember -Function ConvertTo-NewlineStyle, Get-LocalizationApprovedExpressionText, Get-LocalizationWorksetApplyPlan, Assert-LocalizationWorksetApplyPlan, Get-LocalizationWorksetLegacyInput,
     Get-LocalizationWorksetRawNewArchivePath,
     Get-ImmutableWorksetContractSha256, Get-LocalizationTranslationBinding, Get-LocalizationGitBlobBytes,
-    Test-LocalizationExecutionValueEqual, Get-LocalizationExecutionDecision, Get-UnitSnapshotJson, Assert-LocalizationTranslationBinding, Assert-LocalizationDocumentMetadata,
+    Test-LocalizationExecutionSupportedValue, Test-LocalizationExecutionValueEqual, Test-LocalizationExecutionRowsEqual, Test-LocalizationExecutionFinalRowsEqual, Get-LocalizationExecutionDecision, Get-UnitSnapshotJson, Assert-LocalizationTranslationBinding, Assert-LocalizationDocumentMetadata,
     Get-ReviewedTerminologyContext, Get-ReviewedTerminologyEdit,
     New-ReviewedTerminologyEvidence,
     Assert-LocalizationWorksetPositionalOutput,

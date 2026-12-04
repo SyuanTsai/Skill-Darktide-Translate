@@ -1,0 +1,21 @@
+{
+  "luaJitSha256": "a37113849fb56ad62db727a252bcd02abfd5a2ae8b1bbec6216ac2ee535f99ea",
+  "driverSha256": "ec61bd42ccdefaa8a3db9439ac71a5d0b4579bb80b18c8f962944d7a36d0be78",
+  "results": [
+    {
+      "name": "LocalizationChunkOwner.LuaJIT.lua",
+      "sha256": "794d5761a9d960aadfd21b2ff903b5515c7cd28fe153cca7519cbca62f137f0f",
+      "output": "chunk owners: unregistered rejected, distinct sources and internal identity passed"
+    },
+    {
+      "name": "LocalizationTaintIdentity.LuaJIT.lua",
+      "sha256": "afbc866ed975f98099a2132cdad6caa8b89b170600be7ab423d982698dada3f1",
+      "output": "identity walkers: main/game mark/find, wrappers and registered helpers passed"
+    },
+    {
+      "name": "LocalizationMainFrameIdentity.LuaJIT.lua",
+      "sha256": "20bf8bd4350879ec562862f9bc59776125d36240e385b7073d06589d0da6b26b",
+      "output": "main frames: registered accepted, unregistered identity skipped by reader and hook"
+    }
+  ]
+}

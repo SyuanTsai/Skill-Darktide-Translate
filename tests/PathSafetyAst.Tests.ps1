@@ -81,7 +81,12 @@ $scopedFiles = @($runtimePowerShellFiles)
 # ancestor-aware PathSafety validation; the pin uses the existing guarded reader.
 # Receipt verification checks absolute receipt and executable paths after reparse
 # validation, then lists one directory at a time without descending into links.
+# LuaLocalizationExecution reads the game-source pin from a fixed repository asset; pinned source files
+# undergo PathSafety containment and root-to-leaf reparse checks and SHA-256 verification before use.
 $reviewedPathnameCallAllowances = @'
+skills/auto-update-darktide-mod/scripts/LuaLocalizationExecution.psm1|Get-LuaExecutionGameSourceBindings|IO.File::ReadAllBytes|1
+skills/auto-update-darktide-mod/scripts/LuaLocalizationExecution.psm1|Get-LuaExecutionGameSourceBindings|Test-Path|2
+skills/auto-update-darktide-mod/scripts/LuaLocalizationExecution.psm1|Get-LuaExecutionGameSourcePin|IO.File::ReadAllBytes|1
 skills/auto-update-darktide-mod/scripts/LuaLocalizationScanner.psm1|Assert-LuaJitReceiptFiles|Get-ChildItem|1
 skills/auto-update-darktide-mod/scripts/LuaLocalizationScanner.psm1|Get-LuaJitInstallIntegrity|Test-Path|2
 skills/auto-update-darktide-mod/scripts/LuaLocalizationScanner.psm1|Test-LuaJitTool|Test-Path|1

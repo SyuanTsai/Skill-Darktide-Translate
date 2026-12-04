@@ -9,43 +9,330 @@ Import-Module (Join-Path $PSScriptRoot 'LocalizationWorksetContract.psm1') -Scop
 
 Import-Module (Join-Path $PSScriptRoot 'LuaLocalizationExecution.psm1') -Scope Local
 $script:executionReasons = @('opaque_call_sequence_changed','opaque_expression_prelude_changed','document_prelude_unproven',
-    'uncovered_language_fields','generated_prerequisite_opaque_expression')
+    'uncovered_language_fields','generated_prerequisite_opaque_expression','unsupported_generated_localization_key',
+    'localization_accumulator_reference_unproven','accumulator_statement_unproven','unproven_localization_units')
 
 function Get-ExecutionRows($Document, $Run) {
     $rows = [Collections.Generic.Dictionary[string,object]]::new([StringComparer]::Ordinal)
     foreach ($section in @($Run.output.units, $Run.output.globalStrings)) {
         foreach ($key in $section.Keys) { $rows.Add($key, $section[$key]) }
     }
+    $construction = [Collections.Generic.Dictionary[string,object]]::new([StringComparer]::Ordinal)
+    foreach ($section in @($Run.output.constructionUnits, $Run.output.constructionGlobalStrings)) {
+        foreach ($key in $section.Keys) { $construction.Add($key, $section[$key]) }
+    }
+    $gameSourceMode = @($Run.output.gameSource.files).Count -gt 0
+    $generatedWrites = [Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
+    foreach ($path in @($Run.output.generatedKeyWrites)) { $null = $generatedWrites.Add([string]$path) }
     $byId = [Collections.Generic.Dictionary[string,object]]::new([StringComparer]::Ordinal)
+    $constructionById = [Collections.Generic.Dictionary[string,object]]::new([StringComparer]::Ordinal)
     $located = [Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
     foreach ($unit in $Document.units) {
         $section = if ($unit.containerPath -ceq 'global' -or $unit.containerPath.StartsWith('global.')) { 'global' } else { 'return' }
         $root = if ($section -ceq 'global') { 'global' } else { '$' }
         $path = ($unit.containerPath.Substring($root.Length) + '.' + $unit.key).TrimStart('.')
         $key = $section + '/' + $path
-        if (-not $rows.ContainsKey($key)) { throw "execution_missing_static_unit:$key" }
+        if (-not $rows.ContainsKey($key)) {
+            # A syntactically unresolved dynamic assignment has no static source
+            # location. In pinned game-source mode, its actual emitted rows are
+            # checked below against generated write evidence on both sides.
+            if ($gameSourceMode -and $unit.blockedReason -cin @(
+                    'unsupported_generated_localization_key','localization_accumulator_reference_unproven')) { continue }
+            throw "execution_missing_static_unit:$key"
+        }
         if (-not $located.Add($key)) { throw "execution_key_collision:$key" }
         $row = $rows[$key]
         if (-not $row.ContainsKey('en')) { throw "execution_missing_static_unit:$key" }
+        $constructionRow = if ($construction.ContainsKey($key)) { $construction[$key] } else { $null }
+        $symbolicZhTw = ($row.ContainsKey('zh-tw') -and $row['zh-tw'] -is [Collections.IDictionary]) -or
+            ($null -ne $constructionRow -and $constructionRow.ContainsKey('zh-tw') -and $constructionRow['zh-tw'] -is [Collections.IDictionary])
+        $comparisonRow = if ($gameSourceMode -or $symbolicZhTw) { $constructionRow } else { $row }
+        if ($gameSourceMode -and $generatedWrites.Contains($key)) { throw "execution_unit_without_static_location:$key" }
         foreach ($language in @('en','zh-tw')) {
+            $staticRow = if ($language -ceq 'en' -and -not $gameSourceMode) { $row } else { $comparisonRow }
             $expression = if ($language -ceq 'en') { $unit.sourceExpression } else { $unit.zhTwExpression }
-            if ($null -eq $expression) { continue }
+            if ($null -eq $expression) {
+                if ($gameSourceMode -and $null -ne $staticRow -and $staticRow.ContainsKey($language)) { throw "execution_static_mismatch:$key" }
+                continue
+            }
+            if (Test-LuaModLocalizeCall ([string]$expression.raw)) {
+                $provenValue = Get-LuaExecutionProvenValue ([string]$expression.raw)
+                if ($provenValue -isnot [Collections.IDictionary] -or
+                    $null -eq $staticRow -or -not $staticRow.ContainsKey($language) -or
+                    $staticRow[$language] -isnot [Collections.IDictionary] -or
+                    -not (Test-LocalizationExecutionValueEqual $provenValue $staticRow[$language])) {
+                    throw "execution_static_mismatch:$key"
+                }
+                continue
+            }
             $literal = Get-LuaExecutionLiteral $expression.raw
-            if ($null -ne $literal -and -not (Test-LocalizationExecutionValueEqual $literal $row[$language])) {
+            $symbolicConstruction = $language -ceq 'zh-tw' -and $null -ne $constructionRow -and
+                $constructionRow.ContainsKey('zh-tw') -and $constructionRow['zh-tw'] -is [Collections.IDictionary]
+            if (($gameSourceMode -or $symbolicConstruction -or $language -ceq 'zh-tw') -and $null -eq $literal) {
+                $provenValue = Get-LuaExecutionProvenValue $expression.raw
+                if ($gameSourceMode -or $symbolicConstruction -or $provenValue -is [Collections.IDictionary]) {
+                    $literal = $provenValue
+                }
+            }
+            if (($gameSourceMode -or $symbolicConstruction) -and $null -eq $literal) { throw "execution_static_mismatch:$key" }
+            if ($null -ne $literal -and ($null -eq $staticRow -or -not $staticRow.ContainsKey($language) -or
+                -not (Test-LocalizationExecutionValueEqual $literal $staticRow[$language]))) {
                 throw "execution_static_mismatch:$key"
             }
         }
         $byId.Add($unit.unitId, $row)
+        $constructionById.Add($unit.unitId, $comparisonRow)
     }
+    $generated = [Collections.Generic.Dictionary[string,object]]::new([StringComparer]::Ordinal)
     foreach ($key in $rows.Keys) {
-        if (-not $located.Contains($key)) { throw "execution_unit_without_static_location:$key" }
+        if ($located.Contains($key)) { continue }
+        if (-not $gameSourceMode -or -not $generatedWrites.Contains($key)) { throw "execution_unit_without_static_location:$key" }
+        $initial = if ($construction.ContainsKey($key)) { $construction[$key] } else { [ordered]@{} }
+        $generated.Add($key, [ordered]@{ final=$rows[$key]; construction=$initial })
     }
-    return ,$byId
+    [ordered]@{ rows=$rows; byId=$byId; constructionById=$constructionById; generated=$generated; generatedWrites=$generatedWrites; gameSource=$Run.output.gameSource }
+}
+
+function Get-ExecutionVisibleKey([string] $Path) {
+    $value = $Path -replace '\A(?:return|global)/', ''
+    $last = $value.LastIndexOf('.')
+    if ($last -ge 0) { $value = $value.Substring($last + 1) }
+    $value
+}
+
+function Get-LocalizationExecutionGeneratedUnitId([string] $SourceId, [string] $Path) {
+    if ([string]::IsNullOrWhiteSpace($SourceId) -or $Path -cnotmatch '\A(?:return|global)/.+\z') { throw 'execution_invalid_binding' }
+    $bytes = [Text.UTF8Encoding]::new($false, $true).GetBytes("generated_unchanged_untranslated`n$SourceId`n$Path")
+    'execution-generated-' + [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($bytes)).ToLowerInvariant()
+}
+
+function New-LocalizationExecutionGeneratedUnit([string] $SourceId, [string] $Path, $Execution) {
+    $namespace = if ($Path.StartsWith('global/', [StringComparison]::Ordinal)) { 'global' } else { '$' }
+    $relative = $Path.Substring($Path.IndexOf('/') + 1)
+    $segments = @($relative.Split('.'))
+    $key = $segments[-1]
+    $container = if ($segments.Count -eq 1) { $namespace } elseif ($namespace -ceq 'global') {
+        'global.' + (($segments | Select-Object -SkipLast 1) -join '.')
+    } else { '$.' + (($segments | Select-Object -SkipLast 1) -join '.') }
+    [ordered]@{
+        sourceId = $SourceId; containerPath = $container; key = $key; occurrence = 1
+        unitId = Get-LocalizationExecutionGeneratedUnitId $SourceId $Path
+        blockedReason = $null; sourceExpression = $null; zhTwExpression = $null
+        tableOpenByte = $null; tableCloseByte = $null
+        startByte = $null; lengthByte = $null; fieldStartByte = $null; fieldLengthByte = $null
+        separatorStartByte = $null; separatorLengthByte = $null
+        executionEn = $Execution.final.en; executionPath = $Path; generatedExecution = $true
+        executionValues = [ordered]@{ final=$Execution.final; construction=$Execution.construction }
+    }
+}
+
+function Test-LocalizationExecutionMapContains($Map, [string] $Key) {
+    if ($null -eq $Map) { return $false }
+    if ($null -ne $Map.PSObject.Methods['ContainsKey']) { return $Map.ContainsKey($Key) }
+    $Map.Contains($Key)
+}
+
+function Test-LocalizationExecutionGeneratedValueMapEqual($Expected, $Actual) {
+    if ($Expected -isnot [Collections.IDictionary] -or $Actual -isnot [Collections.IDictionary] -or
+        $Expected.Count -ne $Actual.Count) { return $false }
+    foreach ($key in $Expected.Keys) {
+        if (-not (Test-LocalizationExecutionMapContains $Actual ([string]$key)) -or
+            -not (Test-LocalizationExecutionValueEqual $Expected[$key] $Actual[$key])) { return $false }
+    }
+    $true
+}
+
+function Test-LocalizationExecutionGeneratedValuesEqual($Expected, $Actual) {
+    if ($Expected -isnot [Collections.IDictionary] -or $Actual -isnot [Collections.IDictionary] -or
+        $Expected.Count -ne 2 -or $Actual.Count -ne 2 -or
+        -not (Test-LocalizationExecutionMapContains $Expected 'final') -or
+        -not (Test-LocalizationExecutionMapContains $Expected 'construction') -or
+        -not (Test-LocalizationExecutionMapContains $Actual 'final') -or
+        -not (Test-LocalizationExecutionMapContains $Actual 'construction')) { return $false }
+    (Test-LocalizationExecutionGeneratedValueMapEqual $Expected.final $Actual.final) -and
+        (Test-LocalizationExecutionGeneratedValueMapEqual $Expected.construction $Actual.construction)
+}
+
+function Assert-LocalizationExecutionGeneratedWorkset($Workset, $OldDocument, $NewDocument) {
+    $oldGenerated = if ($OldDocument.Contains('executionGeneratedRows')) { $OldDocument.executionGeneratedRows } else { [ordered]@{} }
+    $newGenerated = if ($NewDocument.Contains('executionGeneratedRows')) { $NewDocument.executionGeneratedRows } else { [ordered]@{} }
+    Assert-LocalizationExecutionGeneratedPair $oldGenerated $newGenerated 'OLD/NEW'
+    $positions = @('tableOpenByte','tableCloseByte','startByte','lengthByte','fieldStartByte','fieldLengthByte',
+        'separatorStartByte','separatorLengthByte')
+    $expectedIds = [Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
+    foreach ($path in $newGenerated.Keys) {
+        if (-not (Test-LocalizationExecutionMapContains $oldGenerated ([string]$path))) { throw "execution_unit_without_static_location:$(Get-ExecutionVisibleKey $path)" }
+        $oldExpected = New-LocalizationExecutionGeneratedUnit ([string]$Workset.sourceId) $path $oldGenerated[$path]
+        $newExpected = New-LocalizationExecutionGeneratedUnit ([string]$Workset.sourceId) $path $newGenerated[$path]
+        $null = $expectedIds.Add([string]$newExpected.unitId)
+        $matchingUnits = @($Workset.units | Where-Object { [string]::Equals([string]$_.unitId, [string]$newExpected.unitId, [StringComparison]::Ordinal) })
+        if ($matchingUnits.Count -ne 1) { throw "execution_unit_without_static_location:$(Get-ExecutionVisibleKey $path)" }
+        $record = $matchingUnits[0]
+        if ([string]$record.sourceId -cne [string]$newExpected.sourceId -or
+            [string]$record.containerPath -cne [string]$newExpected.containerPath -or
+            [string]$record.key -cne [string]$newExpected.key -or
+            [int]$record.occurrence -ne [int]$newExpected.occurrence) {
+            throw "execution_unit_without_static_location:$(Get-ExecutionVisibleKey $path)"
+        }
+        foreach ($side in @(@{ name='old'; expected=$oldExpected }, @{ name='new'; expected=$newExpected })) {
+            $actual = $record[$side.name]
+            $expected = $side.expected
+            if ($actual -isnot [Collections.IDictionary] -or
+                -not (Test-LocalizationExecutionMapContains $actual 'generatedExecution') -or
+                $actual.generatedExecution -isnot [bool] -or $actual.generatedExecution -ne $true -or
+                -not (Test-LocalizationExecutionMapContains $actual 'executionPath') -or
+                -not [string]::Equals([string]$actual.executionPath, [string]$expected.executionPath, [StringComparison]::Ordinal) -or
+                -not (Test-LocalizationExecutionMapContains $actual 'executionValues') -or
+                -not (Test-LocalizationExecutionGeneratedValuesEqual $expected.executionValues $actual.executionValues) -or
+                -not (Test-LocalizationExecutionMapContains $actual 'executionEn') -or $actual.executionEn -isnot [string] -or
+                -not [string]::Equals($actual.executionEn, $expected.executionEn, [StringComparison]::Ordinal)) {
+                throw "execution_unit_without_static_location:$(Get-ExecutionVisibleKey $path)"
+            }
+        }
+        foreach ($field in $positions) {
+            if (-not (Test-LocalizationExecutionMapContains $record $field) -or $null -ne $record[$field]) {
+                throw "execution_unit_without_static_location:$(Get-ExecutionVisibleKey $path)"
+            }
+        }
+        if ([string]$record.changeType -cne 'generated_unchanged_untranslated' -or
+            [string]$record.action -cne 'NONE') {
+            throw "execution_unit_without_static_location:$(Get-ExecutionVisibleKey $path)"
+        }
+    }
+    foreach ($record in $Workset.units) {
+        foreach ($sideName in @('old','new')) {
+            $side = $record[$sideName]
+            if ((([string]$record.changeType -ceq 'generated_unchanged_untranslated') -or
+                    ($side -is [Collections.IDictionary] -and
+                        ((Test-LocalizationExecutionMapContains $side 'generatedExecution') -or
+                            (Test-LocalizationExecutionMapContains $side 'executionPath')))) -and
+                -not $expectedIds.Contains([string]$record.unitId)) {
+                throw "execution_unit_without_static_location:$($record.key)"
+            }
+        }
+    }
+}
+
+function Assert-LocalizationExecutionGeneratedRows($Generated, [string] $Side) {
+    foreach ($path in $Generated.Keys) {
+        $row = $Generated[$path]
+        $visible = Get-ExecutionVisibleKey $path
+        if ($null -eq $row -or $row.final -isnot [Collections.IDictionary] -or
+            $row.construction -isnot [Collections.IDictionary] -or
+            -not (Test-LocalizationExecutionMapContains $row.final 'en') -or $row.final.en -isnot [string] -or
+            -not (Test-LocalizationExecutionMapContains $row.construction 'en') -or $row.construction.en -isnot [string] -or
+            (Test-LocalizationExecutionMapContains $row.final 'zh-tw') -or
+            (Test-LocalizationExecutionMapContains $row.construction 'zh-tw')) {
+            throw "execution_unit_without_static_location:$visible"
+        }
+    }
+}
+
+function Assert-LocalizationExecutionGeneratedPair($Expected, $Actual, [string] $Side) {
+    Assert-LocalizationExecutionGeneratedRows $Expected $Side
+    Assert-LocalizationExecutionGeneratedRows $Actual $Side
+    if ($Expected.Count -ne $Actual.Count) {
+        foreach ($path in @($Expected.Keys | Sort-Object -CaseSensitive)) {
+            if (-not (Test-LocalizationExecutionMapContains $Actual ([string]$path))) {
+                throw "execution_unit_without_static_location:$(Get-ExecutionVisibleKey $path)"
+            }
+        }
+        foreach ($path in @($Actual.Keys | Sort-Object -CaseSensitive)) {
+            if (-not (Test-LocalizationExecutionMapContains $Expected ([string]$path))) {
+                throw "execution_unit_without_static_location:$(Get-ExecutionVisibleKey $path)"
+            }
+        }
+        throw 'execution_unit_without_static_location:generated'
+    }
+    foreach ($path in $Expected.Keys) {
+        if (-not (Test-LocalizationExecutionMapContains $Actual ([string]$path)) -or
+            -not [string]::Equals($Expected[$path].final.en, $Actual[$path].final.en, [StringComparison]::Ordinal) -or
+            -not [string]::Equals($Expected[$path].construction.en, $Actual[$path].construction.en, [StringComparison]::Ordinal)) {
+            throw "execution_unit_without_static_location:$(Get-ExecutionVisibleKey $path)"
+        }
+    }
+}
+
+function Assert-GeneratedExecutionPair($OldInfo, $NewInfo) {
+    foreach ($path in $OldInfo.generatedWrites) {
+        if ($OldInfo.rows.ContainsKey($path) -and -not $OldInfo.generated.ContainsKey($path)) {
+            throw "execution_unit_without_static_location:$path"
+        }
+    }
+    foreach ($path in $NewInfo.generatedWrites) {
+        if ($NewInfo.rows.ContainsKey($path) -and -not $NewInfo.generated.ContainsKey($path)) {
+            throw "execution_unit_without_static_location:$path"
+        }
+    }
+    Assert-LocalizationExecutionGeneratedPair $OldInfo.generated $NewInfo.generated 'OLD/NEW'
+}
+
+function Test-ExecutionFirstPinnedRequire($Document, [byte[]] $Bytes, $Run) {
+    if (-not $Document.Contains('sourceInventory') -or
+        -not $Document.sourceInventory.Contains('firstUnprovenStatement')) { return $false }
+    $statement = $Document.sourceInventory.firstUnprovenStatement
+    if ($statement.complete -ne $true -or $statement.tokens.Count -ne 7 -or
+        -not [string]::Equals([string]$statement.tokens[0], 'local', [StringComparison]::Ordinal) -or
+        [string]::IsNullOrWhiteSpace([string]$statement.tokens[1]) -or
+        [string]::Equals([string]$statement.tokenTypes[1], 'identifier', [StringComparison]::Ordinal) -eq $false -or
+        -not [string]::Equals([string]$statement.tokens[2], '=', [StringComparison]::Ordinal) -or
+        -not [string]::Equals([string]$statement.tokens[3], 'require', [StringComparison]::Ordinal) -or
+        -not [string]::Equals([string]$statement.tokens[4], '(', [StringComparison]::Ordinal) -or
+        -not [string]::Equals([string]$statement.tokenTypes[5], 'string', [StringComparison]::Ordinal) -or
+        -not [string]::Equals([string]$statement.tokens[6], ')', [StringComparison]::Ordinal)) { return $false }
+    $start = [int64]$statement.startByte
+    $length = [int64]$statement.lengthByte
+    if ($start -lt 0 -or $length -le 0 -or $start + $length -gt $Bytes.LongLength) { return $false }
+    try {
+        $range = [byte[]]::new([int]$length)
+        [Array]::Copy($Bytes, [int]$start, $range, 0, [int]$length)
+        $rangeText = [Text.UTF8Encoding]::new($false, $true).GetString($range)
+        if (-not [string]::Equals($rangeText, [string]$statement.text, [StringComparison]::Ordinal)) { return $false }
+        $path = ConvertFrom-LuaQuotedLiteral -Expression ([string]$statement.tokens[5])
+    }
+    catch { return $false }
+    $expected = if ($path.EndsWith('.lua', [StringComparison]::Ordinal)) { $path } else { $path + '.lua' }
+    @($Run.output.gameSource.files | Where-Object { [string]::Equals([string]$_.path, $expected, [StringComparison]::Ordinal) }).Count -eq 1
+}
+
+function Get-ExecutionResolvedReasons($Document, $Coverage, [byte[]] $Bytes, $Run, [bool] $GeneratedPairVerified) {
+    $resolved = [Collections.Generic.List[string]]::new()
+    $gameSourceMode = @($Run.output.gameSource.files).Count -gt 0
+    $generatedDetails = @('unsupported_generated_localization_key','localization_accumulator_reference_unproven','accumulator_statement_unproven')
+    foreach ($reason in @($Coverage.blockedReasons)) {
+        $code = ([string]$reason).Split(':', 2)[0]
+        if ($code -cin @('opaque_call_sequence_changed','opaque_expression_prelude_changed','document_prelude_unproven',
+                'uncovered_language_fields','generated_prerequisite_opaque_expression')) {
+            $resolved.Add([string]$reason)
+            continue
+        }
+        if (-not $gameSourceMode -or -not $GeneratedPairVerified) { continue }
+        if ($code -cin @('unsupported_generated_localization_key','localization_accumulator_reference_unproven','uncovered_language_fields')) {
+            $resolved.Add([string]$reason)
+            continue
+        }
+        if ($code -ceq 'accumulator_statement_unproven' -and (Test-ExecutionFirstPinnedRequire $Document $Bytes $Run)) {
+            $resolved.Add([string]$reason)
+            continue
+        }
+        if ($code -ceq 'unproven_localization_units' -and @($Coverage.blockedUnits).Count -gt 0) {
+            $safe = $true
+            foreach ($unit in @($Coverage.blockedUnits)) {
+                $detail = ([string]$unit.reason).Split(':', 2)[0]
+                if ($detail -cnotin $generatedDetails -or ($detail -ceq 'accumulator_statement_unproven' -and -not (Test-ExecutionFirstPinnedRequire $Document $Bytes $Run))) {
+                    $safe = $false; break
+                }
+            }
+            if ($safe) { $resolved.Add([string]$reason) }
+        }
+    }
+    @($resolved)
 }
 
 function Set-LocalizationExecutionPair {
     [CmdletBinding()]
-    param($Old, $New, [byte[]]$OldBytes, [byte[]]$NewBytes, $DynamicList, [string]$LuaJitPath, [string]$LuaJitReceiptPath, [scriptblock] $ExecutionEngineForTest)
+    param($Old, $New, [byte[]]$OldBytes, [byte[]]$NewBytes, $DynamicList, [string]$LuaJitPath, [string]$LuaJitReceiptPath,
+        [string] $GameSourceRoot)
     $oldCoverage = Get-LocalizationSourceCoverage $Old $DynamicList
     $newCoverage = Get-LocalizationSourceCoverage $New $DynamicList $Old
     $all = @($oldCoverage.blockedReasons) + @($newCoverage.blockedReasons)
@@ -56,7 +343,7 @@ function Set-LocalizationExecutionPair {
         $doc = if ($side -ceq 'old') { $Old } else { $New }
         $bytes = if ($side -ceq 'old') { ,$OldBytes } else { ,$NewBytes }
         $coverage = if ($side -ceq 'old') { $oldCoverage } else { $newCoverage }
-        $run = Invoke-LuaLocalizationExecution -Bytes $bytes -LuaJitPath $LuaJitPath -LuaJitReceiptPath $LuaJitReceiptPath -ExecutionEngineForTest $ExecutionEngineForTest
+        $run = Invoke-LuaLocalizationExecution -Bytes $bytes -LuaJitPath $LuaJitPath -LuaJitReceiptPath $LuaJitReceiptPath -GameSourceRoot $GameSourceRoot
         if (-not $run.succeeded) {
             $errorRecord = $run.blockers[0]
             $doc.executionFailure = $errorRecord.code
@@ -71,54 +358,195 @@ function Set-LocalizationExecutionPair {
         }
         try { $rows = Get-ExecutionRows $doc $run }
         catch { $doc.executionFailure = $_.Exception.Message; $failed = $true; continue }
-        $evidence += @{ document=$doc; rows=$rows; proof=[ordered]@{
-            driverSha256=$run.driverSha256; outputSha256=$run.outputSha256; luajitIntegrity=$run.luajitIntegrity
-            resolvedReasons=@($coverage.blockedReasons)
-        } }
+        $evidence += @{ document=$doc; bytes=$bytes; coverage=$coverage; run=$run; rows=$rows }
     }
-    if ($failed -or @($all | Where-Object { $_.Split(':')[0] -cnotin $script:executionReasons }).Count) { return }
+    if ($failed) { return }
+    $gameSourceMode = @($evidence[0].rows.gameSource.files).Count -gt 0 -and @($evidence[1].rows.gameSource.files).Count -gt 0
+    $generatedPairVerified = $false
+    if ($gameSourceMode) {
+        try { Assert-GeneratedExecutionPair $evidence[0].rows $evidence[1].rows; $generatedPairVerified = $true }
+        catch {
+            foreach ($item in $evidence) { $item.document.executionFailure = $_.Exception.Message }
+            return
+        }
+    }
     # Dynamic registration has no authorized writeback span, even for an empty table.
     if ($Old['unlocatedGlobalRegistration'] -or $New['unlocatedGlobalRegistration']) { return }
     foreach ($item in $evidence) {
-        $item.document.executionProof = $item.proof
-        $item.document.executionRows = $item.rows
-        foreach ($unit in $item.document.units) { $unit.executionEn = $item.rows[$unit.unitId]['en'] }
+        $resolved = Get-ExecutionResolvedReasons $item.document $item.coverage $item.bytes $item.run $generatedPairVerified
+        $item.document.executionProof = [ordered]@{
+            driverSha256=$item.run.driverSha256; outputSha256=$item.run.outputSha256; luajitIntegrity=$item.run.luajitIntegrity
+            gameSource=$item.rows.gameSource; resolvedReasons=$resolved
+        }
+        $item.document.executionRows = $item.rows.byId
+        $item.document.executionConstructionRows = $item.rows.constructionById
+        $item.document.executionGeneratedRows = $item.rows.generated
+        foreach ($unit in $item.document.units) {
+            if ($item.rows.byId.ContainsKey([string]$unit.unitId)) {
+                $unit.executionEn = $item.rows.byId[$unit.unitId]['en']
+                $unit.executionValues = [ordered]@{
+                    final = $item.rows.byId[$unit.unitId]
+                    construction = $item.rows.constructionById[$unit.unitId]
+                }
+                $finalZhTw = $item.rows.byId[$unit.unitId]
+                $constructionZhTw = $item.rows.constructionById[$unit.unitId]
+                $finalHasZhTw = $finalZhTw.ContainsKey('zh-tw')
+                $constructionHasZhTw = $null -ne $constructionZhTw -and $constructionZhTw.ContainsKey('zh-tw')
+                $zhTwChanged = $finalHasZhTw -ne $constructionHasZhTw
+                if (-not $zhTwChanged -and $finalHasZhTw) {
+                    $zhTwChanged = -not (Test-LocalizationExecutionValueEqual $finalZhTw['zh-tw'] $constructionZhTw['zh-tw'])
+                }
+                if ($zhTwChanged) {
+                    $unit.executionZhTwPostprocessed = $true
+                    if ($finalHasZhTw -and (Test-LocalizationExecutionSupportedValue $finalZhTw['zh-tw'])) {
+                        $unit.executionFinalZhTw = $finalZhTw['zh-tw']
+                    }
+                }
+            } elseif (-not ($gameSourceMode -and $unit.blockedReason -cin @(
+                    'unsupported_generated_localization_key','localization_accumulator_reference_unproven'))) {
+                throw "execution_missing_static_unit:$($unit.unitId)"
+            }
+        }
+        if ($gameSourceMode -and $generatedPairVerified -and
+            @($resolved | Where-Object { $_.StartsWith('unproven_localization_units:', [StringComparison]::Ordinal) }).Count -gt 0) {
+            $item.document.units = @($item.document.units | Where-Object {
+                -not ($_.containerPath -ceq '$generated' -and $_.blockedReason -cin @(
+                    'unsupported_generated_localization_key','localization_accumulator_reference_unproven'))
+            })
+        }
     }
 }
 
 function Assert-LocalizationExecutionOutput {
     [CmdletBinding()]
-    param($Old, $New, $Output, [byte[]] $Bytes, $DynamicList, [string] $LuaJitPath, [string] $LuaJitReceiptPath, [scriptblock] $ExecutionEngineForTest)
+    param($Old, $New, $Output, [byte[]] $Bytes, $DynamicList, [string] $LuaJitPath, [string] $LuaJitReceiptPath,
+        [string] $GameSourceRoot, [Collections.IDictionary] $Workset)
     if (-not $New.Contains('executionProof')) { return }
-    $run = Invoke-LuaLocalizationExecution -Bytes $Bytes -LuaJitPath $LuaJitPath -LuaJitReceiptPath $LuaJitReceiptPath -ExecutionEngineForTest $ExecutionEngineForTest
+    $run = Invoke-LuaLocalizationExecution -Bytes $Bytes -LuaJitPath $LuaJitPath -LuaJitReceiptPath $LuaJitReceiptPath -GameSourceRoot $GameSourceRoot
     if (-not $run.succeeded) { throw ('execution_survival_failed:' + $run.blockers[0].code + ':' + $run.blockers[0].key) }
     if ($run.symbolObservation) { throw ('execution_survival_failed:execution_symbol_observation_unsupported:' + $run.symbolObservation) }
     try { $rows = Get-ExecutionRows $Output $run }
-    catch { throw ('execution_survival_failed:' + $_.Exception.Message) }
+    catch {
+        $failure = $_.Exception.Message
+        if ($failure -cmatch '^execution_static_mismatch:((?:return|global)/.+)$') {
+            $failedPath = $Matches[1]
+            foreach ($failedUnit in $Output.units) {
+                $root = if ($failedUnit.containerPath -ceq 'global' -or $failedUnit.containerPath.StartsWith('global.')) { 'global' } else { '$' }
+                $section = if ($root -ceq 'global') { 'global' } else { 'return' }
+                $path = $section + '/' + ($failedUnit.containerPath.Substring($root.Length) + '.' + $failedUnit.key).TrimStart('.')
+                if ($path -cne $failedPath) { continue }
+                foreach ($expression in @($failedUnit.sourceExpression, $failedUnit.zhTwExpression)) {
+                    if ($null -ne $expression -and (Test-LuaModLocalizeCall ([string]$expression.raw))) {
+                        throw "execution_survival_failed:$($failedUnit.key)"
+                    }
+                }
+            }
+        }
+        throw ('execution_survival_failed:' + $failure)
+    }
     $oldUnits = [Collections.Generic.Dictionary[string,object]]::new([StringComparer]::Ordinal)
     foreach ($unit in $Old.units) { $oldUnits.Add([string]$unit.unitId, $unit) }
+    $outputUnits = [Collections.Generic.Dictionary[string,object]]::new([StringComparer]::Ordinal)
+    foreach ($unit in $Output.units) { $outputUnits.Add([string]$unit.unitId, $unit) }
     foreach ($unit in $New.units) {
         $id = $unit.unitId
-        $row = $New.executionRows[$id]
-        if (-not $rows.ContainsKey($id) -or -not (Test-LocalizationExecutionValueEqual $row.en $rows[$id].en)) { throw "execution_survival_failed:$($unit.key)" }
+        if (-not $rows.byId.ContainsKey($id)) { throw "execution_survival_failed:$($unit.key)" }
+        if (-not $outputUnits.ContainsKey($id)) { throw "execution_survival_failed:$($unit.key)" }
+        $outputUnit = $outputUnits[$id]
+        $outputValues = [ordered]@{ final=$rows.byId[$id]; construction=$rows.constructionById[$id] }
+        if (-not (Test-LocalizationExecutionRowsEqual $unit.executionValues $outputValues 'en')) { throw "execution_survival_failed:$($unit.key)" }
         $oldUnit = if ($oldUnits.ContainsKey($id)) { $oldUnits[$id] }
         $decision = Get-LocalizationExecutionDecision $oldUnit $unit
-        if ($decision.changeType -ceq 'missing_zh_tw' -and -not $rows[$id].ContainsKey('zh-tw')) {
+        if ($decision.action -ceq 'NONE' -and
+            -not (Test-LocalizationExecutionFinalRowsEqual $unit.executionValues $outputValues 'zh-tw')) {
             throw "execution_survival_failed:$($unit.key)"
         }
-        if ($Old.executionRows.ContainsKey($id)) {
-            $previous = $Old.executionRows[$id]
-            if ((Test-LocalizationExecutionValueEqual $previous.en $row.en) -and $previous.ContainsKey('zh-tw') -and
-                -not (Test-LocalizationExecutionValueEqual $previous['zh-tw'] $rows[$id]['zh-tw'])) { throw "execution_survival_failed:$($unit.key)" }
+        if ($decision.action -ceq 'RESTORE_OLD_ZH_TW' -and $null -ne $oldUnit -and
+            -not (Test-LocalizationExecutionFinalRowsEqual $oldUnit.executionValues $outputValues 'zh-tw')) {
+            throw "execution_survival_failed:$($unit.key)"
         }
+        $outputRow = $rows.byId[$id]
+        $constructionRow = $rows.constructionById[$id]
+        $constructedHasZhTw = $null -ne $constructionRow -and $constructionRow.ContainsKey('zh-tw')
+        $finalHasZhTw = $outputRow.ContainsKey('zh-tw')
+        $localizedSource = $decision.changeType -ceq 'localized_source' -and $decision.action -ceq 'NONE'
+        $generatedUntranslated = $unit.containerPath -ceq '$generated'
+        $preserveNew = $false
+        $approvedUnits = @()
+        if ($decision.action -ceq 'AI_REQUIRED' -and $null -ne $Workset) {
+            $approvedUnits = @($Workset.units | Where-Object { [string]::Equals([string]$_.unitId, [string]$id, [StringComparison]::Ordinal) })
+            if ($approvedUnits.Count -ne 1 -or [string]$approvedUnits[0].action -cne 'AI_REQUIRED') {
+                throw "execution_survival_failed:$($unit.key)"
+            }
+            $preserveNew = [string]::Equals([string]$approvedUnits[0].reviewStatus, 'preserved') -and
+                $null -eq $approvedUnits[0].suggestedZhTwExpression
+        }
+        if (($finalHasZhTw -and -not (Test-LocalizationExecutionSupportedValue $outputRow['zh-tw'])) -or
+            (-not $finalHasZhTw -and -not $localizedSource -and -not $generatedUntranslated -and -not $preserveNew)) {
+            throw "execution_survival_failed:$($unit.key)"
+        }
+        if ($preserveNew) {
+            if (($null -eq $unit.zhTwExpression) -ne ($null -eq $outputUnit.zhTwExpression) -or
+                ($null -ne $unit.zhTwExpression -and
+                    -not [string]::Equals([string]$unit.zhTwExpression.raw, [string]$outputUnit.zhTwExpression.raw, [StringComparison]::Ordinal)) -or
+                -not (Test-LocalizationExecutionRowsEqual $unit.executionValues $outputValues 'zh-tw') -or
+                -not (Test-LocalizationExecutionFinalRowsEqual $unit.executionValues $outputValues 'zh-tw')) {
+                throw "execution_survival_failed:$($unit.key)"
+            }
+        }
+        elseif ($decision.action -ceq 'AI_REQUIRED') {
+            $approvedExpression = $null
+            if ($null -ne $Workset) {
+                if ([string]$approvedUnits[0].reviewStatus -cne 'approved' -or
+                    [string]::IsNullOrWhiteSpace([string]$approvedUnits[0].suggestedZhTwExpression)) {
+                    throw "execution_survival_failed:$($unit.key)"
+                }
+                $approvedExpression = Get-LocalizationApprovedExpressionText -Text ([string]$approvedUnits[0].suggestedZhTwExpression) -NewlineStyle ([string]$Workset.new.newline)
+            }
+            else {
+                if ($null -ne $outputUnit.zhTwExpression) { $approvedExpression = [string]$outputUnit.zhTwExpression.raw }
+            }
+            $approvedZhTw = if ($null -ne $approvedExpression) { Get-LuaExecutionProvenValue $approvedExpression } else { $null }
+            if ([string]::IsNullOrWhiteSpace($approvedExpression) -or
+                ((Test-LuaModLocalizeCall $approvedExpression) -and $approvedZhTw -isnot [Collections.IDictionary]) -or
+                $null -eq $outputUnit.zhTwExpression -or
+                -not [string]::Equals([string]$outputUnit.zhTwExpression.raw, $approvedExpression, [StringComparison]::Ordinal) -or
+                $null -eq $constructionRow -or -not $constructionRow.ContainsKey('zh-tw') -or
+                -not (Test-LocalizationExecutionSupportedValue $constructionRow['zh-tw']) -or
+                ($constructionRow['zh-tw'] -is [Collections.IDictionary] -and $null -eq $approvedZhTw) -or
+                ($null -ne $approvedZhTw -and
+                    -not (Test-LocalizationExecutionValueEqual $constructionRow['zh-tw'] $approvedZhTw))) {
+                throw "execution_survival_failed:$($unit.key)"
+            }
+        }
+        $postprocessed = $constructedHasZhTw -ne $finalHasZhTw
+        if (-not $postprocessed -and $constructedHasZhTw) {
+            $postprocessed = -not (Test-LocalizationExecutionValueEqual $constructionRow['zh-tw'] $outputRow['zh-tw'])
+        }
+        if ($postprocessed) {
+            $outputUnit.executionZhTwPostprocessed = $true
+            if ($finalHasZhTw -and (Test-LocalizationExecutionSupportedValue $outputRow['zh-tw'])) {
+                $outputUnit.executionFinalZhTw = $outputRow['zh-tw']
+            }
+        }
+    }
+    try { Assert-LocalizationExecutionGeneratedPair $New.executionGeneratedRows $rows.generated 'OUTPUT' }
+    catch { throw ('execution_survival_failed:' + $_.Exception.Message) }
+    $actual = Get-LocalizationSourceCoverage $Output $DynamicList $New
+    if ($Output['unlocatedGlobalRegistration']) { throw 'execution_survival_failed:unlocated_field' }
+    $resolved = Get-ExecutionResolvedReasons $Output $actual $Bytes $run $true
+    if (@($run.gameSource.files).Count -gt 0 -and
+        @($resolved | Where-Object { $_.StartsWith('unproven_localization_units:', [StringComparison]::Ordinal) }).Count -gt 0) {
+        $Output.units = @($Output.units | Where-Object {
+            -not ($_.containerPath -ceq '$generated' -and $_.blockedReason -cin @(
+                'unsupported_generated_localization_key','localization_accumulator_reference_unproven'))
+        })
     }
     foreach ($unit in $Output.units) {
         if (-not $New.executionRows.ContainsKey($unit.unitId)) { throw "execution_survival_failed:$($unit.key)" }
     }
-    $actual = Get-LocalizationSourceCoverage $Output $DynamicList $New
-    if ($Output['unlocatedGlobalRegistration']) { throw 'execution_survival_failed:unlocated_field' }
     $Output.executionProof = [ordered]@{ outputSha256=$run.outputSha256; driverSha256=$run.driverSha256
-        resolvedReasons=@($actual.blockedReasons | Where-Object { $_.Split(':')[0] -cin $script:executionReasons }) }
+        gameSource=$run.gameSource; resolvedReasons=$resolved }
 }
 
 function Get-LocalizationDynamicListEvidence {
@@ -226,6 +654,16 @@ function Get-LocalizationSourceCoverage {
     $dynamic = @($Document.sourceInventory.dynamicSources).Contains('MoodSettings.mood_types')
     $reasons = [Collections.Generic.List[string]]::new()
     foreach ($reason in $Document.documentBlockedReasons) { $reasons.Add($reason) }
+    # The scanner recognizes this method's syntax as opaque, but a mod binding
+    # is not a locale proof until the controlled driver has executed it.
+    foreach ($unit in $Document.units) {
+        foreach ($expression in @($unit.sourceExpression, $unit.zhTwExpression)) {
+            if ($null -eq $expression -or -not ([string]$expression.raw).Contains('localize', [StringComparison]::Ordinal)) { continue }
+            if (Test-LuaModLocalizeCall ([string]$expression.raw)) {
+                if (-not $reasons.Contains('document_prelude_unproven')) { $reasons.Add('document_prelude_unproven') }
+            }
+        }
+    }
     if ($Document.ioDofileLoaderCallCount -gt 0 -and -not $Document.isIoDofileOnlyLoader) { $reasons.Add('mixed_io_dofile_loader') }
     if ($null -ne $PreviousDocument -and -not [string]::Equals($PreviousDocument.preludeCanonical, $Document.preludeCanonical)) {
         $oldById = [Collections.Generic.Dictionary[string, object]]::new([StringComparer]::Ordinal)
@@ -403,4 +841,4 @@ function Assert-LocalizationZhTwSurvival {
     }
 }
 
-Export-ModuleMember -Function Set-LocalizationExecutionPair, Assert-LocalizationExecutionOutput, Get-LocalizationDynamicListEvidence, Get-LocalizationWorksetDynamicList, Get-LocalizationSourceCoverage, Assert-LocalizationSourceCoverage, Get-LocalizationZhTwSurvival, Assert-LocalizationZhTwSurvival
+Export-ModuleMember -Function Set-LocalizationExecutionPair, Assert-LocalizationExecutionOutput, Assert-LocalizationExecutionGeneratedWorkset, Get-LocalizationDynamicListEvidence, Get-LocalizationWorksetDynamicList, Get-LocalizationSourceCoverage, Assert-LocalizationSourceCoverage, Get-LocalizationZhTwSurvival, Assert-LocalizationZhTwSurvival, Get-LocalizationExecutionGeneratedUnitId, New-LocalizationExecutionGeneratedUnit
