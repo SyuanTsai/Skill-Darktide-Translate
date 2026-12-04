@@ -230,6 +230,80 @@ Describe 'Static localization constant proofs' {
         (Get-LocalizationSourceCoverage $document).blockedReasons.Count | Should -BeGreaterThan 0
     }
 
+    # Scenario: Repeated child keys in returned or globally registered units include a table in any occurrence.
+    # Purpose: Report the identity collision before overwritten child translations can be treated as safe.
+    It 'UnitT63_ReportsDuplicateNestedTableKeys: <Case>' -ForEach @(
+        foreach ($placement in @('return', 'global')) {
+            foreach ($example in @(
+                @{ Name='two child tables'; Fields='child={en="First",["zh-tw"]="一"},child={en="Second",["zh-tw"]="二"}' }
+                @{ Name='table then scalar'; Fields='child={en="First",["zh-tw"]="一"},child="scalar"' }
+                @{ Name='scalar then table'; Fields='child="scalar",child={en="Second",["zh-tw"]="二"}' }
+                @{ Name='table between scalars'; Fields='child="first",child={en="Middle",["zh-tw"]="中"},child="last"' }
+                @{ Name='table before two scalars'; Fields='child={en="First",["zh-tw"]="一"},child="middle",child="last"' }
+                @{ Name='decoded child key'; Fields='["\099hild"]={en="First",["zh-tw"]="一"},child="scalar"' }
+                @{ Name='nonlocalization table'; Fields='child={id=1},child="scalar"' }
+                @{ Name='deeper duplicate child'; Key='grandchild'; Fields='child={en="Q",grandchild={en="First",["zh-tw"]="一"},grandchild="scalar"}' }
+                @{ Name='repeated locale field'; Key='fr'; Fields='fr={en="First",["zh-tw"]="一"},fr="scalar"' }
+                @{ Name='English overwritten by table'; Key='en'; Fields='en={en="Second",["zh-tw"]="二"}' }
+            )) {
+                $unit = 'parent={en="P",' + $example.Fields + '}'
+                $source = if ($placement -ceq 'return') { 'return {' + $unit + '}' } else {
+                    'local mod=get_mod("M"); if not mod then return end; mod:add_global_localize_strings({' + $unit + '}); return {other={en="E"}}'
+                }
+                $key = if ($example.ContainsKey('Key')) { $example.Key } else { 'child' }
+                @{ Case=$placement + ' / ' + $example.Name; Placement=$placement; Source=$source; Key=$key }
+            }
+        }
+    ) {
+        $document = Read-StaticConstants $Source
+        @($document.sourceInventory.unprovenFields | Where-Object { $_.key -ceq $Key -and $_.reason -ceq 'duplicate_static_key' }).Count | Should -BeGreaterThan 0
+        @((Get-LocalizationSourceCoverage $document).blockedReasons | Where-Object { $_ -like "unproven_source_fields: *$Key (duplicate_static_key)*" }).Count | Should -BeGreaterThan 0
+        if ($Placement -ceq 'global') {
+            $document.documentBlockedReasons | Should -Contain 'document_prelude_unproven'
+            $document.unlocatedGlobalRegistration | Should -BeTrue
+            @($document.units | Where-Object { $_.containerPath -ceq 'global' }).Count | Should -Be 0
+        }
+    }
+
+    # Scenario: A unit field is repeated with table and scalar values in either order, or with scalars only.
+    # Purpose: Make the recursive source proof reject every repeated table value while retaining scalar duplicates.
+    It 'UnitT64_ProvesOnlyScalarDuplicateFields: <Case>' -ForEach @(
+        @{Case='table then table'; Fields='child={en="First"},child={en="Second"}'; Expected=$false}
+        @{Case='table then scalar'; Fields='child={en="First"},child="last"'; Expected=$false}
+        @{Case='scalar then table'; Fields='child="first",child={en="Last"}'; Expected=$false}
+        @{Case='table between scalars'; Fields='child="first",child={en="Middle"},child="last"'; Expected=$false}
+        @{Case='scalar duplicates'; Fields='child="first",child="last"'; Expected=$true}
+    ) {
+        InModuleScope LuaLocalizationScanner -Parameters @{ Fields=$Fields; Expected=$Expected } {
+            $tokens = @(Get-LuaTokens ('{en="P",' + $Fields + '}'))
+            Test-ProvenLuaSourceFieldValue $tokens 0 ($tokens.Count - 1) $null -LanguageFieldsInventoried | Should -BeExactly $Expected
+        }
+    }
+
+    # Scenario: A globally registered language table repeats a key with either table or scalar values.
+    # Purpose: Keep its prelude proof consistent with the recursive source proof for every occurrence.
+    It 'UnitT65_ProvesOnlyScalarDuplicateGlobalFields: <Case>' -ForEach @(
+        @{Case='table then table'; Fields='child={en="First"},child={en="Second"}'; Expected=$false}
+        @{Case='table then scalar'; Fields='child={en="First"},child="last"'; Expected=$false}
+        @{Case='scalar then table'; Fields='child="first",child={en="Last"}'; Expected=$false}
+        @{Case='table between scalars'; Fields='child="first",child={en="Middle"},child="last"'; Expected=$false}
+        @{Case='scalar duplicates'; Fields='child="first",child="last"'; Expected=$true}
+    ) {
+        InModuleScope LuaLocalizationScanner -Parameters @{ Fields=$Fields; Expected=$Expected } {
+            $tokens = @(Get-LuaTokens ('{en="P",' + $Fields + '}'))
+            Test-LuaLiteralLanguageTable $tokens 0 ($tokens.Count - 1) -AllLocales | Should -BeExactly $Expected
+        }
+    }
+
+    # Scenario: OUTPUT overwrites an existing translated child with a scalar after coverage was recorded.
+    # Purpose: Require the output coverage check to reject the collision before existing zh-tw can be lost.
+    It 'UnitT66_RejectsDuplicateChildAtOutputCoverageCheck' {
+        $original = Read-StaticConstants 'return {parent={en="P",child={en="First",["zh-tw"]="一"}}}'
+        $output = Read-StaticConstants 'return {parent={en="P",child={en="First",["zh-tw"]="一"},child="scalar"}}'
+        $recorded = Get-LocalizationSourceCoverage $original
+        { Assert-LocalizationSourceCoverage $recorded $output 'OUTPUT' } | Should -Throw '*duplicate_static_key*'
+    }
+
     # Scenario: A proven value changes in the prelude while both localization expressions retain their raw tokens.
     # Purpose: Preserve the existing opaque prelude comparison and controlled-execution trigger.
     It 'UnitT70_KeepsChangedConstantPreludeBlocked' {

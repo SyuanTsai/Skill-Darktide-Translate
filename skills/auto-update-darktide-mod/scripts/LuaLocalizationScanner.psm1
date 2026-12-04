@@ -1637,6 +1637,7 @@ function Test-ProvenLuaSourceFieldValue {
                 $position += 2
             }
             $valueEnd = Get-LuaTableElementEnd -Tokens $Tokens -StartIndex $position -CloseIndex $EndIndex
+            if ($isUnit -and $named -and $counts[$key] -gt 1 -and $Tokens[$position].text -ceq '{') { return $false }
             if ($named -and -not $keys.Add($key) -and
                 -not ($isUnit -and $key -cne 'zh-tw')) { return $false }
             if ($valueEnd -lt $position -or $valueEnd -ge $EndIndex) { return $false }
@@ -1834,13 +1835,15 @@ function Read-LuaTable {
 
     $isLocalizationUnit = -not [string]::IsNullOrWhiteSpace($AssignedKey) -and @($fields | Where-Object { @('en', 'zh-tw').Contains($_.key) }).Count -gt 0
     $fieldCounts = [Collections.Generic.Dictionary[string,int]]::new([StringComparer]::Ordinal)
+    $tableValueKeys = [Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
     foreach ($field in $fields) {
         if (-not $fieldCounts.ContainsKey($field.key)) { $fieldCounts[$field.key] = 0 }
         $fieldCounts[$field.key]++
+        if ($Tokens[$field.valueStartIndex].text -ceq '{') { $null = $tableValueKeys.Add($field.key) }
     }
     if ($null -ne $SourceGaps) {
         foreach ($duplicate in $duplicateFields) {
-            if ($isLocalizationUnit -and $duplicate.key -cne 'zh-tw') { continue }
+            if ($isLocalizationUnit -and $duplicate.key -cne 'zh-tw' -and -not $tableValueKeys.Contains($duplicate.key)) { continue }
             $SourceGaps.Add([ordered]@{
                 key = $duplicate.key; containerPath = $tablePath; reason = 'duplicate_static_key'
                 keyPath = Join-LuaContainerPath $tablePath $duplicate.key
@@ -2541,6 +2544,7 @@ function Test-LuaLiteralLanguageTable {
         $key = Get-LuaKey $Tokens $position $keyEnd
         if ($null -eq $key -or ($Tokens[$position].text -ceq '[' -and $Tokens[$position + 1].type -cne 'string')) { return $false }
         $repeated = $AllLocales -and $fieldCounts.ContainsKey($key) -and $fieldCounts[$key] -gt 1
+        if ($repeated -and $Tokens[$value].text -ceq '{') { return $false }
         if (($AllLocales -and $key -cnotmatch '^[a-z]{2}(-[a-z]{2})?$' -and -not $repeated) -or
             (-not $AllLocales -and -not @('en', 'zh-cn', 'zh-tw').Contains($key))) { return $false }
         if (-not $languages.Add($key) -and
@@ -3293,12 +3297,13 @@ function Set-LuaGeneratedDuplicateReasons {
 }
 
 # This is a document whitelist, not Lua control/data-flow analysis. Even when a
-# prefix fails, inspect only the terminal return constructor for diagnostic units.
-# Coverage must reject the document independently of those units.
+# prefix fails, inspect the terminal return constructor for diagnostic units.
+# A rejected global unit is inspected only for duplicate-key diagnostics.
+# Coverage must reject the document independently of those diagnostics.
 function Get-LuaReturnTableShape {
     param([object[]] $Tokens, [switch] $FindSelfGuard)
     $layout = if (-not $FindSelfGuard) { Get-LuaStatementLayout $Tokens }
-    $result = [ordered]@{ open = -1; close = -1; preludeEnd = -1; layout = $layout; globalTables = [Collections.Generic.List[int]]::new(); needsRequireProof = $false; getModTarget = $null; getModPreludeEnd = -1; selfGuardTarget = $null; reason = 'document_return_shape_unproven' }
+    $result = [ordered]@{ open = -1; close = -1; preludeEnd = -1; layout = $layout; globalTables = [Collections.Generic.List[int]]::new(); diagnosticGlobalUnit = $null; needsRequireProof = $false; getModTarget = $null; getModPreludeEnd = -1; selfGuardTarget = $null; reason = 'document_return_shape_unproven' }
     $return = $Tokens.Count
     if (-not $FindSelfGuard) {
         $returns = @($layout.outerReturns | Where-Object { $layout.depths[$_] -eq 0 })
@@ -3348,7 +3353,10 @@ function Get-LuaReturnTableShape {
                 if ($value -ge $close -or -not (Get-LuaKey $Tokens $field $endKey) -or
                     $Tokens[$endKey + 1].text -cne '=' -or $Tokens[$value].text -cne '{') { return $result }
                 $endValue = Get-MatchingTokenIndex $Tokens $value '{' '}'
-                if (-not (Test-LuaLiteralLanguageTable $Tokens $value $endValue -AllLocales)) { return $result }
+                if (-not (Test-LuaLiteralLanguageTable $Tokens $value $endValue -AllLocales)) {
+                    $result.diagnosticGlobalUnit = [pscustomobject]@{ open = $value; key = (Get-LuaKey $Tokens $field $endKey) }
+                    return $result
+                }
                 $field = $endValue + 1
                 if ($field -lt $close -and $Tokens[$field].text -cnotin @(',', ';')) { return $result }
                 $field++
@@ -3657,6 +3665,17 @@ function Get-LuaLocalizationDocument {
             }
             else { $preludeCanonical = Get-CanonicalTokenText $tokens 0 $shape.preludeEnd }
             if ($shape.reason -and -not (Test-IoDofileOnlyLoaderTokens $tokens)) { $documentReasons.Add($shape.reason) }
+            if ($null -ne $shape.diagnosticGlobalUnit) {
+                # Use fresh tokens and discard units so a rejected prelude cannot affect proof state.
+                $diagnosticTokens = @(Get-LuaTokens $text)
+                $diagnosticGaps = [Collections.Generic.List[object]]::new()
+                $diagnosticUnits = [Collections.Generic.List[object]]::new()
+                $unit = $shape.diagnosticGlobalUnit
+                $null = Read-LuaTable -Text $text -Tokens $diagnosticTokens -OpenIndex $unit.open -ContainerPath 'global' -AssignedKey $unit.key -SourceId $SourceId -Units $diagnosticUnits -BomLength $bomLength -RootKey $unit.key -SourceGaps $diagnosticGaps
+                foreach ($gap in $diagnosticGaps) {
+                    if ($gap.reason -ceq 'duplicate_static_key') { $context.sourceGaps.Add($gap) }
+                }
+            }
             foreach ($open in $shape.globalTables) {
                 $null = Read-LuaTable -Text $text -Tokens $tokens -OpenIndex $open -ContainerPath 'global' -AssignedKey $null -SourceId $SourceId -Units $units -BomLength $bomLength -SourceGaps $context.sourceGaps -KeyPaths $context.keyPaths -ReviewedPath $reviewedPath -NumericConcatenations $context.numericConcatenations -Calls $context.calls
             }
