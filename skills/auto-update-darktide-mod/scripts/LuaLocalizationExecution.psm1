@@ -3,6 +3,7 @@
 #requires -Version 7.0
 Set-StrictMode -Version Latest
 Import-Module (Join-Path $PSScriptRoot 'LuaLocalizationScanner.psm1') -Scope Local
+Import-Module (Join-Path $PSScriptRoot 'PathSafety.psm1') -Scope Local -ErrorAction Stop
 Import-Module (Join-Path $PSScriptRoot 'LocalizationWorksetContract.psm1') -Scope Local
 
 if (-not ('LuaLocalizationExecutionTestSettingsRegistry' -as [type])) {
@@ -188,22 +189,22 @@ function Get-LuaExecutionGameSourceBindings([Collections.IDictionary] $Pin, [str
     $enabled = -not [string]::IsNullOrWhiteSpace($Root)
     if ($enabled) {
         $rootFull = [IO.Path]::GetFullPath($Root)
+        $first = if ($Pin.preload.Count) { [string]$Pin.preload[0] } else { [string]($files.Keys | Sort-Object -CaseSensitive | Select-Object -First 1) }
         if (-not (Test-Path -LiteralPath $rootFull -PathType Container)) {
-            $first = if ($Pin.preload.Count) { [string]$Pin.preload[0] } else { [string]($files.Keys | Sort-Object -CaseSensitive | Select-Object -First 1) }
             throw "execution_game_source_unavailable:$first"
         }
-        $comparison = if ($IsWindows) { [StringComparison]::OrdinalIgnoreCase } else { [StringComparison]::Ordinal }
+        $rootFull = [IO.Path]::TrimEndingDirectorySeparator($rootFull)
+        # Build the case-comparison cache read-only first so PathSafety does not write a probe into this external root.
+        try { $null = Get-PortablePathComparison -Paths @($rootFull) }
+        catch { throw "execution_game_source_unavailable:$first" }
         foreach ($name in ($files.Keys | Sort-Object -CaseSensitive)) {
-            $candidate = [IO.Path]::GetFullPath((Join-Path $rootFull ($name.Replace('/', [IO.Path]::DirectorySeparatorChar))))
-            $rootPrefix = $rootFull.TrimEnd([IO.Path]::DirectorySeparatorChar, [IO.Path]::AltDirectorySeparatorChar) + [IO.Path]::DirectorySeparatorChar
-            if (-not $candidate.StartsWith($rootPrefix, $comparison)) { throw "execution_game_source_unavailable:$name" }
-            $current = $rootFull
-            foreach ($part in $name.Split('/')) {
-                $current = Join-Path $current $part
-                if (-not (Test-Path -LiteralPath $current)) { throw "execution_game_source_unavailable:$name" }
-                $item = Get-Item -LiteralPath $current -Force -ErrorAction Stop
-                if (($item.Attributes -band [IO.FileAttributes]::ReparsePoint) -ne 0) { throw "execution_game_source_unavailable:$name" }
+            try {
+                $candidate = Resolve-PortableContainedPath -Root $rootFull -Path ($name.Replace('/', [IO.Path]::DirectorySeparatorChar))
+                if (Test-PortableReparseItem -Path $candidate -TrustedRoot $rootFull -Label 'Game source') {
+                    throw "execution_game_source_unavailable:$name"
+                }
             }
+            catch { throw "execution_game_source_unavailable:$name" }
             if (-not (Test-Path -LiteralPath $candidate -PathType Leaf)) { throw "execution_game_source_unavailable:$name" }
             try { $bytes = [IO.File]::ReadAllBytes($candidate) }
             catch { throw "execution_game_source_unavailable:$name" }

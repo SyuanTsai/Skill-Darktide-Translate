@@ -146,6 +146,208 @@ Describe 'Lua localization execution host checks' {
         }
     }
 
+    # Scenario: PathSafety uses its writable-root parameter set after the external root is prepared.
+    # Purpose: Observe every such call in the nested module and require a pre-existing cache entry.
+    It 'UnitT743Fix21b_PathSafety root comparisons always hit the read-only warmed cache' {
+        $pin = Get-Content -LiteralPath "$PSScriptRoot/fixtures/game-source-pin.json" -Raw | ConvertFrom-Json -AsHashtable
+        $targetRootForFilter = Join-Path $TestDrive ([guid]::NewGuid().ToString('N'))
+        $controlRootForFilter = Join-Path $TestDrive ([guid]::NewGuid().ToString('N'))
+        $null = New-Item -ItemType Directory -Path $targetRootForFilter, $controlRootForFilter
+        Copy-Item -Path (Join-Path $PSScriptRoot 'fixtures/game-source/*') -Destination $targetRootForFilter -Recurse
+        $null = New-Item -ItemType File -Path (Join-Path $controlRootForFilter 'control.txt')
+
+        $pathSafety = (Get-Module LuaLocalizationExecution).NestedModules | Where-Object Name -CEQ 'PathSafety'
+        $originalComparisonCommand = & $pathSafety { Get-Command Get-PortablePathComparison -CommandType Function }
+        $comparisonCache = & $pathSafety { ,$script:PortablePathComparisonByRoot }
+        $comparisonCache.ContainsKey($targetRootForFilter) | Should -BeFalse
+        & $pathSafety { param($ControlRoot) $null = Get-PortablePathComparison -Paths @($ControlRoot) } $controlRootForFilter
+
+        Mock Get-PortablePathComparison -ModuleName 'LuaLocalizationExecution/PathSafety' -MockWith {
+            & $originalComparisonCommand @PesterBoundParameters
+        }
+        Mock Get-PortablePathComparison -ModuleName 'LuaLocalizationExecution/PathSafety' -ParameterFilter {
+            $PesterBoundParameters.ContainsKey('Root')
+        } -MockWith {
+            if (-not $comparisonCache.ContainsKey([IO.Path]::GetFullPath($PesterBoundParameters['Root']))) {
+                throw "Unexpected uncached writable-root comparison: $($PesterBoundParameters['Root'])"
+            }
+            & $originalComparisonCommand @PesterBoundParameters
+        }
+        InModuleScope 'LuaLocalizationExecution/PathSafety' -Parameters @{ ControlRoot = $controlRootForFilter } {
+            $null = Get-PortablePathComparison -Root $ControlRoot
+        }
+        Should -Invoke Get-PortablePathComparison -ModuleName 'LuaLocalizationExecution/PathSafety' -Times 1 -Exactly -ParameterFilter {
+            $PesterBoundParameters.ContainsKey('Root') -and $PesterBoundParameters['Root'] -ceq $controlRootForFilter
+        }
+
+        $rootWithSeparator = $targetRootForFilter + [IO.Path]::DirectorySeparatorChar
+        InModuleScope LuaLocalizationExecution -Parameters @{ Pin = $pin; Root = $rootWithSeparator } {
+            $bindings = Get-LuaExecutionGameSourceBindings $Pin $Root
+            $bindings.enabled | Should -BeTrue
+            @($bindings.sources).Count | Should -Be $Pin.files.Count
+        }
+        $comparisonCache.ContainsKey($targetRootForFilter) | Should -BeTrue
+        Should -Invoke Get-PortablePathComparison -ModuleName 'LuaLocalizationExecution/PathSafety' -Times 1 -ParameterFilter {
+            $PesterBoundParameters.ContainsKey('Root') -and $PesterBoundParameters['Root'] -ceq $targetRootForFilter
+        }
+    }
+
+    # Scenario: An existing source root has hidden and nested entries.
+    # Purpose: Binding preserves the complete tree and leaves no case-comparison probe behind.
+    It 'UnitT743Fix21b_Game source binding preserves the complete root tree' {
+        $pin = Get-Content -LiteralPath "$PSScriptRoot/fixtures/game-source-pin.json" -Raw | ConvertFrom-Json -AsHashtable
+        $root = Join-Path $TestDrive ([guid]::NewGuid().ToString('N'))
+        $null = New-Item -ItemType Directory -Path $root
+        Copy-Item -Path (Join-Path $PSScriptRoot 'fixtures/game-source/*') -Destination $root -Recurse
+        $hiddenPath = Join-Path $root '.hidden-observer'
+        [IO.File]::WriteAllText($hiddenPath, 'synthetic hidden entry')
+        if ($IsWindows) { [IO.File]::SetAttributes($hiddenPath, [IO.FileAttributes]::Hidden) }
+        $before = @(Get-ChildItem -LiteralPath $root -Force -Recurse | Sort-Object FullName -CaseSensitive | ForEach-Object {
+            [pscustomobject]@{
+                path = [IO.Path]::GetRelativePath($root, $_.FullName)
+                attributes = [int]$_.Attributes
+                length = if ($_.PSIsContainer) { $null } else { $_.Length }
+            }
+        })
+        @($before | Where-Object { [IO.Path]::GetFileName($_.path) -like '.casecheck-*' }).Count | Should -Be 0
+        @($before | Where-Object path -CEQ '.hidden-observer').Count | Should -Be 1
+        InModuleScope LuaLocalizationExecution -Parameters @{ Pin = $pin; Root = $root } {
+            $bindings = Get-LuaExecutionGameSourceBindings $Pin $Root
+            $bindings.enabled | Should -BeTrue
+            @($bindings.sources).Count | Should -Be $Pin.files.Count
+        }
+        $after = @(Get-ChildItem -LiteralPath $root -Force -Recurse | Sort-Object FullName -CaseSensitive | ForEach-Object {
+            [pscustomobject]@{
+                path = [IO.Path]::GetRelativePath($root, $_.FullName)
+                attributes = [int]$_.Attributes
+                length = if ($_.PSIsContainer) { $null } else { $_.Length }
+            }
+        })
+        @($after | Where-Object { [IO.Path]::GetFileName($_.path) -like '.casecheck-*' }).Count | Should -Be 0
+        (ConvertTo-Json -InputObject $after -Compress) | Should -BeExactly (ConvertTo-Json -InputObject $before -Compress)
+    }
+
+    # Scenario: The current user cannot create a file at the source root.
+    # Purpose: Binding succeeds while keeping the external checkout read-only.
+    It 'UnitT743Fix21b_Binds a source root that denies file creation' {
+        $pin = Get-Content -LiteralPath "$PSScriptRoot/fixtures/game-source-pin.json" -Raw | ConvertFrom-Json -AsHashtable
+        $root = Join-Path $TestDrive ([guid]::NewGuid().ToString('N'))
+        $null = New-Item -ItemType Directory -Path $root
+        Copy-Item -Path (Join-Path $PSScriptRoot 'fixtures/game-source/*') -Destination $root -Recurse
+        $originalAcl = $null
+        try {
+            $uid0Exempt = $false
+            if ($IsWindows) {
+                $originalAcl = Get-Acl -LiteralPath $root -ErrorAction Stop
+                $restrictedAcl = Get-Acl -LiteralPath $root -ErrorAction Stop
+                $sid = [Security.Principal.WindowsIdentity]::GetCurrent().User
+                $denyRights = [Security.AccessControl.FileSystemRights]::CreateFiles -bor [Security.AccessControl.FileSystemRights]::AppendData -bor [Security.AccessControl.FileSystemRights]::CreateDirectories
+                $denyCreate = [Security.AccessControl.FileSystemAccessRule]::new(
+                    $sid, $denyRights,
+                    [Security.AccessControl.InheritanceFlags]::None, [Security.AccessControl.PropagationFlags]::None,
+                    [Security.AccessControl.AccessControlType]::Deny)
+                $restrictedAcl.AddAccessRule($denyCreate)
+                Set-Acl -LiteralPath $root -AclObject $restrictedAcl -ErrorAction Stop
+            }
+            else {
+                $uid = & id -u
+                if ($LASTEXITCODE -ne 0 -or $uid -notmatch '^\d+$') { throw 'id -u failed' }
+                $uid0Exempt = $uid -eq '0'
+                & chmod 555 $root
+                if ($LASTEXITCODE -ne 0) { throw 'chmod 555 failed' }
+            }
+
+            if ($uid0Exempt) {
+                Write-Information 'UnitT743Fix21b read-only root branch: uid0-exempt' -InformationAction Continue
+            }
+            else {
+                Write-Information 'UnitT743Fix21b read-only root branch: strict' -InformationAction Continue
+            }
+
+            $creationDenied = $false
+            $testPath = Join-Path $root ('.permission-check-' + [guid]::NewGuid().ToString('N'))
+            try {
+                $testStream = [IO.File]::Open($testPath, [IO.FileMode]::CreateNew, [IO.FileAccess]::Write, [IO.FileShare]::None)
+                $testStream.Dispose()
+                [IO.File]::Delete($testPath)
+            }
+            catch [UnauthorizedAccessException] { $creationDenied = $true }
+            if ($uid0Exempt) {
+                Write-Warning 'Unix uid 0 is exempt from the file-creation denial assertion.'
+            }
+            else {
+                $creationDenied | Should -BeTrue
+            }
+            InModuleScope LuaLocalizationExecution -Parameters @{ Pin = $pin; Root = $root } {
+                $bindings = Get-LuaExecutionGameSourceBindings $Pin $Root
+                $bindings.enabled | Should -BeTrue
+                @($bindings.sources).Count | Should -Be $Pin.files.Count
+            }
+            @((Get-ChildItem -LiteralPath $root -Force -Recurse) | Where-Object Name -Like '.casecheck-*').Count | Should -Be 0
+        }
+        finally {
+            if ($IsWindows) {
+                if ($null -ne $originalAcl) { Set-Acl -LiteralPath $root -AclObject $originalAcl -ErrorAction Stop }
+            }
+            else {
+                & chmod 755 $root
+                if ($LASTEXITCODE -ne 0) { throw 'chmod 755 failed' }
+            }
+        }
+    }
+
+    # Scenario: The root has no case-flippable entries, or the read-only comparison throws.
+    # Purpose: Fail closed with the first pinned path before any writable-root fallback.
+    It 'UnitT743Fix21b_Fails closed when read-only cache initialization is unavailable' {
+        $pin = Get-Content -LiteralPath "$PSScriptRoot/fixtures/game-source-pin.json" -Raw | ConvertFrom-Json -AsHashtable
+        $root = Join-Path $TestDrive ([guid]::NewGuid().ToString('N'))
+        $null = New-Item -ItemType Directory -Path $root
+        $null = New-Item -ItemType File -Path (Join-Path $root '123-456')
+        Mock Get-PortablePathComparison -ModuleName 'LuaLocalizationExecution/PathSafety' -ParameterFilter {
+            $PesterBoundParameters.ContainsKey('Root')
+        } -MockWith { throw 'Writable-root fallback is forbidden' }
+        InModuleScope LuaLocalizationExecution -Parameters @{ Pin = $pin; Root = $root } {
+            { Get-LuaExecutionGameSourceBindings $Pin $Root } | Should -Throw "*execution_game_source_unavailable:$($Pin.preload[0])*"
+        }
+        Should -Invoke Get-PortablePathComparison -ModuleName 'LuaLocalizationExecution/PathSafety' -Times 0 -Exactly -ParameterFilter {
+            $PesterBoundParameters.ContainsKey('Root')
+        }
+
+        $pin.preload = @()
+        $pin.exportGlobals = @()
+        $pin.exportStringExtensions = @()
+        $pin.exportSources = @{}
+        $pin.callTimePureFunctions = @()
+        $pin.strictMissingMembers = @()
+        $firstFile = [string]($pin.files.Keys | Sort-Object -CaseSensitive | Select-Object -First 1)
+        InModuleScope LuaLocalizationExecution -Parameters @{ Pin = $pin; Root = $root; FirstFile = $firstFile } {
+            { Get-LuaExecutionGameSourceBindings $Pin $Root } | Should -Throw "*execution_game_source_unavailable:$FirstFile*"
+        }
+        Should -Invoke Get-PortablePathComparison -ModuleName 'LuaLocalizationExecution/PathSafety' -Times 0 -Exactly -ParameterFilter {
+            $PesterBoundParameters.ContainsKey('Root')
+        }
+    }
+
+    # Scenario: The read-only comparison fails for a reason other than an empty root.
+    # Purpose: Map any exception to the existing unavailable error without a writable-root fallback.
+    It 'UnitT743Fix21b_Maps comparison exceptions to the first preload' {
+        $pin = Get-Content -LiteralPath "$PSScriptRoot/fixtures/game-source-pin.json" -Raw | ConvertFrom-Json -AsHashtable
+        $root = Join-Path $TestDrive ([guid]::NewGuid().ToString('N'))
+        $null = New-Item -ItemType Directory -Path $root
+        $null = New-Item -ItemType File -Path (Join-Path $root 'entry.txt')
+        Mock Get-PortablePathComparison -ModuleName LuaLocalizationExecution -MockWith { throw [InvalidOperationException]::new('synthetic comparison failure') }
+        Mock Get-PortablePathComparison -ModuleName 'LuaLocalizationExecution/PathSafety' -ParameterFilter {
+            $PesterBoundParameters.ContainsKey('Root')
+        } -MockWith { throw 'Writable-root fallback is forbidden' }
+        InModuleScope LuaLocalizationExecution -Parameters @{ Pin = $pin; Root = $root } {
+            { Get-LuaExecutionGameSourceBindings $Pin $Root } | Should -Throw "*execution_game_source_unavailable:$($Pin.preload[0])*"
+        }
+        Should -Invoke Get-PortablePathComparison -ModuleName LuaLocalizationExecution -Times 1 -Exactly
+        Should -Invoke Get-PortablePathComparison -ModuleName 'LuaLocalizationExecution/PathSafety' -Times 0 -Exactly -ParameterFilter {
+            $PesterBoundParameters.ContainsKey('Root')
+        }
+    }
+
     # Scenario: A CRLF checkout matches the LF pinned digest after normalization.
     # Purpose: Pass the verified normalized buffer to Lua, not the original checkout bytes.
     It 'UnitT12001_Loads the exact CRLF-normalized buffer that passed SHA-256' {

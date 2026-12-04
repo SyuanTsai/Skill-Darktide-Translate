@@ -2434,11 +2434,11 @@ Describe 'Execution proof workset and independent receipt' -Tag 'ExecutionRuntim
     }
     BeforeEach { Set-LocalizationExecutionTestContext -Engine $fixtureEngine -Pin $null }
 
-    It 'InterT743Fix18_Shared approved text matches the legacy validated raw bytes' -TestCases @(
-        @{ Style='lf'; Expression=('  ("first" ..' + "`r`n" + '"second")' + "`n") }
-        @{ Style='crlf'; Expression=([string][char]0x00a0 + '("first" ..' + "`n" + '"second")' + "`r`n") }
-        @{ Style='lf'; Expression=("`t" + '"單行"' + "`r`n") }
-        @{ Style='crlf'; Expression=('"literal"') }
+    It 'InterT743Fix18_Shared approved text matches the legacy validated raw bytes: <Case>' -TestCases @(
+        @{ Case='lf-mixed-leading-space'; Style='lf'; Expression=('  ("first" ..' + "`r`n" + '"second")' + "`n") }
+        @{ Case='crlf-nbsp-mixed'; Style='crlf'; Expression=([string][char]0x00a0 + '("first" ..' + "`n" + '"second")' + "`r`n") }
+        @{ Case='lf-tab-single-line'; Style='lf'; Expression=("`t" + '"單行"' + "`r`n") }
+        @{ Case='crlf-literal'; Style='crlf'; Expression=('"literal"') }
     ) {
         $contract = Get-Module LocalizationWorksetContract | Select-Object -First 1
         $legacy = & $contract {

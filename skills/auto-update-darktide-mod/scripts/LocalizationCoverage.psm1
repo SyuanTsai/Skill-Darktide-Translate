@@ -165,9 +165,9 @@ function Assert-LocalizationExecutionGeneratedWorkset($Workset, $OldDocument, $N
         $oldExpected = New-LocalizationExecutionGeneratedUnit ([string]$Workset.sourceId) $path $oldGenerated[$path]
         $newExpected = New-LocalizationExecutionGeneratedUnit ([string]$Workset.sourceId) $path $newGenerated[$path]
         $null = $expectedIds.Add([string]$newExpected.unitId)
-        $matches = @($Workset.units | Where-Object { [string]::Equals([string]$_.unitId, [string]$newExpected.unitId, [StringComparison]::Ordinal) })
-        if ($matches.Count -ne 1) { throw "execution_unit_without_static_location:$(Get-ExecutionVisibleKey $path)" }
-        $record = $matches[0]
+        $matchingUnits = @($Workset.units | Where-Object { [string]::Equals([string]$_.unitId, [string]$newExpected.unitId, [StringComparison]::Ordinal) })
+        if ($matchingUnits.Count -ne 1) { throw "execution_unit_without_static_location:$(Get-ExecutionVisibleKey $path)" }
+        $record = $matchingUnits[0]
         if ([string]$record.sourceId -cne [string]$newExpected.sourceId -or
             [string]$record.containerPath -cne [string]$newExpected.containerPath -or
             [string]$record.key -cne [string]$newExpected.key -or
