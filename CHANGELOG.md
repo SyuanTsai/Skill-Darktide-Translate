@@ -5,6 +5,8 @@
 
 ## Unreleased
 
+- SYP-795 proves narrow local string and table-member concatenations, `zh-cn` `Localize` concatenations, and last-write non-`zh-tw` duplicates within a localization unit while retaining value, prelude and collision guards.
+
 - SYP-743 adds receipt-bound LuaJIT execution evidence, literal global localization writeback, and OLD/NEW/OUTPUT replay for worksets with opaque localization calls.
 
 - SYP-743: add the `localization-blockers-v1` structured blocker and human-decision contract to localization workset output, and serialize stdout as single-line ASCII-only JSON with non-ASCII characters escaped.

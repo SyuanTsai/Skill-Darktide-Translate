@@ -5,6 +5,14 @@
 
 This document specifies controlled LuaJIT execution evidence for localization coverage.
 
+## Static named locale constants
+
+Named locale expressions may concatenate string literals with a top-level, single-name local initialized by one string literal, or with `name.member` from a top-level local initialized by a table of unique identifier keys and string literal values. Each local name must occur in exactly one declaration, have no use before that declaration and no assignment anywhere. Every use must be an operand in a completely proven named-field concatenation. Table members must exist; bracket indexing, table escapes, aliases, member writes and metatable changes invalidate the whole binding. Unsupported declaration or expression shapes remain blocked.
+
+In a localization unit, `zh-cn` may additionally concatenate one unshadowed `Localize("loc_…")` call with string literals or these proven constants; the key must match `loc_[A-Za-z0-9_]+`. Existing `en` and `zh-tw` Localize rules remain unchanged; this call form does not extend to other keys. Any repeated key except `zh-tw` within the same unit follows Lua's last-value semantics, including `en`, `ru` and non-language keys such as `id`. Every occurrence must independently satisfy its existing literal or expression proof. Repeated `zh-tw`, keys in non-unit constructors, localization entry keys and output keys remain blocked.
+
+Canonical expressions retain the original tokens and constant-dependent fields still require prelude review, including other locales and overwritten English values. Consequently a changed constant in OLD versus NEW continues to trigger `opaque_expression_prelude_changed` and the existing controlled-execution rules; this feature does not substitute evaluated constants for the prelude or survival checks.
+
 ## Controlled LuaJIT execution evidence
 
 The workset attempts execution when OLD or raw NEW coverage reports one of
