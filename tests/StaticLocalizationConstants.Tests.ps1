@@ -6,7 +6,7 @@ Describe 'Static localization constant proofs' {
     BeforeAll {
         $PSDefaultParameterValues = @{ '*:SyntaxCompilerForTest' = { { 'valid' } } }
         $scripts = Join-Path (Split-Path -Parent $PSScriptRoot) 'skills/auto-update-darktide-mod/scripts'
-        Import-Module (Join-Path $scripts 'LuaLocalizationScanner.psm1') -Force
+        $scannerModule = Import-Module (Join-Path $scripts 'LuaLocalizationScanner.psm1') -Force -PassThru
         Import-Module (Join-Path $scripts 'LocalizationCoverage.psm1') -Force
         function Read-StaticConstants([string] $Source) {
             Get-LuaLocalizationDocument -Bytes ([Text.Encoding]::UTF8.GetBytes($Source)) -SourceId 'static-constants'
@@ -274,10 +274,12 @@ Describe 'Static localization constant proofs' {
         @{Case='table between scalars'; Fields='child="first",child={en="Middle"},child="last"'; Expected=$false}
         @{Case='scalar duplicates'; Fields='child="first",child="last"'; Expected=$true}
     ) {
-        InModuleScope LuaLocalizationScanner -Parameters @{ Fields=$Fields; Expected=$Expected } {
+        $actual = & $scannerModule {
+            param($Fields)
             $tokens = @(Get-LuaTokens ('{en="P",' + $Fields + '}'))
-            Test-ProvenLuaSourceFieldValue $tokens 0 ($tokens.Count - 1) $null -LanguageFieldsInventoried | Should -BeExactly $Expected
-        }
+            Test-ProvenLuaSourceFieldValue $tokens 0 ($tokens.Count - 1) $null -LanguageFieldsInventoried
+        } $Fields
+        $actual | Should -BeExactly $Expected
     }
 
     # Scenario: A globally registered language table repeats a key with either table or scalar values.
@@ -289,10 +291,12 @@ Describe 'Static localization constant proofs' {
         @{Case='table between scalars'; Fields='child="first",child={en="Middle"},child="last"'; Expected=$false}
         @{Case='scalar duplicates'; Fields='child="first",child="last"'; Expected=$true}
     ) {
-        InModuleScope LuaLocalizationScanner -Parameters @{ Fields=$Fields; Expected=$Expected } {
+        $actual = & $scannerModule {
+            param($Fields)
             $tokens = @(Get-LuaTokens ('{en="P",' + $Fields + '}'))
-            Test-LuaLiteralLanguageTable $tokens 0 ($tokens.Count - 1) -AllLocales | Should -BeExactly $Expected
-        }
+            Test-LuaLiteralLanguageTable $tokens 0 ($tokens.Count - 1) -AllLocales
+        } $Fields
+        $actual | Should -BeExactly $Expected
     }
 
     # Scenario: OUTPUT overwrites an existing translated child with a scalar after coverage was recorded.
@@ -302,6 +306,27 @@ Describe 'Static localization constant proofs' {
         $output = Read-StaticConstants 'return {parent={en="P",child={en="First",["zh-tw"]="一"},child="scalar"}}'
         $recorded = Get-LocalizationSourceCoverage $original
         { Assert-LocalizationSourceCoverage $recorded $output 'OUTPUT' } | Should -Throw '*duplicate_static_key*'
+    }
+
+    # Scenario: A guarded global registration has a malformed unit and the compiler rejects or cannot verify it.
+    # Purpose: Return structured syntax and prelude blockers without locating or scanning the unproven unit.
+    It 'UnitT67_BlocksMalformedGlobalRegistrationWithoutThrowing: <Case>' -ForEach @(
+        @{Case='missing comma'; Fields='en="Hello" ["zh-tw"]="你好"'; Verdict='syntax_invalid'}
+        @{Case='missing value'; Fields='en='; Verdict='syntax_invalid'}
+        @{Case='unclosed bracket'; Fields='en="Hello",["zh-tw"="你好"'; Verdict='syntax_invalid'}
+        @{Case='compiler unavailable'; Fields='en='; Verdict='syntax_unverified_luajit_unavailable'}
+    ) {
+        $source = 'local mod=get_mod("M"); if not mod then return end; mod:add_global_localize_strings({k={' + $Fields + '}}); return {other={en="E"}}'
+        $compiler = { $Verdict }.GetNewClosure()
+        $document = Get-LuaLocalizationDocument -Bytes ([Text.Encoding]::UTF8.GetBytes($source)) -SourceId 'invalid-global' -SyntaxCompilerForTest $compiler
+        $document.documentBlockedReasons | Should -Contain $Verdict
+        $document.documentBlockedReasons | Should -Contain 'document_prelude_unproven'
+        $document.unlocatedGlobalRegistration | Should -BeTrue
+        @($document.units | Where-Object { $_.containerPath -ceq 'global' }).Count | Should -Be 0
+        $coverage = Get-LocalizationSourceCoverage $document
+        $coverage.blockedReasons | Should -Contain $Verdict
+        $coverage.blockedReasons | Should -Contain 'document_prelude_unproven'
+        $coverage.keyPathsProven | Should -BeFalse
     }
 
     # Scenario: A proven value changes in the prelude while both localization expressions retain their raw tokens.

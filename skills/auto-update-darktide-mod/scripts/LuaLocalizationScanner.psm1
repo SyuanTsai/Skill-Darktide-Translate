@@ -3665,7 +3665,7 @@ function Get-LuaLocalizationDocument {
             }
             else { $preludeCanonical = Get-CanonicalTokenText $tokens 0 $shape.preludeEnd }
             if ($shape.reason -and -not (Test-IoDofileOnlyLoaderTokens $tokens)) { $documentReasons.Add($shape.reason) }
-            if ($null -ne $shape.diagnosticGlobalUnit) {
+            if ($syntaxStatus -ceq 'valid' -and $null -ne $shape.diagnosticGlobalUnit) {
                 # Use fresh tokens and discard units so a rejected prelude cannot affect proof state.
                 $diagnosticTokens = @(Get-LuaTokens $text)
                 $diagnosticGaps = [Collections.Generic.List[object]]::new()
