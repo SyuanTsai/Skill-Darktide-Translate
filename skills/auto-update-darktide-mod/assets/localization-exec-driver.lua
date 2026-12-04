@@ -1345,6 +1345,8 @@ local function run()
         end) })
     local safeTableValues = {}
     local mutators = {insert=true, remove=true, move=true, sort=true, clear=true, setn=true}
+    local proxyCopyMutators = {remove=true, move=true}
+    local bytecodeTableBuiltins = {foreach=true, foreachi=true, getn=true, move=true, remove=true}
     for k,v in pairs(table) do
         local original = guarded("table." .. k, registerInternalFunction(function(...)
             if not audit or not mutators[k] then return v(...) end
@@ -1375,7 +1377,7 @@ local function run()
             -- These LuaJIT bytecode mutators can run inside a game call.
             -- A copy originating in a game proxy remains protected at the
             -- write boundary; ordinary argument copies keep their old checks.
-            if (k == "remove" or k == "move") and gameArgumentProxyCopies[destination] then
+            if proxyCopyMutators[k] and gameArgumentProxyCopies[destination] then
                 fail("execution_game_data_mutated", gameArgumentProxyCopies[destination])
             end
             local record = gameProxyRecords[target]
@@ -1387,7 +1389,7 @@ local function run()
                 args[1] = record.source
                 return v(unpackValues(args, 1, args.n))
             end
-            if activeGameModule and (k == "foreach" or k == "foreachi" or k == "getn" or k == "move" or k == "remove") then
+            if activeGameModule and bytecodeTableBuiltins[k] then
                 local result = pack(original(...))
                 restoreGuestCallerAfterBuiltin()
                 return unpackValues(result, 1, result.n)

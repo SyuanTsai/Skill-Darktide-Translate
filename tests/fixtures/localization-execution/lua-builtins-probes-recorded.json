@@ -1,6 +1,6 @@
 {
   "luaJitSha256": "a37113849fb56ad62db727a252bcd02abfd5a2ae8b1bbec6216ac2ee535f99ea",
-  "driverSha256": "3c3d570a04caf487f69287f8a1bfcb830761535a0f8a869d3dd56f61a7497389",
+  "driverSha256": "ec61bd42ccdefaa8a3db9439ac71a5d0b4579bb80b18c8f962944d7a36d0be78",
   "results": [
     {
       "name": "LocalizationChunkOwner.LuaJIT.lua",
