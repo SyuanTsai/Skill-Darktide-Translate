@@ -3,6 +3,32 @@
 
 # 變更紀錄
 
+## Unreleased
+
+- SYP-743 adds receipt-bound LuaJIT execution evidence, literal global localization writeback, and OLD/NEW/OUTPUT replay for worksets with opaque localization calls.
+
+- SYP-743: add the `localization-blockers-v1` structured blocker and human-decision contract to localization workset output, and serialize stdout as single-line ASCII-only JSON with non-ASCII characters escaped.
+
+- SYP-718：缺口登錄的追蹤單改指後續單 SYP-736／SYP-737／SYP-738／SYP-739，並登錄 `caller-ignores-coverage-assurance`（P2／open）。
+
+- SYP-718：新增選用的 `-LuaJitReceiptPath`，以 install-receipt.json 驗證 LuaJIT 安裝後的完整性（commit、version、執行檔 SHA-256、位置綁定、files 表）；不提供時行為不變並標示「無完整性證據」。不 pin 全域二進位雜湊。
+- SYP-718：缺口登錄更新 `luajit-dynamic-proxy`（MOD #444 之後仍 P1／open），並如實登錄三項新增殘留缺口。
+
+- SYP-718：已知缺口登錄將內聯語系陣列、動態 mood 鍵與數字串接三項標為 fixed（Skill PR #73），附驗證證據；其餘項目維持原狀。
+- SYP-718：缺口登錄更新 `mod-ci-missing-zh-tw`（附 MOD #443 證據，仍 open），並如實登錄三項殘留缺口。
+
+- SYP-717：建立已知缺口分級、獨立裁決與停損制度，登錄 SYP-700 的八項限制，並加入登錄檢查與測試。
+
+- SYP-700: require explicit `-LuaJitPath` and the MOD #439 LuaJIT pin; block missing or mismatched tools, document manual installation, and retain strict-mode-safe InterT52 fixtures.
+
+- SYP-700：新增來源覆蓋率與 OLD 繁中逐 key 存續證據，Apply／Receipt 獨立重算；部分漏掃與未覆蓋的氛圍生成項目會阻擋。
+- 氛圍清單對照可提供來源雜湊與候選譯名，缺項或英文 fallback 不再視為已完成翻譯；新增縮減 fixture、負面驗收及 LuaJIT 主檔載入斷言。
+
+## 0.7.1
+
+- 翻譯修正用盡且只剩文字問題時，依序採用相容的既有繁中或原始英文，並在術語審查記錄最後一次失敗原因與實際採用值。
+- Lua、佔位符、格式參數、遊戲字串引用等結構問題仍會阻擋。
+
 ## 0.7.0
 
 - 查詞疑義會列入術語審查。通過結構檢查與語意審查的譯文照常回填。若沒有可用譯文，依序採用相容的既有繁中或原始英文。

@@ -57,7 +57,7 @@ The Skill supports PowerShell 7 on Windows for local use and on Linux in GitHub 
 - Stable source ID: `darktide-translate`
 - Source inventory: `catalog/source.json`
 - Profile catalog extension: `catalog/profiles.json`
-- Current repository version: `0.7.0`
+- Current repository version: `0.7.1`
 - Delivery tracking is maintained outside this public source and does not change the repository licensing boundary.
 
 ## Skill
@@ -114,12 +114,23 @@ VERSION
 
 Run from the repository root:
 
-Repository contract tests require Pester 5 or later. Run the repository-owned checks directly when reproducing a consumer-gate result locally:
+### 測試環境
+
+首次執行或工具版本更新時，請安裝最新穩定版的 PowerShell 與 Pester，再執行預檢：
+
+```powershell
+pwsh -NoLogo -NoProfile -File ./scripts/Install-TestEnvironment.ps1
+pwsh -NoLogo -NoProfile -File ./scripts/Test-TestEnvironment.ps1
+```
+
+Repository contract tests require Pester 6.2.0 or later. Run the repository-owned checks directly when reproducing a consumer-gate result locally:
 
 ```powershell
 pwsh -NoLogo -NoProfile -File ./scripts/Test-DarktideRepository.ps1 -RepositoryRoot .
 Invoke-Pester -Path ./tests
 ```
+
+Run the manual LuaJIT execution suite with `pwsh -NoLogo -NoProfile -ExecutionPolicy Bypass -File ./tests/runtime/LuaLocalizationExecution.LuaJIT.ps1 -SelfTest -LuaJitPath <absolute-executable> -LuaJitReceiptPath <absolute-install-receipt>`. Use `-RegenerateFixtures` to refresh the synthetic Pester fixtures with the verified interpreter.
 
 Pull requests are validated by `.github/workflows/consumer-gate.yml` on Windows, Linux, and macOS. The `pull_request_target` workflow uses the immutable authority selected by `config/authority-pin.json`; the dedicated App publishes `repository-contract`, `skill-validator`, and `skill-tools` to the pull-request head. Repository-specific checks are `scripts/Test-DarktideRepository.ps1` and complete Pester discovery under `tests/`, as declared in `config/consumer-gate.json`. Routine authority upgrades change only the pin's `commit`.
 

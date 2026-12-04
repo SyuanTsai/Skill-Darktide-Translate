@@ -21,6 +21,7 @@ from claude_runner.client import Client, FatalApiError
 from claude_runner.state import State, StateMismatch
 
 from checks import FORMAT, MARKUP, Luac, is_icon_only, strip_unexpected_outer_quotes, validate
+from gameplay_context import INSUFFICIENT, fingerprint, load_context
 from glossary import Glossary
 from lua_template import ComplexExpression, Expression, Template, decode_string, token_shape, tokenize
 from rules import ASSETS_RELATIVE, MODES, load_config, load_rules
@@ -30,7 +31,10 @@ from workset import Workset, WorksetError, expression
 
 API_KEY_VARIABLE = "ANTHROPIC_API_KEY"
 LOOKUP = "needs_lookup_definition"
+MAX_CORRECTIONS = "max_corrections_reached"
+TEXT_CHECKS = ("lookup_text_missing", "number_mismatch", "glossary_term_missing")
 COMPLEX = "complex_expression"
+CONTEXT_BLOCK = object()
 
 
 def positive_int(text):
@@ -54,6 +58,7 @@ def parser():
     for name in ("workset", "state", "cache-dir", "summary-out"):
         run.add_argument(f"--{name}", type=Path, required=True)
     run.add_argument("--max-items", type=positive_int)
+    run.add_argument("--gameplay-context", type=Path)
     run.add_argument("--dry-run", action="store_true")
     return commands
 
@@ -61,17 +66,20 @@ def parser():
 def cache_identity(unit, binding):
     return [
         expression(unit, "new", "sourceExpression"),
+        expression(unit, "old", "sourceExpression"),
         expression(unit, "old", "zhTwExpression"),
+        expression(unit, "new", "zhTwExpression"),
         binding["rulesSha256"], binding["glossarySha256"], binding["mode"], binding["modelId"],
     ]
 
 
 class Requests:
-    def __init__(self, rules, workset, templates, glossary):
+    def __init__(self, rules, workset, templates, glossary, contexts):
         self.rules = rules
         self.units = workset.pending
         self.templates = templates
         self.glossary = glossary
+        self.contexts = contexts
         self.mode = rules.binding["mode"]
         self.system = {role: rules.system(role) for role in ("translator", "reviewer")}
         self.schemas = {
@@ -119,8 +127,15 @@ class Requests:
                            self.translator_schema(unit_ids), unit_ids)
 
     def reviewer_payload(self, values):
-        units = [{"unitId": unit_id, "source": self.templates[unit_id].segments,
-                  "translation": value["segments"]} for unit_id, value in values.items()]
+        units = []
+        for unit_id, value in values.items():
+            unit = {"unitId": unit_id, "source": self.templates[unit_id].segments,
+                    "translation": value["segments"]}
+            if unit_id in self.contexts:
+                context = self.contexts[unit_id]
+                unit["key"] = context["key"]
+                unit["gameplayContext"] = {name: data for name, data in context.items() if name != "key"}
+            units.append(unit)
         return self.user(values, units)
 
     def review(self, client, values):
@@ -161,7 +176,7 @@ def text_fragments(texts):
                               and re.search(r"[^\W\d_]", FORMAT.sub("", MARKUP.sub("", text)))))
 
 
-def lookup_adoption(unit, template, glossary, luac):
+def fallback_adoption(unit, template, glossary, luac):
     for side in ("new", "old"):
         raw = expression(unit, side, "zhTwExpression")
         if not raw:
@@ -178,6 +193,30 @@ def lookup_adoption(unit, template, glossary, luac):
     if luac.accepts(template.raw):
         return template.raw, "english_fallback"
     return None, None
+
+
+def text_only_feedback(issues):
+    # Reviewer issues are semantic and only reach this point after deterministic checks pass.
+    return isinstance(issues, list) and not needs_gameplay_context(issues) and all(
+        issue in TEXT_CHECKS or (
+            isinstance(issue, dict) and isinstance(issue.get("category"), str)
+            and isinstance(issue.get("detail"), str))
+        for issue in issues
+    )
+
+
+def fallback_value(unit, template, glossary, luac, value=None, *, reason, last_failure=None):
+    raw, adoption = fallback_adoption(unit, template, glossary, luac)
+    if raw is None:
+        return None
+    value = value or {}
+    unknown_terms = value.get("unknownTerms", [])
+    terms = (value.get("termReview") or {}).get("terms", unknown_terms)
+    review = {"reason": reason, "adoption": adoption, "terms": terms}
+    if last_failure is not None:
+        review["lastFailure"] = last_failure or ["review_rejected_without_detail"]
+    return {"segments": None, "expression": raw, "unknownTerms": unknown_terms, "warnings": [],
+            "termReview": review}
 
 
 def preserve_expression(unit, raw, luac):
@@ -210,13 +249,18 @@ def preserve_expression(unit, raw, luac):
 def valid_approval(record, template, glossary, luac):
     if not isinstance(record, dict) or not isinstance(record.get("review"), dict):
         return False
-    if record["review"].get("verdict") != "pass":
+    if record["review"].get("verdict") != "pass" or needs_gameplay_context(record["review"].get("issues")):
         return False
     rendered, issues = validate(template, record.get("segments"), glossary, luac)
     return not issues and rendered == record.get("expression")
 
 
-def prepare(workset, state, cache, binding, glossary, luac):
+def needs_gameplay_context(issues):
+    return isinstance(issues, list) and any(
+        isinstance(issue, dict) and issue.get("category") == "gameplay_context" for issue in issues)
+
+
+def prepare(workset, state, cache, binding, glossary, luac, contexts, context_blockers):
     templates, identities, progress = {}, {}, {}
     ready, queue = {}, []
     for unit_id, unit in workset.pending.items():
@@ -224,12 +268,24 @@ def prepare(workset, state, cache, binding, glossary, luac):
         step = Progress(record.get("attempts", 0), record.get("corrections", 0),
                         record.get("feedback", []), record.get("cacheable", True))
         progress[unit_id] = step
-        if record.get("status") == "blocked" and record.get("blockedReason") not in ("api_failed", LOOKUP, COMPLEX):
+        blocked = record.get("blockedReason") if record.get("status") == "blocked" else None
+        recover = blocked == MAX_CORRECTIONS and text_only_feedback(record.get("feedback"))
+        if blocked not in (None, "api_failed", LOOKUP, COMPLEX) and not recover:
+            continue
+        if unit_id in context_blockers:
+            ready[unit_id] = (context_blockers[unit_id], None)
             continue
         identity = cache_identity(unit, binding)
+        if unit_id in contexts:
+            identity.append(fingerprint([unit_id, contexts[unit_id]]))
         try:
             template = Template.parse(identity[0] or "")
         except ComplexExpression:
+            if unit_id in contexts:
+                ready[unit_id] = (INSUFFICIENT, None)
+                continue
+            if recover:
+                continue
             preserved = preserve_expression(unit, identity[0] or "", luac)
             ready[unit_id] = ("preserved", preserved) if preserved else ("invalid_lua_expression", None)
             continue
@@ -241,10 +297,18 @@ def prepare(workset, state, cache, binding, glossary, luac):
                 ready[unit_id] = ("invalid_lua_expression", None)
             continue
         templates[unit_id], identities[unit_id] = template, identity
+        if recover:
+            if unit_id in contexts:
+                continue
+            value = fallback_value(unit, template, glossary, luac,
+                                   reason=MAX_CORRECTIONS, last_failure=step.feedback)
+            if value is not None:
+                ready[unit_id] = ("fallback", value)
+            continue
         if record.get("status") == "approved":
             adoption = (record.get("termReview") or {}).get("adoption")
             if adoption in ("english_fallback", "existing_zh_tw"):
-                valid = lookup_adoption(unit, template, glossary, luac) == (record["expression"], adoption)
+                valid = fallback_adoption(unit, template, glossary, luac) == (record["expression"], adoption)
             else:
                 valid = valid_approval(record, template, glossary, luac)
             if not valid:
@@ -269,6 +333,8 @@ def distinct_paths(args):
              (args.workset, args.state, args.summary_out, args.summary_out.with_suffix(".md"))]
     if len(set(paths)) != len(paths):
         raise WorksetError("工作集、狀態檔與兩種摘要必須使用不同路徑。")
+    if args.gameplay_context is not None and args.gameplay_context.resolve() in paths:
+        raise WorksetError("遊戲脈絡檔必須使用獨立路徑。")
     return paths
 
 
@@ -278,16 +344,20 @@ def run(args, config, transport, sleeper, luac):
     base_oid = (workset.document["baseOid"] or "") if workset.document.get("generatorVersion") == 2 else None
     rules = load_rules(args.mods_root, args.mode, workset.document["modRelativePath"], config, base_oid=base_oid)
     binding = workset.bind(rules.binding)
+    contexts, context_blockers = load_context(args.gameplay_context, args.mods_root, workset)
     identity = {"worksetSha256": workset.document["immutableContractSha256"],
                 "rulesSha": binding["rulesSha256"], "glossarySha": binding["glossarySha256"],
-                "mode": binding["mode"], "model": binding["modelId"]}
+                "mode": binding["mode"], "model": binding["modelId"],
+                "gameplayContextSha256": fingerprint([contexts, context_blockers])
+                if contexts or context_blockers else None}
     state = State(args.state, identity)
     usage = Usage(state.data["usage"])
     state.data["usage"] = usage.data
     cache = Cache(args.cache_dir)
     glossary = Glossary.parse(rules.glossary.decode("utf-8-sig"))
-    templates, identities, progress, ready, queue = prepare(workset, state, cache, binding, glossary, luac)
-    requests = Requests(rules, workset, templates, glossary)
+    templates, identities, progress, ready, queue = prepare(
+        workset, state, cache, binding, glossary, luac, contexts, context_blockers)
+    requests = Requests(rules, workset, templates, glossary, contexts)
     limit = args.max_items if args.max_items is not None else config["maxItemsPerRun"]
     prices = config["pricingUsdPerMTok"]
     batch_size = config["batchSize"]
@@ -306,6 +376,9 @@ def run(args, config, transport, sleeper, luac):
     preview = {}
 
     def finish(unit_id, step, reason, *, value=None, review=None, details=None, origin="api"):
+        if value is CONTEXT_BLOCK or (review and needs_gameplay_context(review.get("issues"))):
+            reason, value, review = INSUFFICIENT, None, None
+            step.feedback = []
         status = "blocked" if reason else "preserved" if origin == "preserved" else "approved"
         record = {
             "status": status,
@@ -335,18 +408,18 @@ def run(args, config, transport, sleeper, luac):
             cache.put(identities[unit_id], {**value, "review": review})
 
     def fallback(unit_id, value, issues, exhausted):
-        if not value or not value.get("termReview"):
-            return None
-        term_only = issues == ["glossary_term_missing"] or (
-            issues and all(isinstance(issue, dict) and issue.get("category") == "term" for issue in issues))
-        if issues != ["lookup_text_missing"] and not (exhausted and term_only):
+        if needs_gameplay_context(issues):
+            # A context gap needs new evidence. Route it to finish without another translation attempt.
+            return CONTEXT_BLOCK
+        if unit_id in contexts:
             return None
         unit, template = workset.pending[unit_id], templates[unit_id]
-        raw, adoption = lookup_adoption(unit, template, glossary, luac)
-        if raw is None:
-            return None
-        return {**value, "segments": None, "expression": raw, "warnings": [],
-                "termReview": {**value["termReview"], "adoption": adoption}}
+        if exhausted and text_only_feedback(issues):
+            return fallback_value(unit, template, glossary, luac, value,
+                                  reason=MAX_CORRECTIONS, last_failure=issues)
+        if issues == ["lookup_text_missing"]:
+            return fallback_value(unit, template, glossary, luac, value, reason=LOOKUP)
+        return None
 
     def summarize(status, message=None):
         report["status"] = status

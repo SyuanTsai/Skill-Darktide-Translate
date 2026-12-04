@@ -35,6 +35,17 @@ The repository's `references/source-provenance.json` records source repository `
 
 ## Third-party and excluded material
 
+### Pinned game-source dependency
+
+The user authorized the runtime to read the community-maintained
+[Aussiemon/Darktide-Source-Code](https://github.com/Aussiemon/Darktide-Source-Code)
+at commit `e46b8926cfa3fa35503e4b80b15aab7a804314e4`, corresponding to game
+version 1.13.4. The pin in
+`skills/auto-update-darktide-mod/assets/game-source-pin.json` records only the
+source URL, commit, game version, the minimum allowed file paths, and SHA-256
+hashes of their raw Git blobs. Purpose: 僅執行期唯讀驗證，未散布. No game
+script content is included in the repository.
+
 Downloaded Mods, game data, localization, archives, upstream translations, Nexus content, external service content, trademarks, credentials, and user-provided or generated content retain their own rights. Handling them with this workflow does not automatically place them under Apache-2.0.
 
 GitHub Actions, the skill validator, skill-tools, PowerShell, Git, and other runtime or hosted-service dependencies are not vendored or relicensed here. Their upstream terms apply. The two source-derived reference documents are not included in the Apache-2.0 decision and are listed in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).

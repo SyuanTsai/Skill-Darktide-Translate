@@ -27,6 +27,9 @@ BLOCK_LABELS = {
     "complex_expression": "無法安全建立 Lua 模板",
     "invalid_lua_expression": "Lua 運算式無效或無法驗證",
     "api_failed": "API 失敗，可接續",
+    "gameplay_context_missing": "缺少必要遊戲脈絡",
+    "gameplay_context_invalid": "遊戲脈絡與候選來源不符或超出允許範圍",
+    "gameplay_context_insufficient": "遊戲脈絡不足以確認譯文",
 }
 ADOPTION_LABELS = {
     "translation": "採用通過審查的譯文",
@@ -133,6 +136,10 @@ def write_summary(path, report, records, usage, prices):
             terms = "、".join(markdown_text(term) for term in item["terms"]) or "—"
             lines.append(f"- {markdown_text(item['key'])} — {item['reason']}，待確認詞 {terms}，"
                          f"{ADOPTION_LABELS[item['adoption']]}：{markdown_text(item['translation'])}")
+            if last_failure := item.get("lastFailure"):
+                issues = (issue if isinstance(issue, str) else f"{issue['category']}：{issue['detail']}"
+                          for issue in last_failure)
+                lines.append("  - 最後一次失敗：" + "、".join(map(markdown_text, issues)))
     if warnings:
         lines += ["", "### 警告", ""]
         lines.extend(f"- {markdown_text(item['unitId'])} — {WARNING_LABELS[item['code']]}（{item['code']}）"

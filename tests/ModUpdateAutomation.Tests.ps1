@@ -17,6 +17,8 @@ finally {
 
 Describe 'Deterministic Darktide MOD update automation' {
     BeforeAll {
+        # Explicit fake compiler for consumer-gate localization fixtures.
+        $PSDefaultParameterValues = @{ "*:SyntaxCompilerForTest" = { { "valid" } } }
         $repoRoot = Split-Path -Parent $PSScriptRoot
         . (Join-Path $PSScriptRoot 'TestSupport.ps1')
         $layout = Get-TestRepositoryLayout -RepositoryRoot $repoRoot
@@ -605,6 +607,7 @@ param(
     [string] $ReadyPath
 )
 $ErrorActionPreference = 'Stop'
+function Get-VerifiedExtractionEvidence { } # This process fixture isolates quarantine recovery.
 function Update-ActiveReservationHeartbeat { param([switch] $Force) }
 function Update-ActiveSharedCoordinationHeartbeat { param([switch] $Force) }
 function Get-CompletedStageResult { param($State,$Name) $null }
@@ -661,6 +664,7 @@ Invoke-Install -State $state
             $module = New-Module -ArgumentList $sources['Remove-DirectoryTreeWithHeartbeat'], $sources['Invoke-Install'] -ScriptBlock {
                 param($removalSource, $installSource)
                 $script:completedStages = 0
+                function Get-VerifiedExtractionEvidence { param($State,$Heartbeat) } # This process fixture isolates quarantine recovery.
                 function Update-ActiveReservationHeartbeat { param([switch] $Force) }
                 function Update-ActiveSharedCoordinationHeartbeat { param([switch] $Force) }
                 function Get-CompletedStageResult { param($State,$Name) $null }
@@ -1889,20 +1893,22 @@ function Enter-SharedCoordinationLease {
     It 'UnitT120_ImplementsContainedBytePreservingArchiveExtraction' {
         $runner = Get-Content -LiteralPath $runnerPath -Raw
 
-        $runner | Should -Match 'ZipArchive'
+        $archive = Get-Content -LiteralPath (Join-Path $skillRoot 'scripts/DesktopArchive.ps1') -Raw
+        $runner | Should -Match 'Open-DesktopArchive'
         $runner | Should -Match 'GetFullPath'
         $runner | Should -Match 'StartsWith'
-        $runner | Should -Match 'ExternalAttributes'
-        $runner | Should -Match 'CreateNew'
-        $runner | Should -Match 'ExpectedSha256'
+        ($archive -match 'ZipArchive') | Should -BeTrue
+        ($archive -match 'ExternalAttributes') | Should -BeTrue
+        ($archive -match 'CreateNew') | Should -BeTrue
+        ($archive -match 'ExpectedSha256') | Should -BeTrue
         $runner | Should -Match 'function Get-FileSha256'
         $runner | Should -Match 'Copy-StreamWithHeartbeat'
         $runner | Should -Match 'Source archive must be a regular file, not a reparse point'
         $runner | Should -Match 'Claimed archive must be a regular file, not a reparse point'
-        $runner | Should -Match '\$entryStream\s*=\s*\$entry\.Open\(\)'
+        ($archive -match '\$Reader\.archive\.Entries\[\$i\]\.Open\(\)') | Should -BeTrue
         $runner | Should -Not -Match '\$input\s*='
         $runner | Should -Not -Match '(?i)Invoke-Expression|\biex\b'
-        $runner | Should -Not -Match '(?i)(Get-Content|ReadAllText|ReadAllBytes)[^\r\n]*Trim(?:End)?\(|-replace\s+[''\"]\\s'
+        ($runner + $archive) | Should -Not -Match '(?i)(Get-Content|ReadAllText|ReadAllBytes)[^\r\n]*Trim(?:End)?\(|-replace\s+[''\"]\\s'
     }
 
     # Scenario: Direct localization fields or dynamic lookups need approved Traditional Chinese maintenance.
@@ -1974,6 +1980,7 @@ function Complete-Stage {
     [pscustomobject]@{ result = 'passed'; status = $State.status; data = $Data }
 }
 '@
+        Import-Module (Join-Path $skillRoot 'scripts/PathSafety.psm1') -Force
         $module = New-Module -ScriptBlock ([scriptblock]::Create($stubs + "`n" + $functionAst.Extent.Text))
         try {
             $installRoot = Join-Path $TestDrive 'schema14-none-install'
@@ -2037,6 +2044,7 @@ function Suspend-Stage {
 }
 '@
         Import-Module (Join-Path (Join-Path $skillRoot 'scripts') 'LuaLocalizationScanner.psm1') -Force
+        Import-Module (Join-Path $skillRoot 'scripts/PathSafety.psm1') -Force
         $module = New-Module -ScriptBlock ([scriptblock]::Create($stubs + "`n" + $functionAst.Extent.Text))
         try {
             $installRoot = Join-Path $TestDrive 'schema14-non-code-localization'
@@ -2102,6 +2110,7 @@ function Suspend-Stage {
 }
 '@
         Import-Module (Join-Path (Join-Path $skillRoot 'scripts') 'LuaLocalizationScanner.psm1') -Force
+        Import-Module (Join-Path $skillRoot 'scripts/PathSafety.psm1') -Force
         $module = New-Module -ScriptBlock ([scriptblock]::Create($stubs + "`n" + $functionAst.Extent.Text))
         try {
             $planPath = Join-Path $TestDrive 'schema14-explicit-none-plan.json'
@@ -2220,11 +2229,11 @@ function Suspend-Stage {
     }
 
     # Scenario: The installed MOD root is swapped for a junction while localization waits for AI review and the same stage later resumes.
-    # Purpose: Reject physical path indirection before reading the raw worktree localization input on resume.
+    # Purpose: Reject physical indirection before reading and verify the exact bytes read against the workset NEW digest.
     It 'UnitT147_RechecksTheRawLocalizationPathBeforeResumeReads' {
         $runner = Get-Content -LiteralPath $runnerPath -Raw
 
-        $runner | Should -Match '(?s)\$worktreeFile = Assert-ContainedPath.*?\$worktreeFile = Assert-NoReparsePath -Path \$worktreeFile -Root \(\[string\]\$State\.worktreePath\) -Label ''Raw worktree localization input''.*?Get-FileSha256 -Path \$worktreeFile.*?Read-FileBytesWithHeartbeat -Path \$worktreeFile'
+        $runner | Should -Match '(?m)\$worktreeFile = Assert-ContainedPath[^\r\n]+\r?\n\s*\$worktreeFile = Assert-NoReparsePath -Path \$worktreeFile -Root \(\[string\]\$State\.worktreePath\) -Label ''Raw worktree localization input''\r?\n\s*\$rawBytes = Read-FileBytesWithHeartbeat -Path \$worktreeFile\r?\n\s*if \(-not \[string\]::Equals\(\(Get-Sha256Bytes -Bytes \$rawBytes\), \[string\]\$workset\.new\.sha256\)\) \{ throw '
     }
 
     # Scenario: The completed extraction tree is swapped for a junction before install resumes.
@@ -2549,7 +2558,8 @@ function Suspend-Stage {
     Context 'Completed-stage run-local Skill pin validation' {
         BeforeEach {
             $script:syp118Fixture = New-TestPinnedCompletedStageRun -SkillRoot $skillRoot `
-                -FixtureRoot (Join-Path $TestDrive ("syp118-" + [guid]::NewGuid().ToString('N')))
+                -FixtureRoot (Join-Path $TestDrive ("syp118-" + [guid]::NewGuid().ToString('N'))) `
+                -SourcePinPath $script:skillSourcePinPath
             $legacyOwnerPath = [string]$script:syp118Fixture.OwnerPath
             $singleFilePath = Split-Path -Parent $legacyOwnerPath
             $owner = Get-Content -LiteralPath $legacyOwnerPath -Raw | ConvertFrom-TestJson -AsHashtable
@@ -2971,9 +2981,13 @@ function Invoke-Git {
         ([regex]::Matches($buildText, 'Assert-StagedCheckpointBoundary')).Count | Should -Be 4
     }
 
-    # Scenario: Localization is not applicable, so C2 and C3 have no parent or checkpoint tree OID.
-    # Purpose: Keep the producer's structured KEEP contract byte-identical to the independent Gate's null-valued reconstruction.
-    It 'UnitT201_PreservesNullTreesInNotApplicableCheckpointReasons' {
+    # Scenario: A checkpoint has no targets, an ordinal mixed-case target set, or a historical Schema 14 ordering.
+    # Purpose: Preserve null trees and verify the same immutable path contract in the writer and candidate gate.
+    It 'UnitT201_ReconstructsImmutableCheckpointReasons: <Case>' -ForEach @(
+        @{ Case = 'not applicable'; Schema = 14; Mode = 'none'; Paths = @() }
+        @{ Case = 'ordinal paths'; Schema = 15; Mode = 'zh-tw'; Paths = @('mods/D/scripts/B_localization.lua', 'mods/D/scripts/a_localization.lua') }
+        @{ Case = 'stored legacy order'; Schema = 14; Mode = 'zh-tw'; Paths = @('mods/D/scripts/a_localization.lua', 'mods/D/scripts/B_localization.lua') }
+    ) {
         $tokens = $null
         $parseErrors = $null
         $ast = [Management.Automation.Language.Parser]::ParseFile($runnerPath, [ref]$tokens, [ref]$parseErrors)
@@ -2983,40 +2997,113 @@ function Invoke-Git {
             $node -is [Management.Automation.Language.FunctionDefinitionAst] -and $node.Name -eq 'New-CheckpointReason'
         }, $true))[0]
         $reasonFunction | Should -Not -BeNullOrEmpty
+        $gateAst = [Management.Automation.Language.Parser]::ParseFile($validatorPath, [ref]$tokens, [ref]$parseErrors)
+        @($parseErrors).Count | Should -Be 0
+        $gateFunctions = $gateAst.FindAll({
+            param($node)
+            $node -is [Management.Automation.Language.FunctionDefinitionAst] -and
+                $node.Name -in @('Assert-CheckpointReasonIntegrity', 'ConvertTo-InvariantString', 'Get-ContractSha256')
+        }, $true).Extent.Text
         $moduleSource = @'
 function Get-Sha256Bytes {
     param([byte[]] $Bytes)
     [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($Bytes)).ToLowerInvariant()
 }
 function Get-FileSha256 { param([string] $Path) 'a' * 64 }
+function Assert-NoReparsePath { param($Path, $Root, $Label) $Path }
+function Invoke-GitCheck { param($WorkingDirectory, $Arguments) @{ output = 'tree' } }
 function Get-SourceTupleContractSha256 {
     param([Collections.IDictionary] $Contract)
     Get-Sha256Bytes -Bytes ([Text.UTF8Encoding]::new($false).GetBytes(($Contract | ConvertTo-Json -Depth 20 -Compress)))
 }
-'@ + "`n" + $reasonFunction.Extent.Text
-        $module = New-Module -ScriptBlock ([scriptblock]::Create($moduleSource))
+'@ + "`n" + $reasonFunction.Extent.Text + "`n" + ($gateFunctions -join "`n")
+        $module = New-Module -ArgumentList (Join-Path $skillRoot 'scripts/PathSafety.psm1'), $moduleSource -ScriptBlock {
+            param($PathSafetyModule, $Source)
+            Import-Module $PathSafetyModule -Scope Local
+            . ([scriptblock]::Create($Source))
+        }
         $manifestPath = Join-Path $TestDrive 'localization-manifest.json'
-        [IO.File]::WriteAllText($manifestPath, '{"mode":"none"}', [Text.UTF8Encoding]::new($false))
+        $manifestMode = if ($Schema -ge 15 -and $Mode -eq 'zh-tw') { 'zh-tw-workset' } else { $Mode }
+        [IO.File]::WriteAllText($manifestPath, (ConvertTo-Json -InputObject @{ mode = $manifestMode }))
+        $targetJson = ConvertTo-Json -InputObject @($Paths) -Compress
         $targetSha = [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData(
-            [Text.UTF8Encoding]::new($false).GetBytes('[]'))).ToLowerInvariant()
+            [Text.UTF8Encoding]::new($false).GetBytes($targetJson))).ToLowerInvariant()
         $state = [ordered]@{
-            schemaVersion = 14
-            localizationMode = 'none'
-            evidenceTargetPaths = @()
+            schemaVersion = $Schema
+            localizationMode = $Mode
+            evidenceTargetPaths = $Paths
             evidenceTargetPathsSha256 = $targetSha
             localizationManifestPath = $manifestPath
+            repositoryRoot = $TestDrive
+            stageTimings = @{ localization = @{ artifactSha256 = 'a' * 64 } }
         }
 
-        $reason = & $module { param($value) New-CheckpointReason -State $value -Checkpoint C2 -ParentTreeOid $null -TreeOid $null } $state
-        ($null -eq $reason.parentTreeOid) | Should -BeTrue
-        ($null -eq $reason.treeOid) | Should -BeTrue
+        $tree = if ($Mode -eq 'zh-tw') { 'tree' }
+        $status = if ($Mode -eq 'zh-tw') { 'committed' } else { 'not-applicable' }
+        $code = if ($Mode -eq 'zh-tw') { 'upstream-localization-unchanged' } else { 'localization-not-applicable' }
+        $reason = & $module { param($value, $tree) New-CheckpointReason -State $value -Checkpoint C2 -ParentTreeOid $tree -TreeOid $tree } $state $tree
+        $reason.parentTreeOid | Should -BeExactly $tree
+        $reason.treeOid | Should -BeExactly $tree
         $expectedContract = [ordered]@{
-            checkpoint = 'C2'; code = 'localization-not-applicable'; disposition = 'KEEP'; localizationMode = 'none'
-            parentTreeOid = $null; treeOid = $null; targetPathsSha256 = $targetSha; targetPathCount = 0
+            checkpoint = 'C2'; code = $code; disposition = 'KEEP'; localizationMode = $Mode
+            parentTreeOid = $tree; treeOid = $tree; targetPathsSha256 = $targetSha; targetPathCount = $Paths.Count
             localizationManifestSha256 = 'a' * 64
         }
         $expectedSha = & $module { param($contract) Get-SourceTupleContractSha256 -Contract $contract } $expectedContract
-        $reason.contractSha256 | Should -Be $expectedSha
+        $reason.contractSha256 | Should -BeExactly $expectedSha
+        $c3Reason = & $module { param($value, $tree) New-CheckpointReason -State $value -Checkpoint C3 -ParentTreeOid $tree -TreeOid $tree } $state $tree
+        $chain = @{
+            c2Reason = $reason; c3Reason = $c3Reason; c2Status = $status; c3Status = $status
+            c2Oid = $tree; c3Oid = $tree; c2TreeOid = $tree; c3TreeOid = $tree
+        }
+        & $module { param($value, $chain) Assert-CheckpointReasonIntegrity -State $value -Chain $chain -Worktree $value.repositoryRoot } $state $chain |
+            Should -Match 'independently reconstructed'
+
+        $state.evidenceTargetPathsSha256 = '0' * 64
+        { & $module { param($value, $tree) New-CheckpointReason -State $value -Checkpoint C2 -ParentTreeOid $tree -TreeOid $tree } $state $tree } |
+            Should -Throw '*immutable localization target contract*'
+    }
+
+    # Scenario: An approved span uses the uppercase SHA-256 spelling emitted by Get-FileHash.
+    # Purpose: Both consumers accept the same digest while still rejecting a different digest.
+    It 'UnitT202_AcceptsUppercaseApprovedSpanDigest: <Consumer>' -ForEach @(
+        @{ Consumer = 'runner' }
+        @{ Consumer = 'candidate gate' }
+    ) {
+        $functionNames = @('Get-Sha256Bytes', 'Copy-ByteRangeWithHeartbeat')
+        if ($Consumer -eq 'runner') {
+            $path = $runnerPath
+            $functionNames += @('Invoke-ApprovedSpans', 'Write-MemoryByteRangeWithHeartbeat')
+        }
+        else {
+            $path = $validatorPath
+            $functionNames += 'Test-ApprovedSpanCandidate'
+        }
+        $tokens = $null
+        $parseErrors = $null
+        $ast = [Management.Automation.Language.Parser]::ParseFile($path, [ref]$tokens, [ref]$parseErrors)
+        @($parseErrors).Count | Should -Be 0
+        $functions = $ast.FindAll({
+            param($node)
+            $node -is [Management.Automation.Language.FunctionDefinitionAst] -and $node.Name -in $functionNames
+        }, $true).Extent.Text
+        $stubs = @'
+function Invoke-Heartbeat {}
+function Update-ActiveReservationHeartbeat { param([switch] $Force) }
+function Update-ActiveSharedCoordinationHeartbeat { param([switch] $Force) }
+'@
+        $module = New-Module -ScriptBlock ([scriptblock]::Create($stubs + "`n" + ($functions -join "`n")))
+        $indexed = [Text.Encoding]::UTF8.GetBytes('Hello')
+        $merged = [Text.Encoding]::UTF8.GetBytes('World')
+        $span = @{ startByte = 0; length = 5; oldSha256 = [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($indexed));
+            replacementBase64 = [Convert]::ToBase64String($merged) }
+        $verify = if ($Consumer -eq 'runner') {
+            { param($indexed, $merged, $span) [Text.Encoding]::UTF8.GetString((Invoke-ApprovedSpans $indexed @($span))) -ceq 'World' }
+        }
+        else { { param($indexed, $merged, $span) Test-ApprovedSpanCandidate $indexed $merged @($span) } }
+        & $module $verify $indexed $merged $span | Should -BeTrue
+        $span.oldSha256 = '0' * 64
+        { & $module $verify $indexed $merged $span } | Should -Throw '*oldSha256 does not match indexed bytes*'
     }
 
     # Scenario: build-commits failed after C1 and state retained the exact C1 OID and tree.
@@ -3427,7 +3514,7 @@ function Get-SourceTupleContractSha256 {
         $reviewFunction = $runner.Substring($reviewStart, $reviewEnd - $reviewStart)
 
         $viewIndex = $reviewFunction.IndexOf("'headRefOid,reviews,reviewRequests,comments'", [StringComparison]::Ordinal)
-        $noneIndex = $reviewFunction.IndexOf('$State.localizationMode -eq ''none''', [StringComparison]::Ordinal)
+        $noneIndex = $reviewFunction.IndexOf('[string]::Equals($State.localizationMode, ''none'')', [StringComparison]::Ordinal)
         $viewIndex | Should -BeGreaterOrEqual 0
         $noneIndex | Should -BeGreaterThan $viewIndex
         $reviewFunction | Should -Match 'reviewThreads\(first:100\)'
@@ -3438,32 +3525,13 @@ function Get-SourceTupleContractSha256 {
     # Scenario: An untrusted ZIP reaches the documented high-entry boundary without any file/ancestor collision.
     # Purpose: Keep collision validation proportional to path depth instead of comparing every entry with every other entry.
     It 'UnitT206_IndexesArchiveAncestorPrefixesInLinearSpace' {
-        $tokens = $null
-        $parseErrors = $null
-        $ast = [Management.Automation.Language.Parser]::ParseFile($runnerPath, [ref]$tokens, [ref]$parseErrors)
-        @($parseErrors).Count | Should -Be 0
-        $functionAst = $ast.Find({
-            param($node)
-            $node -is [Management.Automation.Language.FunctionDefinitionAst] -and
-                $node.Name -eq 'Assert-NoArchiveFileAncestorCollisions'
-        }, $true)
-        $functionAst | Should -Not -BeNullOrEmpty
-        $module = New-Module -ScriptBlock ([scriptblock]::Create($functionAst.Extent.Text))
-        $seen = [Collections.Generic.Dictionary[string, bool]]::new([StringComparer]::OrdinalIgnoreCase)
-        for ($index = 0; $index -lt 5000; $index++) {
-            $seen.Add("ExampleMod/dir-$index/file.lua", $false)
-        }
+        . (Join-Path (Split-Path -Parent $runnerPath) 'DesktopArchive.ps1')
+        $entries = @(for ($index = 0; $index -lt 5000; $index++) {
+            @{path="ExampleMod/dir-$index/file.lua"; directory=$false; externalAttributes=0; size=0; compressedSize=0}
+        })
         $stopwatch = [Diagnostics.Stopwatch]::StartNew()
-
-        & $module { param($paths) Assert-NoArchiveFileAncestorCollisions -Seen $paths } $seen
-
-        $stopwatch.Stop()
+        Assert-DesktopArchiveManifest $entries
         $stopwatch.Elapsed.TotalSeconds | Should -BeLessThan 3
-        $functionAst.Extent.Text | Should -Match '\$filePaths\s*=\s*\[Collections\.Generic\.HashSet\[string\]\]::new'
-        $functionAst.Extent.Text | Should -Not -Match '\$ancestorPrefixes\s*='
-        $runner = Get-Content -LiteralPath $runnerPath -Raw
-        $runner | Should -Not -Match '\$entries\s*\+='
-        $runner | Should -Not -Match '(?s)\$seen\.Keys\s*\|\s*Where-Object.*?StartsWith'
     }
 
     # Scenario: Evidence generation has been consolidated into the bounded batch implementation.
@@ -4110,8 +4178,8 @@ function Get-SourceTupleContractSha256 {
     }
 
     # Scenario: A real ZIP changes an active localization file, uses archive path casing that differs from the tracked index, and exercises resumable failures.
-    # Purpose: Prove index-path casing canonicalization, fail-closed metadata validation, C0/C1/C2/C3/F recovery, byte preservation, manifests, timings, and rerun idempotency.
-    It 'InterT200_ExecutesABytePreservingLocalizedCandidateEndToEnd' {
+    # Purpose: Prove byte-preserving recovery and scope LuaJIT receipt evidence to the gate invocation and scans that produced it.
+    It 'InterT200_ExecutesABytePreservingLocalizedCandidateAndChecksCompilerReceiptEvidenceEndToEnd' {
         $fixtureRepo = Join-Path $TestDrive 'fixture-repository'
         $modRoot = Join-Path $fixtureRepo 'Warhammer 40,000 DARKTIDE/mods/ExampleMod'
         $queueRoot = Join-Path $fixtureRepo 'AI Auto Update'
@@ -4516,9 +4584,25 @@ function Get-SourceTupleContractSha256 {
         }
         $validation = & $runnerPath validate -RepositoryRoot $fixtureRepo -StatePath $statePath -PassThru
         $validation.result | Should -Be 'passed'
+        $validation.luajitIntegrity | Should -BeExactly 'none (no receipt supplied)'
 
         $state = Get-Content -LiteralPath $statePath -Raw | ConvertFrom-TestJson -AsHashtable
         $state.candidateGate.status | Should -Be 'passed'
+        $pin = (Get-Content -LiteralPath (Join-Path $skillRoot 'assets/luajit-pin.json') -Raw | ConvertFrom-Json).luajit
+        $toolRoot = Join-Path $TestDrive 'candidate-luajit'
+        $toolDirectory = Join-Path $toolRoot "luajit/$($pin.commit)"
+        $null = [IO.Directory]::CreateDirectory($toolDirectory)
+        $toolPath = Join-Path $toolDirectory $(if ($IsWindows) { 'luajit.exe' } else { 'luajit' })
+        [IO.File]::WriteAllText($toolPath, 'compiler fixture')
+        $toolReceiptPath = Join-Path $toolRoot 'install-receipt.json'
+        $toolReceipt = @{ luajit = @{ commit = $pin.commit; version = $pin.expectedVersion; sha256 = (Get-FileHash -LiteralPath $toolPath).Hash.ToLowerInvariant() } }
+        [IO.File]::WriteAllText($toolReceiptPath, ($toolReceipt | ConvertTo-Json))
+        $toolArguments = @{ LuaJitPath = $toolPath; LuaJitReceiptPath = $toolReceiptPath }
+        $cached = & $runnerPath validate -RepositoryRoot $fixtureRepo -StatePath $statePath @toolArguments -PassThru
+        $cached.idempotent | Should -BeTrue
+        $cached.Contains('luajitIntegrity') | Should -BeFalse -Because 'the returned gate result refers to an earlier invocation'
+        (Get-FileHash -LiteralPath $state.candidateGate.validationReportPath).Hash.ToLowerInvariant() |
+            Should -BeExactly $state.candidateGate.validationReportSha256
         $state.sourceTuple.contract.acquisitionMethod | Should -Be 'manual-queue'
         $state.sourceTuple.contract.archive.fileName | Should -Be 'ExampleMod.zip'
         $state.metadataPreview.sourceTupleContractSha256 | Should -Be $state.sourceTuple.contractSha256
@@ -4595,7 +4679,39 @@ function Get-SourceTupleContractSha256 {
         [IO.File]::WriteAllText($decisionsPath, '{"approvedSpans":[]}', [Text.UTF8Encoding]::new($false))
         { & $validatorPath -StatePath $statePath -PassThru } | Should -Throw '*decisions artifact SHA-256 changed*'
         [IO.File]::WriteAllBytes($decisionsPath, $decisionsBytes)
-        (& $validatorPath -StatePath $statePath -PassThru).result | Should -Be 'passed'
+        # Inject after preflight, inside the Schema 14 localization scanner's heartbeat.
+        $invalidateReceipt = {
+            if ((Get-PSCallStack).FunctionName -contains 'Get-LuaLocalizationDocument' -and
+                (Get-Item -LiteralPath $toolReceiptPath).Length -gt 1) {
+                [IO.File]::WriteAllText($toolReceiptPath, '{')
+            }
+        }.GetNewClosure()
+        $rejected = [Collections.Generic.List[object]]::new()
+        { & $validatorPath -StatePath $statePath @toolArguments -HeartbeatAction $invalidateReceipt -PassThru |
+            ForEach-Object { $rejected.Add($_) } } | Should -Throw '*localization-byte-boundary*integrity_receipt_invalid_json*'
+        $rejected.Count | Should -Be 1
+        $report = Get-Content -LiteralPath $rejected[0].validationReportPath -Raw | ConvertFrom-Json -AsHashtable
+        $report.checks['luajit-install-integrity'].result | Should -BeExactly 'passed'
+        $report.checks['localization-byte-boundary'].result | Should -BeExactly 'rejected'
+        $rejected[0].luajitIntegrity | Should -BeExactly 'blocked (receipt verification failed)'
+        $rejected[0].luajitIntegrityReason | Should -BeExactly 'integrity_receipt_invalid_json'
+        $rejected[0].Contains('luajitReceiptSha256Prefix') | Should -BeFalse
+
+        $missingCompilerReceipt = Join-Path $TestDrive 'missing-luajit-install-receipt.json'
+        $phaseMarker = 'not evaluated (phase does not run LuaJIT)'
+        $security = & $validatorPath -StatePath $statePath -LuaJitReceiptPath $missingCompilerReceipt -SecurityPayloadOnly -CheckOnly -PassThru
+        $security.luajitIntegrity | Should -BeExactly $phaseMarker
+        $completion = [Collections.Generic.List[object]]::new()
+        { & $validatorPath -StatePath $statePath -LuaJitReceiptPath $missingCompilerReceipt -ReviewCompletion -CheckOnly -PassThru |
+            ForEach-Object { $completion.Add($_) } } | Should -Throw '*Review completion validation rejected*'
+        $completion.Count | Should -Be 1
+        $completion[0].luajitIntegrity | Should -BeExactly $phaseMarker
+        { & $validatorPath -StatePath $statePath -LuaJitReceiptPath $missingCompilerReceipt -PassThru } |
+            Should -Throw '*integrity_receipt_unreadable*'
+        (Get-Content -LiteralPath $statePath -Raw | ConvertFrom-Json).candidateGate.status | Should -Be 'rejected'
+        $gate = & $validatorPath -StatePath $statePath -PassThru
+        $gate.result | Should -Be 'passed'
+        $gate.luajitIntegrity | Should -BeExactly 'none (no receipt supplied)'
 
         $installManifest = Get-Content -LiteralPath $state.installManifest.path -Raw | ConvertFrom-Json -AsHashtable
         $localizationManifestEntry = @($installManifest.files | Where-Object { $_.path -eq 'scripts/mods/ExampleMod/ExampleMod_localization.lua' })
@@ -4829,10 +4945,11 @@ function Get-SourceTupleContractSha256 {
         }
     }
 
-    # Scenario: A valid ZIP introduces a DLL that did not exist at C0.
+    # Scenario: A ZIP or SDK-backed RAR fixture introduces a DLL that did not exist at C0.
     # Purpose: Require one exact archive/path/file-SHA approval and record that disposition in extraction evidence.
-    It 'InterT221_RequiresAnExactApprovalForAChangedRiskyPayload' {
-        $repository = Join-Path $TestDrive 'payload-security-repository'
+    It 'InterT221_RequiresAnExactApprovalForAChangedRiskyPayload_<format>' -ForEach @(@{format='zip'},@{format='rar'}) {
+        $pinPath = $script:skillSourcePinPath
+        $repository = Join-Path $TestDrive "payload-security-$format"
         $runId = '56565656-6666-4777-8888-999999999999'
         $modRelativePath = 'Warhammer 40,000 DARKTIDE/mods/ExampleMod'
         $lockKey = [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData([Text.Encoding]::UTF8.GetBytes($modRelativePath.ToLowerInvariant()))).ToLowerInvariant()
@@ -4848,16 +4965,28 @@ function Get-SourceTupleContractSha256 {
         & git -C $repository commit --quiet -m 'base'
         $c0 = (& git -C $repository rev-parse HEAD).Trim()
 
-        $archivePath = Join-Path $runRoot 'source/payload.zip'
-        $archiveStream = [IO.File]::Open($archivePath, [IO.FileMode]::CreateNew)
-        $archive = [IO.Compression.ZipArchive]::new($archiveStream, [IO.Compression.ZipArchiveMode]::Create, $false)
+        $archivePath = Join-Path $runRoot "source/payload.$format"
         $payloadBytes = [byte[]](0x4D, 0x5A, 0x01, 0x02)
-        try {
-            $entry = $archive.CreateEntry('ExampleMod/payload.dll')
-            $entryStream = $entry.Open()
-            try { $entryStream.Write($payloadBytes, 0, $payloadBytes.Length) } finally { $entryStream.Dispose() }
+        if ($format -eq 'rar') {
+            $fixture = Join-Path $TestDrive 'rar-skill'
+            Copy-Item -LiteralPath $skillRoot -Destination $fixture -Recurse
+            $fixtureScripts = Join-Path $fixture 'scripts'
+            Rename-Item -LiteralPath (Join-Path $fixtureScripts 'rar_reader.py') -NewName 'reader_under_test.py'
+            Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'support/rar_sdk_fixture.py') -Destination (Join-Path $fixtureScripts 'rar_reader.py')
+            $pinPath = New-TestSkillSourcePin -SkillRoot $fixture -RepositorySkillPath 'skills/auto-update-darktide-mod' -OutputPath (Join-Path $TestDrive 'rar-pin.json')
+            $runnerPath = Join-Path $fixtureScripts 'mod-update.ps1'
+            $validatorPath = Join-Path $fixtureScripts 'Test-ModUpdateCandidate.ps1'
+            $header = [byte[]](82,97,114,33,26,7,1,0)
+            $json = ConvertTo-Json -InputObject @(@{name='ExampleMod/payload.dll'; size=4; data=[Text.Encoding]::ASCII.GetString($payloadBytes)})
+            [IO.File]::WriteAllBytes($archivePath, [byte[]]($header + [Text.Encoding]::UTF8.GetBytes($json)))
+        } else {
+            $archive = [IO.Compression.ZipFile]::Open($archivePath, 'Create')
+            try {
+                $entry = $archive.CreateEntry('ExampleMod/payload.dll')
+                $entryStream = $entry.Open()
+                try { $entryStream.Write($payloadBytes, 0, $payloadBytes.Length) } finally { $entryStream.Dispose() }
+            } finally { $archive.Dispose() }
         }
-        finally { $archive.Dispose(); $archiveStream.Dispose() }
         $archiveSha = (Get-FileHash -LiteralPath $archivePath -Algorithm SHA256).Hash.ToLowerInvariant()
         $payloadSha = [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($payloadBytes)).ToLowerInvariant()
         $statePath = Join-Path $runRoot 'state.json'
@@ -4867,10 +4996,11 @@ function Get-SourceTupleContractSha256 {
             worktreePath = $repository; mod = 'ExampleMod'; repoModDirectory = 'ExampleMod'; modRelativePath = $modRelativePath
             modLockPath = $lockPath; modLockKey = $lockKey; baseOid = $c0
             evidenceChain = [ordered]@{ c0Oid = $c0 }
-            archive = [ordered]@{ path = $archivePath; filename = 'payload.zip'; size = (Get-Item -LiteralPath $archivePath).Length; sha256 = $archiveSha }
+            archive = [ordered]@{ path = $archivePath; filename = "payload.$format"; size = (Get-Item -LiteralPath $archivePath).Length; sha256 = $archiveSha }
             securityOverrides = @(); completedStages = @(); stageTimings = [ordered]@{}
         }
-        $null = Set-TestRunSkillSourcePin -State $state -SourcePinPath $script:skillSourcePinPath
+        if ($format -eq 'rar') { $state.archive.format = $format }
+        $null = Set-TestRunSkillSourcePin -State $state -SourcePinPath $pinPath
         [IO.File]::WriteAllText($statePath, ($state | ConvertTo-Json -Depth 20), [Text.UTF8Encoding]::new($false))
         [ordered]@{
             schemaVersion = 3; state = 'held'; runId = $runId; canonicalModRelativePath = $modRelativePath; modLockKey = $lockKey
@@ -4882,32 +5012,42 @@ function Get-SourceTupleContractSha256 {
             lockPrimitive = 'dotnet-fileshare-none'
         } | ConvertTo-Json | Set-Content -LiteralPath $lockPath -NoNewline
 
-        (& $runnerPath verify-source -RepositoryRoot $repository -StatePath $statePath -PassThru).result | Should -Be 'passed'
-        { & $runnerPath extract -RepositoryRoot $repository -StatePath $statePath -PassThru } |
-            Should -Throw '*Security approval required for changed risky archive payload*'
-        (Get-Content -LiteralPath $statePath -Raw | ConvertFrom-TestJson -AsHashtable).status | Should -Be 'waiting-user'
+        try {
+            (& $runnerPath verify-source -RepositoryRoot $repository -StatePath $statePath -PassThru).result | Should -Be 'passed'
+            { & $runnerPath extract -RepositoryRoot $repository -StatePath $statePath -PassThru } |
+                Should -Throw '*Security approval required for changed risky archive payload*'
+            (Get-Content -LiteralPath $statePath -Raw | ConvertFrom-TestJson -AsHashtable).status | Should -Be 'waiting-user'
 
-        $approvalPath = Join-Path $TestDrive 'payload-approval.json'
-        [IO.File]::WriteAllText($approvalPath, ([ordered]@{
-            schemaVersion = 1; runId = $runId; archiveSha256 = $archiveSha
-            approvals = @([ordered]@{ relativePath = 'ExampleMod/payload.dll'; fileSha256 = $payloadSha })
-        } | ConvertTo-Json -Depth 10), [Text.UTF8Encoding]::new($false))
-        (& $runnerPath extract -RepositoryRoot $repository -StatePath $statePath -SecurityOverridePath $approvalPath -PassThru).result | Should -Be 'passed'
-        $finalState = Get-Content -LiteralPath $statePath -Raw | ConvertFrom-TestJson -AsHashtable
-        (Get-FileHash -LiteralPath $finalState.securityOverrideReceipt.path -Algorithm SHA256).Hash.ToLowerInvariant() |
-            Should -Be $finalState.securityOverrideReceipt.sha256
-        $manifest = Get-Content -LiteralPath $finalState.extractionManifest.path -Raw | ConvertFrom-TestJson -AsHashtable
-        $payload = @($manifest.files | Where-Object path -eq 'ExampleMod/payload.dll')[0]
-        $payload.securityDisposition.result | Should -Be 'approved-exact-tuple'
-        $payload.securityDisposition.archiveSha256 | Should -Be $archiveSha
-        $payload.securityDisposition.fileSha256 | Should -Be $payloadSha
-        (& $validatorPath -StatePath $statePath -SecurityPayloadOnly -PassThru).result | Should -Be 'passed'
+            $approvalPath = Join-Path $TestDrive 'payload-approval.json'
+            [IO.File]::WriteAllText($approvalPath, ([ordered]@{
+                schemaVersion = 1; runId = $runId; archiveSha256 = $archiveSha
+                approvals = @([ordered]@{ relativePath = 'ExampleMod/payload.dll'; fileSha256 = $payloadSha })
+            } | ConvertTo-Json -Depth 10), [Text.UTF8Encoding]::new($false))
+            (& $runnerPath extract -RepositoryRoot $repository -StatePath $statePath -SecurityOverridePath $approvalPath -PassThru).result | Should -Be 'passed'
+            $finalState = Get-Content -LiteralPath $statePath -Raw | ConvertFrom-TestJson -AsHashtable
+            (Get-FileHash -LiteralPath $finalState.securityOverrideReceipt.path -Algorithm SHA256).Hash.ToLowerInvariant() |
+                Should -Be $finalState.securityOverrideReceipt.sha256
+            $manifest = Get-Content -LiteralPath $finalState.extractionManifest.path -Raw | ConvertFrom-TestJson -AsHashtable
+            $payload = @($manifest.files | Where-Object path -eq 'ExampleMod/payload.dll')[0]
+            $payload.securityDisposition.result | Should -Be 'approved-exact-tuple'
+            $payload.securityDisposition.archiveSha256 | Should -Be $archiveSha
+            $payload.securityDisposition.fileSha256 | Should -Be $payloadSha
+            (& $validatorPath -StatePath $statePath -SecurityPayloadOnly -PassThru).result | Should -Be 'passed'
 
-        $approvalArtifact = Get-Content -LiteralPath $finalState.securityOverrideReceipt.path -Raw | ConvertFrom-TestJson -AsHashtable
-        $approvalArtifact.approvals[0].fileSha256 = ('0' * 64)
-        [IO.File]::WriteAllText($finalState.securityOverrideReceipt.path, ($approvalArtifact | ConvertTo-Json -Depth 10), [Text.UTF8Encoding]::new($false))
-        { & $validatorPath -StatePath $statePath -SecurityPayloadOnly -PassThru } |
-            Should -Throw '*Security override receipt SHA-256 changed*'
+            $approvalArtifact = Get-Content -LiteralPath $finalState.securityOverrideReceipt.path -Raw | ConvertFrom-TestJson -AsHashtable
+            $approvalArtifact.approvals[0].fileSha256 = ('0' * 64)
+            [IO.File]::WriteAllText($finalState.securityOverrideReceipt.path, ($approvalArtifact | ConvertTo-Json -Depth 10), [Text.UTF8Encoding]::new($false))
+            { & $validatorPath -StatePath $statePath -SecurityPayloadOnly -PassThru } |
+                Should -Throw '*Security override receipt SHA-256 changed*'
+        } finally {
+            if ($format -eq 'rar') {
+                # The copied Skill imports its own modules into this Pester host.
+                $fixtureModuleRoot = [IO.Path]::GetFullPath($fixtureScripts)
+                Get-Module -All | Where-Object {
+                    $_.Path -and [IO.Path]::GetDirectoryName($_.Path) -eq $fixtureModuleRoot
+                } | Remove-Module -Force
+            }
+        }
     }
 
     # Scenario: A valid-looking state keeps the canonical reservation path string, but that directory is replaced by a junction.

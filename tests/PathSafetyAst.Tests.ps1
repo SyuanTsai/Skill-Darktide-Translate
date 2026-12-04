@@ -48,12 +48,15 @@ function ConvertTo-CountMap {
 }
 
 $runtimePowerShellFiles = @(
+    'skills/auto-update-darktide-mod/scripts/DesktopArchive.ps1',
     'skills/auto-update-darktide-mod/scripts/Apply-LocalizationWorkset.ps1',
     'skills/auto-update-darktide-mod/scripts/Expand-Schema14Reference.ps1',
     'skills/auto-update-darktide-mod/scripts/Finalize-LocalizationWorksetEvidence.ps1',
     'skills/auto-update-darktide-mod/scripts/Finalize-ModUpdateMerge.ps1',
     'skills/auto-update-darktide-mod/scripts/Invoke-ModUpdateQueue.ps1',
+    'skills/auto-update-darktide-mod/scripts/LocalizationCoverage.psm1',
     'skills/auto-update-darktide-mod/scripts/LocalizationWorksetContract.psm1',
+    'skills/auto-update-darktide-mod/scripts/LuaLocalizationExecution.psm1',
     'skills/auto-update-darktide-mod/scripts/LuaLocalizationScanner.psm1',
     'skills/auto-update-darktide-mod/scripts/New-LocalizationWorkset.ps1',
     'skills/auto-update-darktide-mod/scripts/PathSafety.psm1',
@@ -65,13 +68,33 @@ $runtimePowerShellFiles = @(
     'skills/auto-update-darktide-mod/scripts/Test-SourceReceipt.ps1',
     'skills/auto-update-darktide-mod/scripts/mod-update.ps1'
 )
-$protectedRuntimePowerShellInventorySha256 = '2d42925fba66c1c67ef8dec941d7f0769a2eed5088f703cc946b9396e0155497'
+# SHA-256 of ordinal-sorted repository-relative paths (forward slashes), joined by LF
+# without a trailing newline and encoded as UTF-8 without BOM; not file-content hashes.
+$protectedRuntimePowerShellInventorySha256 = '99934ef1fa4656d690052e28b7af896808f811e91afa7ca32acc15b43ea1dc6c'
 $scopedFiles = @($runtimePowerShellFiles)
 
 # Exact reviewed runtime function-level inventory. Format: file|function|call|count.
+# LocalizationCoverage reads exact map/source bytes for strict UTF-8 parsing and SHA-256.
+# Both reads follow PathSafety reparse checks (including ancestors); the JSON sourcePath
+# is additionally confined to the caller-selected map directory before reading.
+# Test-LuaJitTool checks only the explicitly supplied absolute executable after
+# ancestor-aware PathSafety validation; the pin uses the existing guarded reader.
+# Receipt verification checks absolute receipt and executable paths after reparse
+# validation, then lists one directory at a time without descending into links.
+# LuaLocalizationExecution reads the game-source pin from a fixed repository asset; pinned source files
+# undergo PathSafety containment and root-to-leaf reparse checks and SHA-256 verification before use.
 $reviewedPathnameCallAllowances = @'
+skills/auto-update-darktide-mod/scripts/LuaLocalizationExecution.psm1|Get-LuaExecutionGameSourceBindings|IO.File::ReadAllBytes|1
+skills/auto-update-darktide-mod/scripts/LuaLocalizationExecution.psm1|Get-LuaExecutionGameSourceBindings|Test-Path|2
+skills/auto-update-darktide-mod/scripts/LuaLocalizationExecution.psm1|Get-LuaExecutionGameSourcePin|IO.File::ReadAllBytes|1
+skills/auto-update-darktide-mod/scripts/LuaLocalizationScanner.psm1|Assert-LuaJitReceiptFiles|Get-ChildItem|1
+skills/auto-update-darktide-mod/scripts/LuaLocalizationScanner.psm1|Get-LuaJitInstallIntegrity|Test-Path|2
+skills/auto-update-darktide-mod/scripts/LuaLocalizationScanner.psm1|Test-LuaJitTool|Test-Path|1
+skills/auto-update-darktide-mod/scripts/LocalizationCoverage.psm1|Get-LocalizationDynamicListEvidence|IO.File::ReadAllBytes|2
 skills/auto-update-darktide-mod/scripts/LocalizationWorksetContract.psm1|Read-LocalizationRuleFile|Get-Item|1
 skills/auto-update-darktide-mod/scripts/LocalizationWorksetContract.psm1|Read-LocalizationRuleFile|IO.File::ReadAllBytes|1
+skills/auto-update-darktide-mod/scripts/LocalizationWorksetContract.psm1|Read-ReviewedTerminologyRequest|IO.File::Open|1
+skills/auto-update-darktide-mod/scripts/LocalizationWorksetContract.psm1|Test-LocalizationWorksetStagedSidecarAbsent|Get-ChildItem|1
 skills/auto-update-darktide-mod/scripts/mod-update.ps1|Get-PrBody|Test-Path|1
 skills/auto-update-darktide-mod/scripts/Apply-LocalizationWorkset.ps1|<script>|Test-Path|2
 skills/auto-update-darktide-mod/scripts/Apply-LocalizationWorkset.ps1|Assert-NoReparsePath|Get-Item|1
@@ -129,7 +152,11 @@ skills/auto-update-darktide-mod/scripts/mod-update.ps1|Exit-RunWriterLock|Test-P
 skills/auto-update-darktide-mod/scripts/mod-update.ps1|Get-CompletedStageResult|Test-Path|1
 skills/auto-update-darktide-mod/scripts/mod-update.ps1|Resolve-InitialState|Test-Path|1
 skills/auto-update-darktide-mod/scripts/mod-update.ps1|Get-FileSha256|IO.File::Open|1
-skills/auto-update-darktide-mod/scripts/mod-update.ps1|Get-ZipEntries|IO.File::Open|1
+skills/auto-update-darktide-mod/scripts/DesktopArchive.ps1|Get-DesktopArchiveEvidence|IO.File::Open|1
+skills/auto-update-darktide-mod/scripts/DesktopArchive.ps1|Open-DesktopArchiveSource|IO.File::Open|1
+skills/auto-update-darktide-mod/scripts/DesktopArchive.ps1|Read-DesktopArchiveData|IO.File::Open|1
+skills/auto-update-darktide-mod/scripts/DesktopArchive.ps1|Read-DesktopArchiveData|IO.Directory::CreateDirectory|2
+skills/auto-update-darktide-mod/scripts/DesktopArchive.ps1|Assert-DesktopExtractionTree|Get-ChildItem|1
 skills/auto-update-darktide-mod/scripts/mod-update.ps1|Import-SecurityOverrides|Get-Item|1
 skills/auto-update-darktide-mod/scripts/mod-update.ps1|Invoke-AcquireSource|IO.File::Delete|1
 skills/auto-update-darktide-mod/scripts/mod-update.ps1|Invoke-AcquireSource|IO.File::Move|1
@@ -150,7 +177,7 @@ skills/auto-update-darktide-mod/scripts/mod-update.ps1|Invoke-Install|Test-Path|
 skills/auto-update-darktide-mod/scripts/mod-update.ps1|Invoke-Localization|Get-ChildItem|1
 skills/auto-update-darktide-mod/scripts/mod-update.ps1|Invoke-Localization|New-Item|1
 skills/auto-update-darktide-mod/scripts/mod-update.ps1|Invoke-Localization|Test-Path|2
-skills/auto-update-darktide-mod/scripts/mod-update.ps1|Invoke-LocalizationWorkset|Test-Path|4
+skills/auto-update-darktide-mod/scripts/mod-update.ps1|Invoke-LocalizationWorkset|Test-Path|5
 skills/auto-update-darktide-mod/scripts/mod-update.ps1|Invoke-Publish|Test-Path|1
 skills/auto-update-darktide-mod/scripts/mod-update.ps1|Invoke-ReviewSnapshot|Test-Path|1
 skills/auto-update-darktide-mod/scripts/mod-update.ps1|New-BuildMetadataPreview|Test-Path|1
@@ -184,7 +211,7 @@ skills/auto-update-darktide-mod/scripts/mod-update.ps1|Write-ByteFile|Test-Path|
 skills/auto-update-darktide-mod/scripts/mod-update.ps1|Write-BytesWithHeartbeat|IO.File::Open|1
 skills/auto-update-darktide-mod/scripts/New-LocalizationWorkset.ps1|<script>|Get-ChildItem|1
 skills/auto-update-darktide-mod/scripts/New-LocalizationWorkset.ps1|<script>|New-Item|1
-skills/auto-update-darktide-mod/scripts/New-LocalizationWorkset.ps1|<script>|Test-Path|5
+skills/auto-update-darktide-mod/scripts/New-LocalizationWorkset.ps1|<script>|Test-Path|6
 skills/auto-update-darktide-mod/scripts/New-LocalizationWorkset.ps1|Assert-NoReparsePath|Get-Item|1
 skills/auto-update-darktide-mod/scripts/New-LocalizationWorkset.ps1|Assert-NoReparsePath|type::IO.DirectoryInfo|1
 skills/auto-update-darktide-mod/scripts/New-LocalizationWorkset.ps1|Get-FileSha256|IO.File::Open|1
@@ -215,7 +242,6 @@ skills/auto-update-darktide-mod/scripts/Receive-NexusMainFile.ps1|<script>|Test-
 skills/auto-update-darktide-mod/scripts/Receive-NexusMainFile.ps1|Assert-NoReparsePath|Get-Item|1
 skills/auto-update-darktide-mod/scripts/Receive-NexusMainFile.ps1|Assert-RegularDirectoryRoot|New-Item|1
 skills/auto-update-darktide-mod/scripts/Receive-NexusMainFile.ps1|Assert-RegularDirectoryRoot|Test-Path|1
-skills/auto-update-darktide-mod/scripts/Receive-NexusMainFile.ps1|Get-ArchiveEvidence|IO.File::Open|1
 skills/auto-update-darktide-mod/scripts/Receive-NexusMainFile.ps1|Get-FileSha256|IO.File::Open|1
 skills/auto-update-darktide-mod/scripts/Receive-NexusMainFile.ps1|Invoke-ApiDownload|IO.File::Move|1
 skills/auto-update-darktide-mod/scripts/Receive-NexusMainFile.ps1|Invoke-ApiDownload|IO.File::Open|1
@@ -270,7 +296,6 @@ skills/auto-update-darktide-mod/scripts/Test-LocalizationWorksetReceipt.ps1|Asse
 skills/auto-update-darktide-mod/scripts/Test-LocalizationWorksetReceipt.ps1|Assert-RegularFile|Test-Path|1
 skills/auto-update-darktide-mod/scripts/Test-LocalizationWorksetReceipt.ps1|Read-FileBytesWithHeartbeat|IO.File::Open|1
 skills/auto-update-darktide-mod/scripts/Test-ModUpdateCandidate.ps1|<script>|Test-Path|6
-skills/auto-update-darktide-mod/scripts/Test-ModUpdateCandidate.ps1|Assert-ArchivePayloadSecurityIntegrity|IO.File::Open|1
 skills/auto-update-darktide-mod/scripts/Test-ModUpdateCandidate.ps1|Assert-ClaimedArchiveIntegrity|IO.File::Open|1
 skills/auto-update-darktide-mod/scripts/Test-ModUpdateCandidate.ps1|Assert-EvidenceGenerationReceiptIntegrity|Get-Item|1
 skills/auto-update-darktide-mod/scripts/Test-ModUpdateCandidate.ps1|Assert-NoReparsePath|Get-Item|1
@@ -292,7 +317,6 @@ skills/auto-update-darktide-mod/scripts/Test-ReferenceIntegrity.ps1|Test-SkillSo
 skills/auto-update-darktide-mod/scripts/Test-SourceReceipt.ps1|<script>|Test-Path|2
 skills/auto-update-darktide-mod/scripts/Test-SourceReceipt.ps1|Assert-NoReparsePath|Get-Item|1
 skills/auto-update-darktide-mod/scripts/Test-SourceReceipt.ps1|Assert-NoReparsePath|type::IO.DirectoryInfo|1
-skills/auto-update-darktide-mod/scripts/Test-SourceReceipt.ps1|Get-ArchiveEvidence|IO.File::Open|1
 skills/auto-update-darktide-mod/scripts/Test-SourceReceipt.ps1|Get-FileSha256|IO.File::Open|1
 '@ -split "`r?`n" | Where-Object { $_ }
 
