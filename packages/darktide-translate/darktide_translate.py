@@ -17,10 +17,10 @@ if (source_package / "claude_runner/__init__.py").is_file():
 from claude_runner.batch import BatchCallbacks, Progress, batches, process_batch
 from claude_runner.budget import Usage, estimated_cost, exceeds_budget
 from claude_runner.cache import Cache
-from claude_runner.client import Client, FatalApiError
+from claude_runner.client import ApiError, Client, FatalApiError
 from claude_runner.state import State, StateMismatch
 
-from checks import FORMAT, MARKUP, Luac, strip_unexpected_outer_quotes, validate
+from checks import FORMAT, MARKUP, Luac, is_icon_only, strip_unexpected_outer_quotes, validate
 from gameplay_context import INSUFFICIENT, fingerprint, load_context
 from glossary import Glossary
 from lua_template import ComplexExpression, Expression, Template, decode_string, token_shape, tokenize
@@ -145,13 +145,20 @@ class Requests:
     def estimate(self, queue, batch_size, progress, prices):
         totals = {"input_tokens": 0, "output_tokens": 0}
         for unit_ids in batches(queue, batch_size):
-            reviewed = {unit_id: {"segments": self.templates[unit_id].segments} for unit_id in unit_ids}
-            for role, payload in (("translator", self.translator_payload(unit_ids, progress)),
-                                  ("reviewer", self.reviewer_payload(reviewed))):
+            translated = [unit_id for unit_id in unit_ids if not is_icon_only(self.templates[unit_id])]
+            icons = [unit_id for unit_id in unit_ids if unit_id not in translated]
+            payloads = []
+            for reviewed_ids in (icons, translated):
+                if reviewed_ids:
+                    reviewed = {unit_id: {"segments": self.templates[unit_id].segments} for unit_id in reviewed_ids}
+                    payloads.append(("reviewer", self.reviewer_payload(reviewed), len(reviewed_ids)))
+            if translated:
+                payloads.append(("translator", self.translator_payload(translated, progress), len(translated)))
+            for role, payload, count in payloads:
                 # 以 UTF-8 位元組近似輸入 token，輸出採逐項固定估值。
                 size = len((self.system[role] + json.dumps(payload, ensure_ascii=False)).encode("utf-8"))
                 totals["input_tokens"] += (size + 3) // 4
-                totals["output_tokens"] += len(unit_ids) * (150 if role == "translator" else 60)
+                totals["output_tokens"] += count * (150 if role == "translator" else 60)
         return {**totals, "estimatedUsd": estimated_cost(totals, prices)}
 
 
@@ -251,6 +258,9 @@ def valid_approval(record, template, glossary, luac):
         return False
     if record["review"].get("verdict") != "pass" or needs_gameplay_context(record["review"].get("issues")):
         return False
+    if is_icon_only(template):
+        return (luac.accepts(template.raw) and record.get("segments") == template.segments
+                and record.get("expression") == template.raw)
     rendered, issues = validate(template, record.get("segments"), glossary, luac)
     return not issues and rendered == record.get("expression")
 
@@ -289,6 +299,14 @@ def prepare(workset, state, cache, binding, glossary, luac, contexts, context_bl
             preserved = preserve_expression(unit, identity[0] or "", luac)
             ready[unit_id] = ("preserved", preserved) if preserved else ("invalid_lua_expression", None)
             continue
+        if is_icon_only(template):
+            if not luac.accepts(template.raw):
+                ready[unit_id] = ("invalid_lua_expression", None)
+                continue
+            if unit_id not in contexts:
+                ready[unit_id] = ("icon_only", {"segments": template.segments, "expression": template.raw,
+                                               "unknownTerms": [], "warnings": []})
+                continue
         templates[unit_id], identities[unit_id] = template, identity
         if recover:
             if unit_id in contexts:
@@ -300,7 +318,7 @@ def prepare(workset, state, cache, binding, glossary, luac, contexts, context_bl
             continue
         if record.get("status") == "approved":
             adoption = (record.get("termReview") or {}).get("adoption")
-            if adoption in ("english_fallback", "existing_zh_tw"):
+            if adoption in ("english_fallback", "existing_zh_tw") and unit_id not in contexts:
                 valid = fallback_adoption(unit, template, glossary, luac) == (record["expression"], adoption)
             else:
                 valid = valid_approval(record, template, glossary, luac)
@@ -397,7 +415,7 @@ def run(args, config, transport, sleeper, luac):
             preview[unit_id] = record
             return
         state.set_unit(unit_id, record)
-        if review is not None and origin == "api" and step.cacheable:
+        if reason is None and review is not None and origin == "api" and step.cacheable:
             cache.put(identities[unit_id], {**value, "review": review})
 
     def fallback(unit_id, value, issues, exhausted):
@@ -468,7 +486,26 @@ def run(args, config, transport, sleeper, luac):
         )
         error = None
         for unit_ids in batches(queue, batch_size):
-            error = process_batch(unit_ids, progress, binding["modelId"],
+            icons = {unit_id: {"segments": templates[unit_id].segments,
+                               "expression": templates[unit_id].raw, "unknownTerms": [], "warnings": []}
+                     for unit_id in unit_ids if is_icon_only(templates[unit_id])}
+            if icons:
+                try:
+                    reviewed = requests.review(client, icons)
+                except ApiError as failure:
+                    for unit_id in icons:
+                        finish(unit_id, progress[unit_id], "api_failed")
+                    error = failure
+                    break
+                for unit_id, value in icons.items():
+                    step = progress[unit_id]
+                    step.attempts += 1
+                    step.cacheable &= reviewed.model == binding["modelId"]
+                    verdict = reviewed.items[unit_id]
+                    reason = None if verdict["verdict"] == "pass" else MAX_CORRECTIONS
+                    finish(unit_id, step, reason, value=value if reason is None else None, review=verdict)
+            translated = [unit_id for unit_id in unit_ids if unit_id not in icons]
+            error = process_batch(translated, progress, binding["modelId"],
                                   config["maxCorrectionsPerItem"], callbacks)
             if error:
                 break

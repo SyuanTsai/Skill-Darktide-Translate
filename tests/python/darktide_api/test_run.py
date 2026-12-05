@@ -90,17 +90,20 @@ def mods_git(job, *args, input=None):
 @pytest.fixture
 def gameplay(job, request):
     key = "auto_melee_swap_wait_for_reload_tooltip"
-    mod = getattr(request, "param", PRODUCTION_MOD)
+    parameter = getattr(request, "param", PRODUCTION_MOD)
+    mod = parameter if isinstance(parameter, str) else PRODUCTION_MOD
     localization = f"{mod}/scripts/mods/ChatBlock/ChatBlock_localization.lua"
     runtime = localization.replace("_localization.lua", ".lua")
     source = ('"If Auto Swap to Melee triggers during reload, finish the reload then swap. '
               'If you return to the game before the reload ends, keep your ranged weapon."')
+    if isinstance(parameter, dict):
+        source = parameter["source"]
     prefix = f"return {{ {key} = {{ en = ".encode()
     blob = prefix + source.encode() + b" } }\n"
     unit = job.doc["units"][0]
     for item in (unit, unit["new"], unit["old"]):
         item.update(key=key, unitId=f"chatblock :: $ :: {key} :: 1")
-    unit["new"]["sourceExpression"].update(raw=source, startByte=len(prefix), lengthByte=len(source))
+    unit["new"]["sourceExpression"].update(raw=source, startByte=len(prefix), lengthByte=len(source.encode()))
     job.doc.update(modRelativePath=mod, new={"sha256": hashlib.sha256(blob).hexdigest()})
     job.doc["translationBinding"] = load_rules(job.mods, "update", mod).binding
     # Synthetic control flow for the supplied #379 behavior. These lines are data only.
@@ -695,6 +698,65 @@ def test_InterT36_opaque_lua_expression_is_preserved(job, existing):
                                       "reason": "complex_expression", "adoption": "preserved_expression"}]
 
 
+# Scenario: Five synthetic icon-only values have empty zh-tw fields.
+# Purpose: Apply the exact source Lua without sending icon-only units to the translator.
+def test_InterT37_icon_only_values_are_applied_locally(job):
+    sources = ["' \ue000 '", '"\ue001\ue001"', '"\U000f0000"', '"\U0010fffd"',
+               r'(" " .. "\u{E002}") .. [[ ]]']
+    job.doc["units"].clear()
+    for index, source in enumerate(sources):
+        job.add(index, source)
+        job.doc["units"][-1]["new"]["zhTwExpression"] = {"raw": '""'}
+    job.save()
+    transport = FakeTransport([])
+
+    assert job.run(transport) == 0
+    assert transport.requests == []
+    assert read(job.summary)["apiItemCount"] == 0
+    assert read(job.summary)["approvedCount"] == 5
+    units = read(job.workset)["units"]
+    assert [unit["reviewStatus"] for unit in units] == ["approved"] * 5
+    assert [unit["suggestedZhTwExpression"] for unit in units] == sources
+
+    job.save()
+    assert job.run(FakeTransport([])) == 0
+    assert [unit["suggestedZhTwExpression"] for unit in read(job.workset)["units"]] == sources
+
+
+# Scenario: A translator omits 44 synthetic glyph occurrences from a mixed label.
+# Purpose: Give structural feedback before review and write back only the corrected label.
+def test_InterT38_mixed_label_is_corrected_before_review_and_writeback(job):
+    glyphs = "\ue000\ue001" * 22
+    unit = job.doc["units"][0]
+    unit["new"]["sourceExpression"]["raw"] = f'"Label {glyphs}"'
+    job.save()
+    corrected = f"標籤 {glyphs}"
+    transport = FakeTransport([scripted("標籤"), scripted(corrected), scripted()])
+
+    assert job.run(transport) == 0
+    assert [request.role for request in transport.requests] == ["translator", "translator", "reviewer"]
+    assert transport.requests[1].user["units"][0]["feedback"] == ["glyph_mismatch"]
+    assert transport.requests[2].user["units"][0]["translation"] == {"s1": corrected}
+    assert read(job.workset)["units"][0]["suggestedZhTwExpression"] == f'"{corrected}"'
+
+
+# Scenario: A lookup returns blank and the current zh-tw is missing the source glyph.
+# Purpose: Reject that fallback and retain the previous glyph-compatible zh-tw.
+def test_InterT39_lookup_fallback_requires_glyph_compatibility(job):
+    unit = job.doc["units"][0]
+    unit["new"]["sourceExpression"]["raw"] = '"Label \ue000"'
+    unit["new"]["zhTwExpression"] = {"raw": '"標籤"'}
+    previous = '"舊標籤 \ue000"'
+    unit["old"]["zhTwExpression"] = {"raw": previous}
+    job.save()
+
+    assert job.run(FakeTransport([scripted("", lookup=True, unknown=["Label"])])) == 0
+    assert read(job.workset)["units"][0]["suggestedZhTwExpression"] == previous
+    term_review, = read(job.summary)["termReviews"]
+    assert term_review["adoption"] == "existing_zh_tw"
+    assert term_review["translation"] == previous
+
+
 # Scenario: The proposed text repeatedly changes a literal gameplay value.
 # Purpose: Keep the exact English value and expose the deterministic failure in term review.
 def test_InterT37_exhausted_numeric_text_mismatch_is_reported(job):
@@ -860,3 +922,224 @@ def test_4_14_missing_key_and_offline_dry_run(job, monkeypatch):
     assert not job.state.exists()
     assert not job.cache.exists()
     assert read(job.workset)["units"][0]["reviewStatus"] == "pending"
+
+# Scenario: A pure glyph has a valid sidecar and reviewer pass, rejection or API failure.
+# Purpose: Only reviewer pass may adopt the exact raw source, with zero translation attempts.
+@pytest.mark.parametrize('gameplay', [{'source': r'''(' ' .. "\u{E002}") .. [[ ]]'''}], indirect=True)
+@pytest.mark.parametrize('disposition', ['pass', 'context', 'reject', 'api'])
+def test_InterT40_contextual_icons_require_review(job, gameplay, disposition):
+    unit, evidence, sidecar, lines = gameplay
+    sidecar.write_text(json.dumps(evidence), encoding='utf-8')
+    job.save()
+    source = unit['new']['sourceExpression']['raw']
+    issues = ([{'category': 'gameplay_context', 'detail': 'Missing evidence.'}]
+              if disposition == 'context' else [])
+    answer = (FatalApiError('offline') if disposition == 'api' else
+              scripted(issues=issues, reject=disposition == 'reject'))
+    transport = FakeTransport([answer])
+
+    assert job.run(transport, '--gameplay-context', str(sidecar)) == (3 if disposition == 'api' else 0)
+    assert [r.role for r in transport.requests] == ['reviewer']
+    payload = transport.requests[0].user['units'][0]
+    assert payload['source'] == payload['translation']
+    assert payload['gameplayContext']['references'][0]['excerpt'] == '\n'.join(lines[1:13])
+    result = read(job.workset)['units'][0]
+    if disposition == 'pass':
+        assert result['reviewStatus'] == 'approved'
+        assert result['suggestedZhTwExpression'] == source
+        assert len(list(job.cache.rglob('*.json'))) == 1
+    else:
+        reason = {'context': 'gameplay_context_insufficient', 'reject': 'max_corrections_reached',
+                  'api': 'api_failed'}[disposition]
+        assert result['reviewStatus'] == 'pending'
+        assert result['suggestedZhTwExpression'] is None
+        assert read(job.summary)['blocked'] == [{'unitId': unit['unitId'], 'reason': reason}]
+        assert not list(job.cache.rglob('*.json'))
+
+
+# Scenario: A contextual glyph and a neutral label exceed a one-item limit or run offline.
+# Purpose: Count reviewer-only items in budget and estimate, without transport or writeback.
+@pytest.mark.parametrize('gameplay', [{'source': '"\ue000"'}], indirect=True)
+@pytest.mark.parametrize('flags,code', [(['--max-items', '1'], 2), (['--dry-run'], 0)])
+def test_InterT41_contextual_icon_budget_and_dry_run(job, gameplay, flags, code):
+    _, evidence, sidecar, _ = gameplay
+    job.add(2, '"Gain 15%"')
+    sidecar.write_text(json.dumps(evidence), encoding='utf-8')
+    job.save()
+    before = job.workset.read_bytes()
+    transport = FakeTransport([])
+
+    assert job.run(transport, '--gameplay-context', str(sidecar), *flags) == code
+    assert transport.requests == []
+    assert job.workset.read_bytes() == before
+    assert not job.state.exists()
+    assert not list(job.cache.rglob('*.json'))
+    summary = read(job.summary)
+    assert summary['apiItemCount'] == 2
+    assert summary['estimate']['output_tokens'] == 270  # 150 translator + two 60 reviewer
+
+
+# Scenario: A contextual glyph has a persisted approval or cache from a prior run.
+# Purpose: Require review evidence and exact raw source, retaining same-context reuse only.
+@pytest.mark.parametrize('gameplay', [{'source': r'''(' ' .. "\u{E002}") .. [[ ]]'''}], indirect=True)
+@pytest.mark.parametrize('reuse', ['resume', 'cache', 'legacy', 'changed', 'altered', 'segments'])
+def test_InterT42_contextual_icon_reuse_requires_review(job, gameplay, reuse):
+    unit, evidence, sidecar, _ = gameplay
+    sidecar.write_text(json.dumps(evidence), encoding='utf-8')
+    job.save()
+    pending = job.workset.read_bytes()
+    assert job.run(FakeTransport([scripted()]), '--gameplay-context', str(sidecar)) == 0
+    job.workset.write_bytes(pending)
+    if reuse in ('legacy', 'altered', 'segments'):
+        state = read(job.state)
+        record = state['units'][unit['unitId']]
+        if reuse == 'legacy':
+            record['review'] = None
+            record['origin'] = 'icon_only'
+        elif reuse == 'altered':
+            record['expression'] = '"\ue002"'
+        else:
+            record['segments'] = {'s1': 'different'}
+        job.state.write_text(json.dumps(state), encoding='utf-8')
+    if reuse == 'changed':
+        evidence['units'][unit['unitId']]['references'][0]['endLine'] = 12
+        sidecar.write_text(json.dumps(evidence), encoding='utf-8')
+    if reuse == 'cache':
+        job.state = job.path / 'fresh-state.json'
+    transport = FakeTransport([])
+
+    assert job.run(transport, '--gameplay-context', str(sidecar)) == (4 if reuse in ('legacy', 'changed', 'altered', 'segments') else 0)
+    assert transport.requests == []
+    if reuse in ('legacy', 'changed', 'altered', 'segments'):
+        assert job.workset.read_bytes() == pending
+    else:
+        assert read(job.workset)['units'][0]['suggestedZhTwExpression'] == unit['new']['sourceExpression']['raw']
+    if reuse == 'changed':
+        job.state = job.path / 'changed-state.json'
+        transport = FakeTransport([scripted()])
+        assert job.run(transport, '--gameplay-context', str(sidecar)) == 0
+        assert [r.role for r in transport.requests] == ['reviewer']
+        assert read(job.summary)['cacheHitCount'] == 0
+
+# Scenario: A reviewed contextual glyph containing a Lua carriage-return escape is reused.
+# Purpose: Resume and cache preserve the exact approved expression without another request.
+@pytest.mark.parametrize('gameplay', [{'source': '"\ue000' + r'\r"'}], indirect=True)
+@pytest.mark.parametrize('reuse', ['resume', 'cache'])
+def test_InterT42_contextual_icon_escaped_cr_reuses_approval(job, gameplay, reuse):
+    # Given
+    unit, evidence, sidecar, _ = gameplay
+    sidecar.write_text(json.dumps(evidence), encoding='utf-8')
+    job.save()
+    pending = job.workset.read_bytes()
+    initial = FakeTransport([scripted()])
+    assert job.run(initial, '--gameplay-context', str(sidecar)) == 0
+    assert [request.role for request in initial.requests] == ['reviewer']
+    assert read(job.workset)['units'][0]['suggestedZhTwExpression'] == unit['new']['sourceExpression']['raw']
+
+    # When
+    job.workset.write_bytes(pending)
+    if reuse == 'cache':
+        job.state = job.path / 'fresh-state.json'
+    transport = FakeTransport([])
+
+    # Then
+    assert job.run(transport, '--gameplay-context', str(sidecar)) == 0
+    assert transport.requests == []
+    assert read(job.workset)['units'][0]['suggestedZhTwExpression'] == unit['new']['sourceExpression']['raw']
+    if reuse == 'cache':
+        assert read(job.summary)['cacheHitCount'] == 1
+
+
+# Scenario: A mixed batch contains a contextual glyph and a normal translation.
+# Purpose: Preserve ordinary translator routing while reviewing the glyph exactly once.
+@pytest.mark.parametrize('gameplay', [{'source': '"\ue000"'}], indirect=True)
+def test_InterT43_contextual_icon_keeps_mixed_batch_routes(job, gameplay):
+    _, evidence, sidecar, _ = gameplay
+    job.add(2, '"Gain 15%"')
+    sidecar.write_text(json.dumps(evidence), encoding='utf-8')
+    job.save()
+    transport = FakeTransport([scripted(), scripted(), scripted()])
+
+    assert job.run(transport, '--gameplay-context', str(sidecar)) == 0
+    assert [r.role for r in transport.requests] == ['reviewer', 'translator', 'reviewer']
+    assert [len(r.user['units']) for r in transport.requests] == [1, 1, 1]
+    units = read(job.workset)['units']
+    assert [u['suggestedZhTwExpression'] for u in units] == ['"\ue000"', '"增加15%"']
+
+
+# Scenario: An unreviewed or altered contextual glyph cache entry is encountered.
+# Purpose: Ignore invalid cache evidence and obtain a fresh reviewer pass.
+@pytest.mark.parametrize('gameplay', [{'source': r'''(' ' .. "\u{E002}") .. [[ ]]'''}], indirect=True)
+@pytest.mark.parametrize('fault', ['legacy', 'altered', 'segments'])
+def test_InterT44_contextual_icon_invalid_cache_is_reviewed(job, gameplay, fault):
+    unit, evidence, sidecar, _ = gameplay
+    sidecar.write_text(json.dumps(evidence), encoding='utf-8')
+    job.save()
+    pending = job.workset.read_bytes()
+    assert job.run(FakeTransport([scripted()]), '--gameplay-context', str(sidecar)) == 0
+    cached, = job.cache.rglob('*.json')
+    document = read(cached)
+    if fault == 'legacy':
+        document['result']['review'] = None
+    elif fault == 'altered':
+        document['result']['expression'] = '"\ue002"'
+    else:
+        document['result']['segments'] = {'s1': 'different'}
+    cached.write_text(json.dumps(document), encoding='utf-8')
+    job.state = job.path / 'fresh-state.json'
+    job.workset.write_bytes(pending)
+    transport = FakeTransport([scripted()])
+
+    assert job.run(transport, '--gameplay-context', str(sidecar)) == 0
+    assert [r.role for r in transport.requests] == ['reviewer']
+    assert read(job.summary)['cacheHitCount'] == 0
+    assert read(job.workset)['units'][0]['suggestedZhTwExpression'] == unit['new']['sourceExpression']['raw']
+
+# Scenario: A contextual glyph has missing/invalid evidence or fails Lua validation.
+# Purpose: Deterministic blockers take precedence over reviewer-only dispatch.
+@pytest.mark.parametrize('gameplay', [{'source': '"\ue000"'}], indirect=True)
+@pytest.mark.parametrize('fault,reason', [('absent', 'gameplay_context_missing'),
+                                         ('source', 'gameplay_context_invalid'),
+                                         ('lua', 'invalid_lua_expression')])
+def test_InterT45_contextual_icon_preflight_blocks_transport(job, gameplay, monkeypatch, fault, reason):
+    unit, evidence, sidecar, _ = gameplay
+    if fault == 'source':
+        unit['new']['sourceExpression']['startByte'] += 1
+    sidecar.write_text(json.dumps(evidence), encoding='utf-8')
+    job.save()
+    previous = job.workset.read_bytes()
+    luac = Luac(None)
+    if fault == 'lua':
+        monkeypatch.setattr(luac, 'accepts', lambda _: False)
+    flags = [] if fault == 'absent' else ['--gameplay-context', str(sidecar)]
+    transport = FakeTransport([])
+
+    assert job.run(transport, *flags, luac=luac) == 0
+    assert transport.requests == []
+    assert job.workset.read_bytes() == previous
+    assert read(job.summary)['blocked'] == [{'unitId': unit['unitId'], 'reason': reason}]
+
+# Scenario: A dry-run mixes reviewer-only and translator/reviewer units in one batch.
+# Purpose: Estimate both actual reviewer envelopes rather than one combined request.
+@pytest.mark.parametrize('gameplay', [{'source': '"\ue000"'}], indirect=True)
+def test_InterT46_contextual_icon_estimate_matches_split_requests(job, gameplay):
+    _, evidence, sidecar, _ = gameplay
+    sidecar.write_text(json.dumps(evidence), encoding='utf-8')
+    job.add(2, '"Gain 15%"')
+    job.save()
+    pending = job.workset.read_bytes()
+    transport = FakeTransport([scripted(), scripted(), scripted()])
+    assert job.run(transport, '--gameplay-context', str(sidecar)) == 0
+    expected = 0
+    for request in transport.requests:
+        payload = copy.deepcopy(request.user)
+        if request.role == 'reviewer':
+            for row in payload['units']:
+                row['translation'] = row['source']
+        expected += (len((request.system + json.dumps(payload, ensure_ascii=False)).encode('utf-8')) + 3) // 4
+    job.workset.write_bytes(pending)
+    job.state = job.path / 'preview-state.json'
+    job.cache = job.path / 'preview-cache'
+
+    assert job.run(FakeTransport([]), '--gameplay-context', str(sidecar), '--dry-run') == 0
+    assert read(job.summary)['estimate']['input_tokens'] == expected
