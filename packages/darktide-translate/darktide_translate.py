@@ -258,10 +258,10 @@ def valid_approval(record, template, glossary, luac):
         return False
     if record["review"].get("verdict") != "pass" or needs_gameplay_context(record["review"].get("issues")):
         return False
-    rendered, issues = validate(template, record.get("segments"), glossary, luac)
     if is_icon_only(template):
-        return (not issues and record.get("segments") == template.segments
+        return (luac.accepts(template.raw) and record.get("segments") == template.segments
                 and record.get("expression") == template.raw)
+    rendered, issues = validate(template, record.get("segments"), glossary, luac)
     return not issues and rendered == record.get("expression")
 
 

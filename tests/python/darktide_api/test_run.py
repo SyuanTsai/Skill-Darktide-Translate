@@ -982,7 +982,7 @@ def test_InterT41_contextual_icon_budget_and_dry_run(job, gameplay, flags, code)
 # Scenario: A contextual glyph has a persisted approval or cache from a prior run.
 # Purpose: Require review evidence and exact raw source, retaining same-context reuse only.
 @pytest.mark.parametrize('gameplay', [{'source': r'''(' ' .. "\u{E002}") .. [[ ]]'''}], indirect=True)
-@pytest.mark.parametrize('reuse', ['resume', 'cache', 'legacy', 'changed', 'altered'])
+@pytest.mark.parametrize('reuse', ['resume', 'cache', 'legacy', 'changed', 'altered', 'segments'])
 def test_InterT42_contextual_icon_reuse_requires_review(job, gameplay, reuse):
     unit, evidence, sidecar, _ = gameplay
     sidecar.write_text(json.dumps(evidence), encoding='utf-8')
@@ -990,14 +990,16 @@ def test_InterT42_contextual_icon_reuse_requires_review(job, gameplay, reuse):
     pending = job.workset.read_bytes()
     assert job.run(FakeTransport([scripted()]), '--gameplay-context', str(sidecar)) == 0
     job.workset.write_bytes(pending)
-    if reuse in ('legacy', 'altered'):
+    if reuse in ('legacy', 'altered', 'segments'):
         state = read(job.state)
         record = state['units'][unit['unitId']]
         if reuse == 'legacy':
             record['review'] = None
             record['origin'] = 'icon_only'
-        else:
+        elif reuse == 'altered':
             record['expression'] = '"\ue002"'
+        else:
+            record['segments'] = {'s1': 'different'}
         job.state.write_text(json.dumps(state), encoding='utf-8')
     if reuse == 'changed':
         evidence['units'][unit['unitId']]['references'][0]['endLine'] = 12
@@ -1006,9 +1008,9 @@ def test_InterT42_contextual_icon_reuse_requires_review(job, gameplay, reuse):
         job.state = job.path / 'fresh-state.json'
     transport = FakeTransport([])
 
-    assert job.run(transport, '--gameplay-context', str(sidecar)) == (4 if reuse in ('legacy', 'changed', 'altered') else 0)
+    assert job.run(transport, '--gameplay-context', str(sidecar)) == (4 if reuse in ('legacy', 'changed', 'altered', 'segments') else 0)
     assert transport.requests == []
-    if reuse in ('legacy', 'changed', 'altered'):
+    if reuse in ('legacy', 'changed', 'altered', 'segments'):
         assert job.workset.read_bytes() == pending
     else:
         assert read(job.workset)['units'][0]['suggestedZhTwExpression'] == unit['new']['sourceExpression']['raw']
@@ -1018,6 +1020,35 @@ def test_InterT42_contextual_icon_reuse_requires_review(job, gameplay, reuse):
         assert job.run(transport, '--gameplay-context', str(sidecar)) == 0
         assert [r.role for r in transport.requests] == ['reviewer']
         assert read(job.summary)['cacheHitCount'] == 0
+
+# Scenario: A reviewed contextual glyph containing a Lua carriage-return escape is reused.
+# Purpose: Resume and cache preserve the exact approved expression without another request.
+@pytest.mark.parametrize('gameplay', [{'source': '"\ue000' + r'\r"'}], indirect=True)
+@pytest.mark.parametrize('reuse', ['resume', 'cache'])
+def test_InterT42_contextual_icon_escaped_cr_reuses_approval(job, gameplay, reuse):
+    # Given
+    unit, evidence, sidecar, _ = gameplay
+    sidecar.write_text(json.dumps(evidence), encoding='utf-8')
+    job.save()
+    pending = job.workset.read_bytes()
+    initial = FakeTransport([scripted()])
+    assert job.run(initial, '--gameplay-context', str(sidecar)) == 0
+    assert [request.role for request in initial.requests] == ['reviewer']
+    assert read(job.workset)['units'][0]['suggestedZhTwExpression'] == unit['new']['sourceExpression']['raw']
+
+    # When
+    job.workset.write_bytes(pending)
+    if reuse == 'cache':
+        job.state = job.path / 'fresh-state.json'
+    transport = FakeTransport([])
+
+    # Then
+    assert job.run(transport, '--gameplay-context', str(sidecar)) == 0
+    assert transport.requests == []
+    assert read(job.workset)['units'][0]['suggestedZhTwExpression'] == unit['new']['sourceExpression']['raw']
+    if reuse == 'cache':
+        assert read(job.summary)['cacheHitCount'] == 1
+
 
 # Scenario: A mixed batch contains a contextual glyph and a normal translation.
 # Purpose: Preserve ordinary translator routing while reviewing the glyph exactly once.
@@ -1039,7 +1070,7 @@ def test_InterT43_contextual_icon_keeps_mixed_batch_routes(job, gameplay):
 # Scenario: An unreviewed or altered contextual glyph cache entry is encountered.
 # Purpose: Ignore invalid cache evidence and obtain a fresh reviewer pass.
 @pytest.mark.parametrize('gameplay', [{'source': r'''(' ' .. "\u{E002}") .. [[ ]]'''}], indirect=True)
-@pytest.mark.parametrize('fault', ['legacy', 'altered'])
+@pytest.mark.parametrize('fault', ['legacy', 'altered', 'segments'])
 def test_InterT44_contextual_icon_invalid_cache_is_reviewed(job, gameplay, fault):
     unit, evidence, sidecar, _ = gameplay
     sidecar.write_text(json.dumps(evidence), encoding='utf-8')
@@ -1050,8 +1081,10 @@ def test_InterT44_contextual_icon_invalid_cache_is_reviewed(job, gameplay, fault
     document = read(cached)
     if fault == 'legacy':
         document['result']['review'] = None
-    else:
+    elif fault == 'altered':
         document['result']['expression'] = '"\ue002"'
+    else:
+        document['result']['segments'] = {'s1': 'different'}
     cached.write_text(json.dumps(document), encoding='utf-8')
     job.state = job.path / 'fresh-state.json'
     job.workset.write_bytes(pending)
