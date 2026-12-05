@@ -89,6 +89,117 @@ return output
         }
     }
 
+    # Scenario: Unchanged and removed zh-tw values concatenate the same proven local used by English.
+    # Purpose: Preserve canonical classification, restoration, survival and receipt checks on every rescan.
+    It 'InterT02_RoundTripsConstantConcatenationsAndRestoresOldTranslation' {
+        if ($env:SYP795_TEST_LUAJIT) {
+            $PSDefaultParameterValues = @{
+                '*:LuaJitPath' = $env:SYP795_TEST_LUAJIT
+                '*:LuaJitReceiptPath' = $env:SYP795_TEST_RECEIPT
+            }
+        }
+        $old = 'local version="1.0.1"; return {stable={en="Version "..version,["zh-tw"]="版本 "..version},restore={en="Version "..version,["zh-tw"]="舊版 "..version}}'
+        $new = 'local version="1.0.1"; return {stable={en="Version "..version,["zh-tw"]="版本 "..version},restore={en="Version "..version}}'
+        $fixture = New-TestWorksetFixture -OldLua $old -NewLua $new
+        $raw = Join-Path (Split-Path -Parent $fixture.OutputPath) 'new.lua'
+        $path = Join-Path $fixture.StagingModPath 'Example_localization.lua'
+        [IO.File]::Copy($path, $raw)
+
+        (& (Join-Path $scriptRoot 'New-LocalizationWorkset.ps1') @fixture -SourceId constants -PassThru).status | Should -BeExactly 'ready'
+        $workset = Get-Content -LiteralPath $fixture.OutputPath -Raw | ConvertFrom-Json -AsHashtable
+        @($workset.units | Where-Object key -CEQ 'stable')[0].action | Should -BeExactly 'NONE'
+        @($workset.units | Where-Object key -CEQ 'restore')[0].action | Should -BeExactly 'RESTORE_OLD_ZH_TW'
+        @($workset.new.zhTwSurvival).Count | Should -Be 2
+        @($workset.new.zhTwSurvival | Where-Object reason -CEQ 'preserve_old_zh_tw').Count | Should -Be 2
+        (& (Join-Path $scriptRoot 'Apply-LocalizationWorkset.ps1') -WorksetPath $fixture.OutputPath -PassThru).result | Should -BeExactly 'passed'
+        (& (Join-Path $scriptRoot 'Test-LocalizationWorksetReceipt.ps1') -WorksetPath $fixture.OutputPath -NewPath $raw -MergedPath $path `
+            -RepositoryRoot $fixture.RepositoryRoot -ExpectedBaseOid $fixture.BaseOid -ExpectedModRelativePath $fixture.ModRelativePath -PassThru).result |
+            Should -BeExactly 'passed'
+        [IO.File]::ReadAllText($path) | Should -Match '舊版 "\.\.version'
+    }
+
+    # Scenario: OLD and NEW differ only in an overwritten English field and contain repeated non-target locales.
+    # Purpose: Compare the selected source with LuaJIT's effective last value and verify the receipt classification.
+    It 'InterT04_UsesEffectiveDuplicateEnglishAcrossWorksetAndReceipt' {
+        if ($env:SYP795_TEST_LUAJIT) {
+            $PSDefaultParameterValues = @{
+                '*:LuaJitPath' = $env:SYP795_TEST_LUAJIT
+                '*:LuaJitReceiptPath' = $env:SYP795_TEST_RECEIPT
+            }
+        }
+        $old = 'return {k={en="old first",["zh-cn"]="first",en="last",["zh-cn"]="last",["zh-tw"]="TW"}}'
+        $new = $old.Replace('old first', 'new first')
+        if ($env:SYP795_TEST_LUAJIT) {
+            $actual = $new | & $env:SYP795_TEST_LUAJIT -E -e 'local t=assert(loadstring(io.read("*a")))(); io.write(t.k.en)'
+            $LASTEXITCODE | Should -Be 0
+            $actual | Should -BeExactly 'last'
+        }
+        $fixture = New-TestWorksetFixture -OldLua $old -NewLua $new
+        $raw = Join-Path (Split-Path -Parent $fixture.OutputPath) 'new.lua'
+        $path = Join-Path $fixture.StagingModPath 'Example_localization.lua'
+        [IO.File]::Copy($path, $raw)
+        (& (Join-Path $scriptRoot 'New-LocalizationWorkset.ps1') @fixture -SourceId duplicate-en -PassThru).status | Should -BeExactly 'ready'
+        $workset = Get-Content -LiteralPath $fixture.OutputPath -Raw | ConvertFrom-Json -AsHashtable
+        $workset.units[0].new.sourceExpression.raw | Should -BeExactly '"last"'
+        $workset.units[0].action | Should -BeExactly 'NONE'
+        (& (Join-Path $scriptRoot 'Apply-LocalizationWorkset.ps1') -WorksetPath $fixture.OutputPath -PassThru).result | Should -BeExactly 'passed'
+        (& (Join-Path $scriptRoot 'Test-LocalizationWorksetReceipt.ps1') -WorksetPath $fixture.OutputPath -NewPath $raw -MergedPath $path `
+            -RepositoryRoot $fixture.RepositoryRoot -ExpectedBaseOid $fixture.BaseOid -ExpectedModRelativePath $fixture.ModRelativePath -PassThru).result |
+            Should -BeExactly 'passed'
+    }
+
+    # Scenario: The same English and zh-tw expressions depend on different OLD and NEW literal constant values.
+    # Purpose: Retain prelude-change execution review and prevent an unsupported unchanged/NONE classification.
+    It 'InterT06_ReviewsChangedConstantPreludeBeforeClassifying' {
+        if ($env:SYP795_TEST_LUAJIT) {
+            $PSDefaultParameterValues = @{
+                '*:LuaJitPath' = $env:SYP795_TEST_LUAJIT
+                '*:LuaJitReceiptPath' = $env:SYP795_TEST_RECEIPT
+            }
+        }
+        $old = 'local version="1.0.1"; return {k={en="V"..version,["zh-tw"]="T"..version}}'
+        $fixture = New-TestWorksetFixture -OldLua $old -NewLua $old.Replace('1.0.1', '1.0.2')
+        $null = & (Join-Path $scriptRoot 'New-LocalizationWorkset.ps1') @fixture -SourceId changed-constant -PassThru
+        $workset = Get-Content -LiteralPath $fixture.OutputPath -Raw | ConvertFrom-Json -AsHashtable
+        $coverage = $workset.new.coverage
+        $reasons = @($coverage.blockedReasons)
+        if ($coverage.ContainsKey('executionProof')) { $reasons += @($coverage.executionProof.resolvedReasons) }
+        $reasons | Should -Contain 'opaque_expression_prelude_changed: k'
+        ($workset.status -ceq 'blocked' -or $workset.units[0].action -cne 'NONE') | Should -BeTrue
+    }
+
+    # Scenario: A unit repeats Russian and non-language keys while NEW needs its OLD translation restored.
+    # Purpose: Preserve Lua's last values and the English/zh-tw unit through Apply and receipt replay.
+    It 'InterT10_RoundTripsArbitraryDuplicateFieldsAndRestoresTranslation' {
+        if ($env:SYP795_TEST_LUAJIT) {
+            $PSDefaultParameterValues = @{
+                '*:LuaJitPath' = $env:SYP795_TEST_LUAJIT
+                '*:LuaJitReceiptPath' = $env:SYP795_TEST_RECEIPT
+            }
+        }
+        $old = 'return {k={en="English",ru="first",ru="last",id=1,id=2,["zh-tw"]="TW"}}'
+        $new = 'return {k={en="English",ru="first",ru="last",id=1,id=2}}'
+        $fixture = New-TestWorksetFixture -OldLua $old -NewLua $new
+        $raw = Join-Path (Split-Path -Parent $fixture.OutputPath) 'new.lua'
+        $path = Join-Path $fixture.StagingModPath 'Example_localization.lua'
+        [IO.File]::Copy($path, $raw)
+        (& (Join-Path $scriptRoot 'New-LocalizationWorkset.ps1') @fixture -SourceId duplicate-fields -PassThru).status | Should -BeExactly 'ready'
+        $workset = Get-Content -LiteralPath $fixture.OutputPath -Raw | ConvertFrom-Json -AsHashtable
+        $workset.units[0].new.sourceExpression.raw | Should -BeExactly '"English"'
+        $workset.units[0].action | Should -BeExactly 'RESTORE_OLD_ZH_TW'
+        (& (Join-Path $scriptRoot 'Apply-LocalizationWorkset.ps1') -WorksetPath $fixture.OutputPath -PassThru).result | Should -BeExactly 'passed'
+        (& (Join-Path $scriptRoot 'Test-LocalizationWorksetReceipt.ps1') -WorksetPath $fixture.OutputPath -NewPath $raw -MergedPath $path `
+            -RepositoryRoot $fixture.RepositoryRoot -ExpectedBaseOid $fixture.BaseOid -ExpectedModRelativePath $fixture.ModRelativePath -PassThru).result |
+            Should -BeExactly 'passed'
+        $output = [IO.File]::ReadAllText($path)
+        $output | Should -Match 'ru="first",ru="last",id=1,id=2'
+        if ($env:SYP795_TEST_LUAJIT) {
+            $actual = $output | & $env:SYP795_TEST_LUAJIT -E -e 'local t=assert(loadstring(io.read("*a")))().k; io.write(t.en,"|",t.ru,"|",t.id,"|",t["zh-tw"])'
+            $LASTEXITCODE | Should -Be 0
+            $actual | Should -BeExactly 'English|last|2|TW'
+        }
+    }
+
     # Scenario: Legacy flattened blocker strings contain nested lists and expression details.
     # Purpose: Protect the fallback string parser used when structured blocker evidence is unavailable.
     It 'UnitT00_SplitsKnownStructuredBlockingReasons' {

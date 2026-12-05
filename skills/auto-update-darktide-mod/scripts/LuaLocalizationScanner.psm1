@@ -1193,6 +1193,181 @@ function Get-LuaConstantNumericConcatenation {
     }
 }
 
+function Test-LuaLocaleFieldKey {
+    param([string] $Key)
+    # A short key such as "id" may be either a locale or ordinary metadata.
+    # Only explicitly recognized locale names are proven here.
+    $Key -cin @('en', 'zh-cn', 'zh-tw')
+}
+
+function Get-LuaNamedConstructorFields {
+    param([object[]] $Tokens, [int] $Open, [int] $Close)
+    $fields = [Collections.Generic.List[object]]::new()
+    $position = $Open + 1
+    while ($position -lt $Close) {
+        Invoke-LuaScannerProgressHeartbeat
+        if ($Tokens[$position].text -cin @(',', ';')) { $position++; continue }
+        $key = $null; $value = $position
+        if ($Tokens[$position].type -ceq 'identifier' -and ($position + 1) -lt $Close -and $Tokens[$position + 1].text -ceq '=') {
+            $key = [string]$Tokens[$position].text; $value = $position + 2
+        }
+        elseif ($Tokens[$position].text -ceq '[') {
+            $keyEnd = Get-MatchingTokenIndex $Tokens $position '[' ']' -AllowUnmatched
+            if ($keyEnd -lt 0 -or $keyEnd -ge $Close) { return }
+            if (($keyEnd + 1) -lt $Close -and $Tokens[$keyEnd + 1].text -ceq '=') {
+                if ($keyEnd -eq ($position + 2) -and $Tokens[$position + 1].type -ceq 'string') {
+                    $key = Get-LuaKey $Tokens $position $keyEnd
+                }
+                $value = $keyEnd + 2
+            }
+        }
+        if ($value -ge $Close) { return }
+        $end = Get-LuaTableElementEnd $Tokens $value $Close
+        if ($end -lt $value -or $end -ge $Close) { return }
+        $fields.Add([pscustomobject]@{ key = $key; start = $value; end = $end })
+        $position = $end + 2
+    }
+    ,@($fields)
+}
+
+function Test-LuaStaticStringExpression {
+    param([object[]] $Tokens, [int] $Start, [int] $End, $Bindings, [switch] $AllowLocalize, [switch] $AllowLanguageLocalize)
+    $references = [Collections.Generic.List[int]]::new()
+    $expectOperand = $true; $depth = 0; $concat = $false; $localizeCount = 0
+    for ($i = $Start; $i -le $End; $i++) {
+        Invoke-LuaScannerProgressHeartbeat
+        $token = $Tokens[$i]
+        if ($expectOperand) {
+            if ($token.text -ceq '(') { $depth++; continue }
+            if ($token.type -ceq 'string') { $expectOperand = $false; continue }
+            if (($AllowLocalize -or $AllowLanguageLocalize) -and $token.text -ceq 'Localize' -and ($i + 3) -le $End -and
+                $Tokens[$i + 1].text -ceq '(' -and $Tokens[$i + 2].type -ceq 'string' -and $Tokens[$i + 3].text -ceq ')' -and
+                (Test-LuaIdentifierIsOnlyCalled $Tokens 'Localize')) {
+                $validKey = if ($AllowLanguageLocalize) { (ConvertFrom-LuaKeyString $Tokens[$i + 2].text) -cmatch '^loc_' }
+                    else { Test-LuaLocaleKeyLiteral $Tokens[$i + 2].text }
+                if (-not $validKey) { return }
+                $localizeCount++
+                if (-not $AllowLanguageLocalize -and $localizeCount -gt 1) { return }
+                $i += 3; $expectOperand = $false; continue
+            }
+            if ($token.type -cne 'identifier' -or -not $Bindings.ContainsKey([string]$token.text)) { return }
+            $binding = $Bindings[[string]$token.text]
+            if ($binding.kind -ceq 'table') {
+                if (($i + 2) -gt $End -or $Tokens[$i + 1].text -cne '.' -or
+                    $Tokens[$i + 2].type -cne 'identifier' -or -not $binding.members.Contains([string]$Tokens[$i + 2].text)) { return }
+                $references.Add($i); $i += 2
+            }
+            else { $references.Add($i) }
+            $expectOperand = $false
+        }
+        elseif ($token.text -ceq '..') { $concat = $true; $expectOperand = $true }
+        elseif ($token.text -ceq ')' -and $depth -gt 0) { $depth-- }
+        else { return }
+    }
+    if ($expectOperand -or $depth -ne 0 -or (($references.Count -gt 0 -or $localizeCount -gt 0) -and -not $concat)) { return }
+    [pscustomobject]@{ references = @($references); concat = $concat }
+}
+
+function Get-LuaStaticConstantBindings {
+    param([object[]] $Tokens)
+    $cache = Get-LuaTokenAnalysisCache $Tokens
+    if ($cache.ContainsKey('staticConstants')) { return $cache.staticConstants }
+    $bindings = [Collections.Generic.Dictionary[string,object]]::new([StringComparer]::Ordinal)
+    $occurrences = [Collections.Generic.Dictionary[string,object]]::new([StringComparer]::Ordinal)
+    $layout = Get-LuaStatementLayout $Tokens
+    for ($i = 0; $i -lt $Tokens.Count; $i++) {
+        Invoke-LuaScannerProgressHeartbeat
+        if ($Tokens[$i].type -ceq 'identifier') {
+            $name = [string]$Tokens[$i].text
+            if (-not $occurrences.ContainsKey($name)) { $occurrences[$name] = [Collections.Generic.List[int]]::new() }
+            $occurrences[$name].Add($i)
+        }
+        if ($Tokens[$i].text -cne 'local' -or -not $layout.depths.ContainsKey($i) -or $layout.depths[$i] -ne 0 -or
+            ($i + 3) -ge $Tokens.Count -or $Tokens[$i + 1].type -cne 'identifier' -or $Tokens[$i + 2].text -cne '=') { continue }
+        $name = [string]$Tokens[$i + 1].text; $value = $i + 3; $end = $value
+        $members = [Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
+        $kind = $null
+        if ($Tokens[$value].type -ceq 'string') { $kind = 'string' }
+        elseif ($Tokens[$value].text -ceq '{') {
+            $end = Get-MatchingTokenIndex $Tokens $value '{' '}' -AllowUnmatched
+            if ($end -lt 0) { continue }
+            $kind = 'table'; $position = $value + 1
+            while ($position -lt $end) {
+                if (($position + 2) -ge $end -or $Tokens[$position].type -cne 'identifier' -or
+                    $Tokens[$position + 1].text -cne '=' -or $Tokens[$position + 2].type -cne 'string' -or
+                    -not $members.Add([string]$Tokens[$position].text)) { $kind = $null; break }
+                $position += 3
+                if ($position -lt $end) {
+                    if ($Tokens[$position].text -cnotin @(',', ';')) { $kind = $null; break }
+                    $position++
+                }
+            }
+        }
+        if ($kind -and (Test-LuaTableStatementBoundary $Tokens $end)) {
+            if ($bindings.ContainsKey($name)) { $bindings.Remove($name) | Out-Null; continue }
+            $bindings.Add($name, [pscustomobject]@{ kind = $kind; declaration = $i + 1; members = $members })
+        }
+    }
+    # A use is allowed only in a complete, statically proven named field value.
+    # Recompute after removing any binding, so a bad operand invalidates its peers.
+    do {
+        $allowed = [Collections.Generic.HashSet[int]]::new()
+        for ($i = 0; $i -lt $Tokens.Count; $i++) {
+            if ($Tokens[$i].text -cne '{') { continue }
+            $close = Get-MatchingTokenIndex $Tokens $i '{' '}' -AllowUnmatched
+            if ($close -lt 0) { continue }
+            $fields = Get-LuaNamedConstructorFields $Tokens $i $close
+            foreach ($field in $fields) {
+                if ($null -eq $field.key) { continue }
+                $allowCall = (Test-LuaLocaleFieldKey $field.key) -and $field.key -cnotin @('en', 'zh-tw')
+                $languageCall = $field.key -cin @('en', 'zh-tw')
+                $proof = Test-LuaStaticStringExpression $Tokens $field.start $field.end $bindings -AllowLocalize:$allowCall -AllowLanguageLocalize:$languageCall
+                if ($null -ne $proof -and $proof.concat) { foreach ($reference in $proof.references) { $null = $allowed.Add($reference) } }
+            }
+        }
+        $removed = $false
+        foreach ($name in @($bindings.Keys)) {
+            $declaration = $bindings[$name].declaration
+            foreach ($index in $occurrences[$name]) {
+                if ($index -eq $declaration) { continue }
+                if ($index -lt $declaration -or -not $allowed.Contains($index)) {
+                    $null = $bindings.Remove($name); $removed = $true; break
+                }
+            }
+        }
+    } while ($removed)
+    $cache.staticConstants = $bindings
+    return $bindings
+}
+
+function Test-LuaProvenStaticStringExpression {
+    param([object[]] $Tokens, [int] $Start, [int] $End, [switch] $AllowLocalize, [switch] $AllowLanguageLocalize)
+    if ($Start -eq $End -and $Tokens[$Start].type -ceq 'string') { return $true }
+    $needsBindings = $false
+    for ($i = $Start; $i -le $End; $i++) {
+        if ($Tokens[$i].type -ceq 'identifier' -and
+            -not (($AllowLocalize -or $AllowLanguageLocalize) -and $Tokens[$i].text -ceq 'Localize')) { $needsBindings = $true; break }
+    }
+    $bindings = if ($needsBindings) { Get-LuaStaticConstantBindings $Tokens }
+        else { ,([Collections.Generic.Dictionary[string,object]]::new([StringComparer]::Ordinal)) }
+    $null -ne (Test-LuaStaticStringExpression $Tokens $Start $End $bindings -AllowLocalize:$AllowLocalize -AllowLanguageLocalize:$AllowLanguageLocalize)
+}
+
+function Test-LuaFieldsNeedConstantPreludeReview {
+    param([object[]] $Tokens, [object[]] $Fields)
+    foreach ($field in $Fields) {
+        $start = [int]$field.valueStartIndex; $end = [int]$field.valueEndIndex
+        if (-not @($Tokens[$start..$end] | Where-Object { $_.text -ceq '..' }).Count -or
+            -not @($Tokens[$start..$end] | Where-Object { $_.type -ceq 'identifier' -and $_.text -cne 'Localize' }).Count) { continue }
+        $language = $field.key -cin @('en', 'zh-tw')
+        $otherLocale = -not $language -and (Test-LuaLocaleFieldKey $field.key)
+        $proof = Test-LuaStaticStringExpression $Tokens $start $end (Get-LuaStaticConstantBindings $Tokens) `
+            -AllowLocalize:$otherLocale -AllowLanguageLocalize:$language
+        if ($null -ne $proof -and $proof.references.Count -gt 0) { return $true }
+    }
+    $false
+}
+
 function Test-LuaStringFormatBinding {
     param([object[]] $Tokens)
     for ($i = 0; $i -lt ($Tokens.Count - 1); $i++) {
@@ -1209,6 +1384,9 @@ function Test-LuaLanguageExpression {
     param([object[]] $Tokens, [int] $Start, [int] $End, $GeneratedBinding, [int] $Depth = 0)
     if ($Start -gt $End -or $Depth -gt 128) { return $false }
     if ($Depth -eq 0 -and $null -ne (Get-LuaConstantNumericConcatenation $Tokens $Start $End)) { return $true }
+    if ($Depth -eq 0 -and @($Tokens[$Start..$End] | Where-Object { $_.text -ceq '..' }).Count -gt 0 -and
+        @($Tokens[$Start..$End] | Where-Object { $_.type -ceq 'identifier' -and $_.text -cne 'Localize' }).Count -gt 0 -and
+        (Test-LuaProvenStaticStringExpression $Tokens $Start $End -AllowLanguageLocalize)) { return $true }
     $position = $Start
     while ($position -le $End) {
         $token = $Tokens[$position]
@@ -1411,6 +1589,9 @@ function Test-ProvenLuaSourceFieldValue {
     # Only values on named paths visited by Read-LuaTable get the new grammar.
     if ($LanguageFieldsInventoried -and $null -ne (Get-LuaConstantNumericConcatenation $Tokens $StartIndex $EndIndex)) { return $true }
     $first = $Tokens[$StartIndex]
+    if ($LanguageFieldsInventoried -and $first.text -cne '{' -and @($Tokens[$StartIndex..$EndIndex] | Where-Object { $_.text -ceq '..' }).Count -gt 0 -and
+        @($Tokens[$StartIndex..$EndIndex] | Where-Object { $_.type -ceq 'identifier' }).Count -gt 0 -and
+        (Test-LuaProvenStaticStringExpression $Tokens $StartIndex $EndIndex)) { return $true }
     # Expression proof is narrower than lexing: require the entire expression
     # to be one supported numeral and never join across whitespace/comments.
     if ($first.type -ceq 'number' -or [string]::Equals($first.text, '.')) {
@@ -1428,6 +1609,14 @@ function Test-ProvenLuaSourceFieldValue {
     }
     if ([string]::Equals($first.text, '{')) {
         if ((Get-MatchingTokenIndex -Tokens $Tokens -StartIndex $StartIndex -Open '{' -Close '}') -ne $EndIndex) { return $false }
+        $tableFields = if ($LanguageFieldsInventoried) { Get-LuaNamedConstructorFields $Tokens $StartIndex $EndIndex } else { @() }
+        $isUnit = $LanguageFieldsInventoried -and @($tableFields | Where-Object { $_.key -cin @('en', 'zh-tw') }).Count -gt 0
+        $counts = [Collections.Generic.Dictionary[string,int]]::new([StringComparer]::Ordinal)
+        foreach ($tableField in $tableFields) {
+            if ($null -eq $tableField.key) { continue }
+            if (-not $counts.ContainsKey($tableField.key)) { $counts[$tableField.key] = 0 }
+            $counts[$tableField.key]++
+        }
         $position = $StartIndex + 1
         $keys = [Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
         while ($position -lt $EndIndex) {
@@ -1448,8 +1637,18 @@ function Test-ProvenLuaSourceFieldValue {
                 $position += 2
             }
             $valueEnd = Get-LuaTableElementEnd -Tokens $Tokens -StartIndex $position -CloseIndex $EndIndex
-            if ($named -and -not $keys.Add($key)) { return $false }
+            if ($isUnit -and $named -and $counts[$key] -gt 1 -and $Tokens[$position].text -ceq '{') { return $false }
+            if ($named -and -not $keys.Add($key) -and
+                -not ($isUnit -and $key -cne 'zh-tw')) { return $false }
             if ($valueEnd -lt $position -or $valueEnd -ge $EndIndex) { return $false }
+            if ($isUnit -and $named -and $counts[$key] -gt 1 -and (Test-LuaLocaleFieldKey $key) -and $key -cne 'zh-tw') {
+                if (-not (Test-LuaProvenStaticStringExpression $Tokens $position $valueEnd -AllowLocalize:($key -cne 'en'))) { return $false }
+                $position = $valueEnd + 2; continue
+            }
+            if ($isUnit -and $named -and $key -cnotin @('en', 'zh-tw') -and (Test-LuaLocaleFieldKey $key) -and
+                (Test-LuaProvenStaticStringExpression $Tokens $position $valueEnd -AllowLocalize)) {
+                $position = $valueEnd + 2; continue
+            }
             # Only named language fields already visited by Read-LuaTable use
             # the localization-expression contract. Positional values and all
             # computed keys must independently satisfy this literal grammar.
@@ -1508,6 +1707,7 @@ function Read-LuaTable {
     $closeIndex = Get-MatchingTokenIndex -Tokens $Tokens -StartIndex $OpenIndex -Open '{' -Close '}'
     $fields = [Collections.Generic.List[object]]::new()
     $staticKeys = [Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
+    $duplicateFields = [Collections.Generic.List[object]]::new()
     $tablePath = if ([string]::IsNullOrWhiteSpace($AssignedKey)) { $ContainerPath } else { Join-LuaContainerPath -ContainerPath $ContainerPath -Key $AssignedKey }
     $reviewedKeys = if ($ReviewedPath -and (Test-LuaLocatorAncestor -Path $tablePath -Locator $ReviewedPath)) {
         ,([Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal))
@@ -1572,13 +1772,7 @@ function Read-LuaTable {
             })
         }
         if ($null -ne $KeyPaths) { $KeyPaths.Add((Join-LuaContainerPath $tablePath $key)) }
-        if (-not $staticKeys.Add($key) -and $null -ne $SourceGaps) {
-            $SourceGaps.Add([ordered]@{
-                key = $key; containerPath = $tablePath; reason = 'duplicate_static_key'
-                keyPath = Join-LuaContainerPath $tablePath $key
-                startByte = ConvertTo-Utf8ByteOffset $Text $Tokens[$fieldStart].start $BomLength
-            })
-        }
+        if (-not $staticKeys.Add($key)) { $duplicateFields.Add([pscustomobject]@{ key = $key; fieldStartIndex = $fieldStart }) }
         if ([string]::IsNullOrWhiteSpace($key)) { $position = [int]$equalsIndex + 1; continue }
         if ($null -ne $reviewedKeys -and
             (Test-LuaLocatorAncestor -Path (Join-LuaContainerPath -ContainerPath $tablePath -Key $key) -Locator $ReviewedPath) -and
@@ -1639,8 +1833,23 @@ function Read-LuaTable {
         $position = if ($null -ne $separatorIndex) { [int]$separatorIndex + 1 } else { $valueEnd + 1 }
     }
 
+    $isLocalizationUnit = -not [string]::IsNullOrWhiteSpace($AssignedKey) -and @($fields | Where-Object { @('en', 'zh-tw').Contains($_.key) }).Count -gt 0
+    $fieldCounts = [Collections.Generic.Dictionary[string,int]]::new([StringComparer]::Ordinal)
+    $tableValueKeys = [Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
+    foreach ($field in $fields) {
+        if (-not $fieldCounts.ContainsKey($field.key)) { $fieldCounts[$field.key] = 0 }
+        $fieldCounts[$field.key]++
+        if ($Tokens[$field.valueStartIndex].text -ceq '{') { $null = $tableValueKeys.Add($field.key) }
+    }
     if ($null -ne $SourceGaps) {
-        $isLocalizationUnit = @($fields | Where-Object { @('en', 'zh-tw').Contains($_.key) }).Count -gt 0
+        foreach ($duplicate in $duplicateFields) {
+            if ($isLocalizationUnit -and $duplicate.key -cne 'zh-tw' -and -not $tableValueKeys.Contains($duplicate.key)) { continue }
+            $SourceGaps.Add([ordered]@{
+                key = $duplicate.key; containerPath = $tablePath; reason = 'duplicate_static_key'
+                keyPath = Join-LuaContainerPath $tablePath $duplicate.key
+                startByte = ConvertTo-Utf8ByteOffset $Text $Tokens[$duplicate.fieldStartIndex].start $BomLength
+            })
+        }
         if (-not $isLocalizationUnit -and $AssignedKey -and (@($fields | Where-Object { [string]::Equals($_.key, 'zh-cn') }).Count -gt 0 -or
             ($fields.Count -eq 0 -and ($OpenIndex + 1) -lt $closeIndex -and $Tokens[$OpenIndex + 1].type -ceq 'string'))) {
             $SourceGaps.Add([ordered]@{
@@ -1652,6 +1861,16 @@ function Read-LuaTable {
         foreach ($field in $fields) {
             # Language expressions are accounted for by the unit scanner. Other
             # children still need proof, even when this table is itself a unit.
+            if ($isLocalizationUnit -and $fieldCounts[$field.key] -gt 1 -and (Test-LuaLocaleFieldKey $field.key) -and $field.key -cne 'zh-tw') {
+                if (-not (Test-LuaProvenStaticStringExpression $Tokens $field.valueStartIndex $field.valueEndIndex -AllowLocalize:($field.key -cne 'en'))) {
+                    $SourceGaps.Add([ordered]@{
+                        key = $field.key; containerPath = $tablePath; reason = 'unproven_source_field'
+                        keyPath = Join-LuaContainerPath $tablePath $field.key
+                        startByte = ConvertTo-Utf8ByteOffset $Text $Tokens[$field.fieldStartIndex].start $BomLength
+                    })
+                }
+                continue
+            }
             if (@('en', 'zh-tw').Contains($field.key)) {
                 if (-not (Test-LuaLanguageExpression $Tokens $field.valueStartIndex $field.valueEndIndex $GeneratedBinding)) {
                     $SourceGaps.Add([ordered]@{
@@ -1662,6 +1881,8 @@ function Read-LuaTable {
                 }
                 continue
             }
+            if ($isLocalizationUnit -and (Test-LuaLocaleFieldKey $field.key) -and
+                (Test-LuaProvenStaticStringExpression $Tokens $field.valueStartIndex $field.valueEndIndex -AllowLocalize)) { continue }
             if ($null -ne $NumericConcatenations) {
                 $constant = Get-LuaConstantNumericConcatenation $Tokens $field.valueStartIndex $field.valueEndIndex
                 if ($null -ne $constant) {
@@ -1683,22 +1904,44 @@ function Read-LuaTable {
     if (-not [string]::IsNullOrWhiteSpace($AssignedKey)) {
         $sourceFields = @($fields | Where-Object { [string]::Equals($_.key, 'en') })
         $zhTwFields = @($fields | Where-Object { [string]::Equals($_.key, 'zh-tw') })
-        if ($sourceFields.Count -gt 1 -or $zhTwFields.Count -gt 1) {
+        if ($zhTwFields.Count -gt 1) {
             $Units.Add([pscustomobject]@{
                 sourceId = $SourceId; containerPath = $ContainerPath; key = $AssignedKey; blockedReason = 'duplicate_language_field'
                 sourceExpression = $null; zhTwExpression = $null; tableOpenByte = $null; tableCloseByte = $null; rootKey = $RootKey
             })
         }
-        elseif ($sourceFields.Count -eq 1 -or $zhTwFields.Count -eq 1) {
+        elseif ($sourceFields.Count -ge 1 -or $zhTwFields.Count -eq 1) {
             $closeToken = $Tokens[$closeIndex]
+            if ($sourceFields.Count -gt 1) {
+                $cache = Get-LuaTokenAnalysisCache $Tokens
+                if (-not $cache.ContainsKey('duplicateEnglishFields')) { $cache.duplicateEnglishFields = [Collections.Generic.HashSet[int]]::new() }
+                foreach ($sourceField in $sourceFields[0..($sourceFields.Count - 2)]) {
+                    $index = [int]$sourceField.fieldStartIndex
+                    if ($Tokens[$index].text -ceq '[') { $index++ }
+                    $null = $cache.duplicateEnglishFields.Add($index)
+                }
+            }
+            $sourceExpression = if ($sourceFields.Count -ge 1) {
+                New-ExpressionRecord -Text $Text -Tokens $Tokens -Field $sourceFields[-1] -BomLength $BomLength -GeneratedBinding $GeneratedBinding
+            } else { $null }
+            $zhTwExpression = if ($zhTwFields.Count -eq 1) {
+                New-ExpressionRecord -Text $Text -Tokens $Tokens -Field $zhTwFields[0] -BomLength $BomLength -GeneratedBinding $GeneratedBinding
+            } else { $null }
+            # Keep the existing prelude comparison when another field (including
+            # an overwritten English value) depends on a newly proven local.
+            if ($null -ne $sourceExpression -and -not $sourceExpression.requiresPreludeReview -and
+                ($null -eq $zhTwExpression -or -not $zhTwExpression.requiresPreludeReview) -and
+                (Test-LuaFieldsNeedConstantPreludeReview $Tokens @($fields))) {
+                $sourceExpression.requiresPreludeReview = $true
+            }
             $Units.Add([pscustomobject]@{
                 sourceId = $SourceId
                 containerPath = $ContainerPath
                 key = $AssignedKey
                 rootKey = $RootKey
                 blockedReason = if ($sourceFields.Count -eq 0) { 'missing_en_source_expression' } else { $null }
-                sourceExpression = if ($sourceFields.Count -eq 1) { New-ExpressionRecord -Text $Text -Tokens $Tokens -Field $sourceFields[0] -BomLength $BomLength -GeneratedBinding $GeneratedBinding } else { $null }
-                zhTwExpression = if ($zhTwFields.Count -eq 1) { New-ExpressionRecord -Text $Text -Tokens $Tokens -Field $zhTwFields[0] -BomLength $BomLength -GeneratedBinding $GeneratedBinding } else { $null }
+                sourceExpression = $sourceExpression
+                zhTwExpression = $zhTwExpression
                 tableOpenByte = ConvertTo-Utf8ByteOffset -Text $Text -CharacterIndex ([int]$Tokens[$OpenIndex].start) -BomLength $BomLength
                 tableCloseByte = ConvertTo-Utf8ByteOffset -Text $Text -CharacterIndex ([int]$closeToken.start) -BomLength $BomLength
             })
@@ -2284,17 +2527,53 @@ function Add-LuaAccumulatorRootTable {
 function Test-LuaLiteralLanguageTable {
     param([object[]] $Tokens, [int] $Open, [int] $Close, [switch] $AllLocales)
     $languages = [Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
+    # Keep the prelude grammar for single fields; only repeated fields need the unit exception.
+    $fieldCounts = [Collections.Generic.Dictionary[string,int]]::new([StringComparer]::Ordinal)
+    if ($AllLocales) {
+        foreach ($field in (Get-LuaNamedConstructorFields $Tokens $Open $Close)) {
+            if ($null -eq $field.key) { continue }
+            if (-not $fieldCounts.ContainsKey($field.key)) { $fieldCounts[$field.key] = 0 }
+            $fieldCounts[$field.key]++
+        }
+    }
     $position = $Open + 1
     while ($position -lt $Close) {
         $keyEnd = if ([string]::Equals($Tokens[$position].text, '[')) { $position + 2 } else { $position }
         $value = $keyEnd + 2
-        if ($value -ge $Close -or -not [string]::Equals($Tokens[$keyEnd + 1].text, '=') -or $Tokens[$value].type -cne 'string') { return $false }
+        if ($value -ge $Close -or -not [string]::Equals($Tokens[$keyEnd + 1].text, '=')) { return $false }
         $key = Get-LuaKey $Tokens $position $keyEnd
-        if (($AllLocales -and $key -cnotmatch '^[a-z]{2}(-[a-z]{2})?$') -or
-            (-not $AllLocales -and -not @('en', 'zh-cn', 'zh-tw').Contains($key)) -or -not $languages.Add($key)) { return $false }
-        try { $null = ConvertFrom-LuaKeyString $Tokens[$value].text -RequireUtf8 }
-        catch { return $false }
-        $position = $value + 1
+        if ($null -eq $key -or ($Tokens[$position].text -ceq '[' -and $Tokens[$position + 1].type -cne 'string')) { return $false }
+        $repeated = $AllLocales -and $fieldCounts.ContainsKey($key) -and $fieldCounts[$key] -gt 1
+        if ($repeated -and $Tokens[$value].text -ceq '{') { return $false }
+        if (($AllLocales -and $key -cnotmatch '^[a-z]{2}(-[a-z]{2})?$' -and -not $repeated) -or
+            (-not $AllLocales -and -not @('en', 'zh-cn', 'zh-tw').Contains($key))) { return $false }
+        if (-not $languages.Add($key) -and
+            (-not $AllLocales -or $key -ceq 'zh-tw')) { return $false }
+        $valueEnd = Get-LuaTableElementEnd $Tokens $value $Close
+        if ($valueEnd -lt $value -or $valueEnd -ge $Close) { return $false }
+        if ($value -eq $valueEnd -and $Tokens[$value].type -ceq 'string') {
+            try { $null = ConvertFrom-LuaKeyString $Tokens[$value].text -RequireUtf8 }
+            catch { return $false }
+        }
+        elseif ($AllLocales) {
+            $language = $key -cin @('en', 'zh-tw')
+            $otherLocale = -not $language -and (Test-LuaLocaleFieldKey $key)
+            $bindings = Get-LuaStaticConstantBindings $Tokens
+            $proof = Test-LuaStaticStringExpression $Tokens $value $valueEnd $bindings -AllowLocalize:$otherLocale -AllowLanguageLocalize:$language
+            if ($null -eq $proof -or ($proof.references.Count -eq 0 -and
+                -not $repeated -and -not ($otherLocale -and @($Tokens[$value..$valueEnd] | Where-Object { $_.text -ceq 'Localize' }).Count))) {
+                if (-not ($repeated -and -not (Test-LuaLocaleFieldKey $key) -and
+                    (Test-ProvenLuaSourceFieldValue $Tokens $value $valueEnd $null -LanguageFieldsInventoried))) { return $false }
+            }
+            for ($i = $value; $i -le $valueEnd; $i++) {
+                if ($Tokens[$i].type -ceq 'string') {
+                    try { $null = ConvertFrom-LuaKeyString $Tokens[$i].text -RequireUtf8 }
+                    catch { return $false }
+                }
+            }
+        }
+        else { return $false }
+        $position = $valueEnd + 1
         if ($position -lt $Close) {
             if (-not @(',', ';').Contains($Tokens[$position].text)) { return $false }
             $position++
@@ -3018,12 +3297,13 @@ function Set-LuaGeneratedDuplicateReasons {
 }
 
 # This is a document whitelist, not Lua control/data-flow analysis. Even when a
-# prefix fails, inspect only the terminal return constructor for diagnostic units.
-# Coverage must reject the document independently of those units.
+# prefix fails, inspect the terminal return constructor for diagnostic units.
+# A rejected global unit is inspected only for duplicate-key diagnostics.
+# Coverage must reject the document independently of those diagnostics.
 function Get-LuaReturnTableShape {
     param([object[]] $Tokens, [switch] $FindSelfGuard)
     $layout = if (-not $FindSelfGuard) { Get-LuaStatementLayout $Tokens }
-    $result = [ordered]@{ open = -1; close = -1; preludeEnd = -1; layout = $layout; globalTables = [Collections.Generic.List[int]]::new(); needsRequireProof = $false; getModTarget = $null; getModPreludeEnd = -1; selfGuardTarget = $null; reason = 'document_return_shape_unproven' }
+    $result = [ordered]@{ open = -1; close = -1; preludeEnd = -1; layout = $layout; globalTables = [Collections.Generic.List[int]]::new(); diagnosticGlobalUnit = $null; needsRequireProof = $false; getModTarget = $null; getModPreludeEnd = -1; selfGuardTarget = $null; reason = 'document_return_shape_unproven' }
     $return = $Tokens.Count
     if (-not $FindSelfGuard) {
         $returns = @($layout.outerReturns | Where-Object { $layout.depths[$_] -eq 0 })
@@ -3073,7 +3353,10 @@ function Get-LuaReturnTableShape {
                 if ($value -ge $close -or -not (Get-LuaKey $Tokens $field $endKey) -or
                     $Tokens[$endKey + 1].text -cne '=' -or $Tokens[$value].text -cne '{') { return $result }
                 $endValue = Get-MatchingTokenIndex $Tokens $value '{' '}'
-                if (-not (Test-LuaLiteralLanguageTable $Tokens $value $endValue -AllLocales)) { return $result }
+                if (-not (Test-LuaLiteralLanguageTable $Tokens $value $endValue -AllLocales)) {
+                    $result.diagnosticGlobalUnit = [pscustomobject]@{ open = $value; key = (Get-LuaKey $Tokens $field $endKey) }
+                    return $result
+                }
                 $field = $endValue + 1
                 if ($field -lt $close -and $Tokens[$field].text -cnotin @(',', ';')) { return $result }
                 $field++
@@ -3382,6 +3665,17 @@ function Get-LuaLocalizationDocument {
             }
             else { $preludeCanonical = Get-CanonicalTokenText $tokens 0 $shape.preludeEnd }
             if ($shape.reason -and -not (Test-IoDofileOnlyLoaderTokens $tokens)) { $documentReasons.Add($shape.reason) }
+            if ($syntaxStatus -ceq 'valid' -and $null -ne $shape.diagnosticGlobalUnit) {
+                # Use fresh tokens and discard units so a rejected prelude cannot affect proof state.
+                $diagnosticTokens = @(Get-LuaTokens $text)
+                $diagnosticGaps = [Collections.Generic.List[object]]::new()
+                $diagnosticUnits = [Collections.Generic.List[object]]::new()
+                $unit = $shape.diagnosticGlobalUnit
+                $null = Read-LuaTable -Text $text -Tokens $diagnosticTokens -OpenIndex $unit.open -ContainerPath 'global' -AssignedKey $unit.key -SourceId $SourceId -Units $diagnosticUnits -BomLength $bomLength -RootKey $unit.key -SourceGaps $diagnosticGaps
+                foreach ($gap in $diagnosticGaps) {
+                    if ($gap.reason -ceq 'duplicate_static_key') { $context.sourceGaps.Add($gap) }
+                }
+            }
             foreach ($open in $shape.globalTables) {
                 $null = Read-LuaTable -Text $text -Tokens $tokens -OpenIndex $open -ContainerPath 'global' -AssignedKey $null -SourceId $SourceId -Units $units -BomLength $bomLength -SourceGaps $context.sourceGaps -KeyPaths $context.keyPaths -ReviewedPath $reviewedPath -NumericConcatenations $context.numericConcatenations -Calls $context.calls
             }
@@ -3502,6 +3796,7 @@ function Get-LuaLocalizationDocument {
         # must not conceal an unconsumed language table (including helper inputs).
         $uncovered = [Collections.Generic.List[object]]::new()
         $fieldContexts = [Collections.Generic.Stack[string]]::new()
+        $tokenCache = Get-LuaTokenAnalysisCache $tokens
         for ($index = 0; $index -lt ($tokens.Count - 1); $index++) {
             Invoke-LuaScannerProgressHeartbeat
             if ($tokens[$index].type -cne 'string') {
@@ -3523,7 +3818,8 @@ function Get-LuaLocalizationDocument {
                 $name = ConvertFrom-LuaKeyString $tokens[$index].text
                 if (@('en', 'zh-tw').Contains($name)) { $language = $name }
             }
-            if (-not $language -or $context.provenLanguageFields.Contains($index)) { continue }
+            if (-not $language -or $context.provenLanguageFields.Contains($index) -or
+                ($tokenCache.ContainsKey('duplicateEnglishFields') -and $tokenCache.duplicateEnglishFields.Contains($index))) { continue }
             $offset = ConvertTo-Utf8ByteOffset $text $tokens[$index].start $bomLength
             $covered = $false
             foreach ($unit in $document.units) {
