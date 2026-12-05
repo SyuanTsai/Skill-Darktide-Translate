@@ -2,6 +2,7 @@
 
 import re
 import sys
+import unicodedata
 from collections import Counter
 
 from claude_runner.state import atomic_json, atomic_text
@@ -138,6 +139,8 @@ def write_summary(path, report, records, usage, prices):
                           for issue in candidate["lastFailure"])
                 lines.append("    - 最後一次失敗：" + "、".join(map(markdown_text, issues)))
                 if report["status"] == "completed":
+                    diagnostic = "".join(f"\\x{ord(char):02x}" if unicodedata.category(char) == "Cc" else char
+                                         for char in diagnostic)
                     encoding = getattr(sys.stdout, "encoding", None)
                     if encoding:
                         try:
