@@ -279,8 +279,7 @@ def prepare(workset, state, cache, binding, glossary, luac, contexts, context_bl
                         record.get("feedback", []), record.get("cacheable", True))
         progress[unit_id] = step
         blocked = record.get("blockedReason") if record.get("status") == "blocked" else None
-        recover = blocked == MAX_CORRECTIONS and text_only_feedback(record.get("feedback"))
-        if blocked not in (None, "api_failed", LOOKUP, COMPLEX) and not recover:
+        if blocked not in (None, "api_failed", LOOKUP, COMPLEX):
             continue
         if unit_id in context_blockers:
             ready[unit_id] = (context_blockers[unit_id], None)
@@ -294,8 +293,6 @@ def prepare(workset, state, cache, binding, glossary, luac, contexts, context_bl
             if unit_id in contexts:
                 ready[unit_id] = (INSUFFICIENT, None)
                 continue
-            if recover:
-                continue
             preserved = preserve_expression(unit, identity[0] or "", luac)
             ready[unit_id] = ("preserved", preserved) if preserved else ("invalid_lua_expression", None)
             continue
@@ -308,14 +305,6 @@ def prepare(workset, state, cache, binding, glossary, luac, contexts, context_bl
                                                "unknownTerms": [], "warnings": []})
                 continue
         templates[unit_id], identities[unit_id] = template, identity
-        if recover:
-            if unit_id in contexts:
-                continue
-            value = fallback_value(unit, template, glossary, luac,
-                                   reason=MAX_CORRECTIONS, last_failure=step.feedback)
-            if value is not None:
-                ready[unit_id] = ("fallback", value)
-            continue
         if record.get("status") == "approved":
             adoption = (record.get("termReview") or {}).get("adoption")
             if adoption in ("english_fallback", "existing_zh_tw") and unit_id not in contexts:
@@ -390,6 +379,12 @@ def run(args, config, transport, sleeper, luac):
         if value is CONTEXT_BLOCK or (review and needs_gameplay_context(review.get("issues"))):
             reason, value, review = INSUFFICIENT, None, None
             step.feedback = []
+        candidate = None
+        if reason and value:
+            term = value.get("termReview") or {}
+            candidate = {"expression": value["expression"], "adoption": term["adoption"],
+                         "lastFailure": step.feedback or ["review_rejected_without_detail"], "status": "not_approved"}
+            value = None
         status = "blocked" if reason else "preserved" if origin == "preserved" else "approved"
         record = {
             "status": status,
@@ -409,6 +404,8 @@ def run(args, config, transport, sleeper, luac):
             record["source"] = expression(unit, "new", "sourceExpression")
         if details:
             record["details"] = details
+        if candidate:
+            record["fallbackCandidate"] = candidate
         if reason is None:
             approvals[unit_id] = (status, None if status == "preserved" else record["expression"])
         if args.dry_run:
@@ -436,7 +433,22 @@ def run(args, config, transport, sleeper, luac):
         report["status"] = status
         if message:
             report["message"] = message
-        write_summary(args.summary_out, report, {**state.units, **preview}, usage, prices)
+        records = {**state.units, **preview}
+        for unit_id, record in list(records.items()):
+            feedback = record.get("feedback", [])
+            if (record.get("blockedReason") == MAX_CORRECTIONS and "fallbackCandidate" not in record
+                    and text_only_feedback(feedback) and unit_id in workset.pending and unit_id not in contexts):
+                unit = workset.pending[unit_id]
+                try:
+                    template = Template.parse(expression(unit, "new", "sourceExpression") or "")
+                    value = fallback_value(unit, template, glossary, luac, reason=MAX_CORRECTIONS, last_failure=feedback)
+                except ComplexExpression:
+                    value = None
+                if value:
+                    records[unit_id] = {**record, "fallbackCandidate": {"expression": value["expression"],
+                        "adoption": value["termReview"]["adoption"], "lastFailure": feedback or ["review_rejected_without_detail"],
+                        "status": "not_approved"}}
+        write_summary(args.summary_out, report, records, usage, prices)
 
     if exceeds_budget(len(queue), limit):
         for unit_id, (origin, value) in ready.items():

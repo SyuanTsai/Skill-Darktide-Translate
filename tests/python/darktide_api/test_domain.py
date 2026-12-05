@@ -1,11 +1,16 @@
+import io
+import sys
+import json
 import os
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
 from checks import Luac, strip_unexpected_outer_quotes, validate
 from glossary import Glossary
 from lua_template import ComplexExpression, Template, decode_string, tokenize
+from summary import write_summary
 
 
 @pytest.mark.parametrize("value", ['"', "\\", "]]", '" .. os.execute("x") .. "', "\r", "\0"])
@@ -247,3 +252,140 @@ def test_4_5_optional_luac(available, terms):
     assert luac.available == available
     assert calls == (['return { x = "一" }\n'] if available else [])
     assert ("luac_syntax_error" in issues) == available
+
+
+# Scenario: Two BLOCKED records are summarized in insertion order, with only A carrying a failed fallback candidate.
+# Purpose: Keep the candidate and its last failure under A while preserving JSON order and completed stdout diagnostics.
+@pytest.mark.parametrize("encoding", [None, "utf-8", "cp1252"])
+def test_UnitT40_blocked_markdown_keeps_details_with_own_item(tmp_path, capsys, monkeypatch, encoding):
+    # Given
+    summary_path = tmp_path / "summary.json"
+    candidate = {
+        "expression": "A candidate",
+        "status": "not_approved",
+        "lastFailure": [{"category": "lookup_text_missing", "detail": "A last failure"}],
+    }
+    records = {
+        "A": {"status": "blocked", "blockedReason": "lookup_text_missing", "fallbackCandidate": candidate},
+        "B": {"status": "blocked", "blockedReason": "needs_lookup_definition"},
+    }
+    usage_row = {
+        "requests": 0,
+        "retries": 0,
+        "input_tokens": 0,
+        "output_tokens": 0,
+        "cache_creation_input_tokens": 0,
+        "cache_read_input_tokens": 0,
+    }
+    usage = SimpleNamespace(
+        data={"translator": usage_row.copy(), "reviewer": usage_row.copy()},
+        cost=lambda prices: 0.0,
+    )
+    report = {
+        "status": "completed",
+        "mode": "synthetic",
+        "model": "synthetic",
+        "rulesSha256": "rules",
+        "glossarySha256": "glossary",
+        "apiItemCount": 2,
+        "batchCount": 1,
+        "maxItems": 10,
+        "maxItemsOverride": None,
+        "estimate": {"input_tokens": 0, "output_tokens": 0, "estimatedUsd": 0.0},
+        "nonAiCount": 0,
+        "luacAvailable": False,
+        "rulesManifest": [],
+    }
+
+    # When
+    write_summary(summary_path, report, records, usage, {})
+    captured = capsys.readouterr()
+
+    # Then
+    markdown = summary_path.with_suffix(".md").read_text(encoding="utf-8")
+    blocked_lines = markdown.split("### BLOCKED 項目\n\n", 1)[1].split("\n\n", 1)[0].splitlines()
+    assert blocked_lines == [
+        "- A — 缺少查詞譯文（lookup_text_missing）",
+        "  - A：未通過，僅供參考 — A candidate",
+        "    - 最後一次失敗：lookup\\_text\\_missing：A last failure",
+        "- B — 需要 lookup 定義（needs_lookup_definition）",
+    ]
+    saved_report = json.loads(summary_path.read_text(encoding="utf-8"))
+    assert [(item["unitId"], item["reason"]) for item in saved_report["blocked"]] == [
+        ("A", "lookup_text_missing"),
+        ("B", "needs_lookup_definition"),
+    ]
+    assert saved_report["blocked"][0]["fallbackCandidate"] == candidate
+    assert "fallbackCandidate" not in saved_report["blocked"][1]
+    assert captured.out == "  - A：未通過，僅供參考 — A candidate\n"
+    assert captured.err == ""
+
+    if encoding is None:
+        return
+
+    # When: write the same report through a real strict encoded stream.
+    encoded_path = tmp_path / encoding / "summary.json"
+    encoded_path.parent.mkdir()
+    buffer = io.BytesIO()
+    stream = io.TextIOWrapper(buffer, encoding=encoding, errors="strict", newline="\n")
+    with monkeypatch.context() as patch:
+        patch.setattr(sys, "stdout", stream)
+        write_summary(encoded_path, report, records, usage, {})
+        stream.flush()
+    raw = buffer.getvalue()
+    stream.detach()
+
+    # Then: only unrepresentable stdout characters are escaped; report bytes are unchanged.
+    expected = captured.out.encode(encoding, errors="backslashreplace")
+    assert raw == expected
+    if encoding == "cp1252":
+        assert b"\\u" in raw and "—".encode(encoding) in raw
+    assert encoded_path.read_bytes() == summary_path.read_bytes()
+    assert encoded_path.with_suffix(".md").read_bytes() == summary_path.with_suffix(".md").read_bytes()
+
+
+# Scenario: A completed BLOCKED candidate contains a single non-whitespace control character.
+# Purpose: Escape only stdout controls while retaining report data and the encoded visible text.
+@pytest.mark.parametrize("encoding", ["utf-8", "cp1252"])
+@pytest.mark.parametrize("status,has_candidate", [("completed", True), ("dry-run", True), ("completed", False)])
+def test_UnitT41_blocked_diagnostic_escapes_controls_only_on_stdout(monkeypatch, encoding, status, has_candidate):
+    # Given
+    import summary
+
+    control = chr(1)
+    candidate = {"expression": "before" + control + "after\\literal", "status": "not_approved",
+                 "lastFailure": [{"category": "failure", "detail": "detail" + control}]}
+    record = {"status": "blocked", "blockedReason": "lookup_text_missing"}
+    if has_candidate:
+        record["fallbackCandidate"] = candidate
+    row = dict.fromkeys(("requests", "retries", "input_tokens", "output_tokens",
+                         "cache_creation_input_tokens", "cache_read_input_tokens"), 0)
+    usage = SimpleNamespace(data={"translator": row.copy(), "reviewer": row.copy()}, cost=lambda _: 0.0)
+    report = {"status": status, "mode": "synthetic", "model": "synthetic", "rulesSha256": "rules",
+              "glossarySha256": "glossary", "apiItemCount": 1, "batchCount": 1, "maxItems": 10,
+              "maxItemsOverride": None, "estimate": {"input_tokens": 0, "output_tokens": 0,
+              "estimatedUsd": 0.0}, "nonAiCount": 0, "luacAvailable": False, "rulesManifest": []}
+    saved = {}
+    buffer = io.BytesIO()
+    stream = io.TextIOWrapper(buffer, encoding=encoding, errors="strict", newline="\n")
+
+    # When
+    with monkeypatch.context() as patch:
+        patch.setattr(summary, "atomic_json", lambda path, value: saved.update(json=json.dumps(value, ensure_ascii=False).encode("utf-8")))
+        patch.setattr(summary, "atomic_text", lambda path, value: saved.update(markdown=value.encode("utf-8")))
+        patch.setattr(sys, "stdout", stream)
+        write_summary(Path("summary.json"), report, {"A": record}, usage, {})
+        stream.flush()
+    raw = buffer.getvalue()
+    stream.detach()
+
+    # Then: Boolean assertions prevent raw control data appearing in failure diagnostics.
+    expected = ("  - A：未通過，僅供參考 — before\\x01after\\\\literal\n"
+                .encode(encoding, errors="backslashreplace")) if status == "completed" and has_candidate else b""
+    assert (raw == expected) is True
+    assert (control.encode() not in raw) is True
+    decoded = json.loads(saved["json"].decode("utf-8"))
+    assert (decoded["blocked"][0].get("fallbackCandidate") == (candidate if has_candidate else None)) is True
+    if has_candidate:
+        assert (candidate["expression"].replace("\\", "\\\\").encode("utf-8") in saved["markdown"]) is True
+        assert (("detail" + control).encode("utf-8") in saved["markdown"]) is True

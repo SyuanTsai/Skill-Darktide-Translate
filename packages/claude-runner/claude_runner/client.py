@@ -73,8 +73,9 @@ class Result:
 
 
 def _decode(response, validator, expected):
-    if response.stop_reason in ("max_tokens", "refusal"):
-        raise RetryableApiError(response.stop_reason)
+    if response.stop_reason not in ("end_turn", "stop_sequence"):
+        code = response.stop_reason if response.stop_reason in ("max_tokens", "refusal") else "api_request_failed"
+        raise RetryableApiError(code)
     if not response.text or not response.text.strip():
         raise RetryableApiError("empty_response")
     try:

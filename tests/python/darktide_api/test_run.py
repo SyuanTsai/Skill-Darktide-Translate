@@ -1,3 +1,5 @@
+import io
+import sys
 import copy
 import hashlib
 import json
@@ -76,7 +78,7 @@ def scripted(translation="增加15%", *, model=MODEL, issues=(), unknown=(), loo
         else:
             items = [{"unitId": unit["unitId"], "verdict": "fail" if issues or reject else "pass",
                       "issues": list(issues)} for unit in units]
-        return Response(json.dumps({"items": items}), model=model, usage={
+        return Response(json.dumps({"items": items}), model=model, stop_reason="end_turn", usage={
             "input_tokens": 40, "output_tokens": 20,
             "cache_creation_input_tokens": 50, "cache_read_input_tokens": 100})
     return respond
@@ -440,7 +442,44 @@ def test_4_11_manifest_digest_and_ed_filter(job, capsys):
         assert ("zh-tw_revision_rules.md" in paths) == (mode == "improve")
 
 
-def test_ac5_and_4_9_partial_progress_and_resume(job):
+# Scenario: API replies are invalid, truncated, or missing the requested unit.
+# Purpose: Exhaust retries without approving, writing back, or caching the item.
+@pytest.mark.parametrize("failure", ["schema", "max_tokens", "unit_id"])
+def test_InterT06_invalid_api_response_cannot_write_back(job, failure):
+    job.save()
+    def invalid(request):
+        unit_id = request.user["units"][0]["unitId"]
+        item = {"unitId": unit_id, "segments": {"s1": "增加15%"}, "unknownTerms": [], "needsLookupDefinition": False}
+        if failure == "schema":
+            item.pop("segments")
+        elif failure == "unit_id":
+            item.pop("unitId")
+        return Response(json.dumps({"items": [item]}), model=MODEL,
+                        stop_reason="max_tokens" if failure == "max_tokens" else "end_turn")
+    transport = FakeTransport([invalid] * 4)
+    assert job.run(transport) == 3
+    assert len(transport.requests) == 4
+    unit = read(job.workset)["units"][0]
+    assert (unit["reviewStatus"], unit["suggestedZhTwExpression"]) == ("pending", None)
+    assert read(job.state)["units"][unit["unitId"]]["blockedReason"] == "api_failed"
+    assert read(job.summary)["status"] == "api-failed"
+    assert list(job.cache.rglob("*.json")) == []
+
+
+# Scenario: The transport raises a non-API error.
+# Purpose: Return input failure without writing an approval, cache, or stale summary.
+def test_InterT07_transport_value_error_cannot_write_back(job):
+    job.save()
+    assert job.run(FakeTransport([ValueError("failure")])) == 4
+    unit = read(job.workset)["units"][0]
+    assert (unit["reviewStatus"], unit["suggestedZhTwExpression"]) == ("pending", None)
+    assert not job.summary.exists()
+    assert list(job.cache.rglob("*.json")) == []
+
+
+# Scenario: A batch partially succeeds before API retries are exhausted.
+# Purpose: Preserve the approved item and resume the failed item without losing progress.
+def test_InterT05_partial_progress_and_resume(job):
     job.add(2, '"Next 20%"')
     job.save()
 
@@ -449,7 +488,7 @@ def test_ac5_and_4_9_partial_progress_and_resume(job):
             {"unitId": unit["unitId"], "segments": {"s1": text}, "unknownTerms": [],
              "needsLookupDefinition": False}
             for unit, text in zip(request.user["units"], ["增加15%", "下一項10%"])
-        ]}), model=MODEL)
+        ]}), model=MODEL, stop_reason="end_turn")
 
     transport = FakeTransport([translate_both, scripted(), *[RetryableApiError("overloaded")] * 4])
     assert job.run(transport) == 3
@@ -634,8 +673,87 @@ def test_InterT30_placeholder_mismatch_still_blocks_a_flagged_translation(job):
     assert read(job.workset)["units"][0]["reviewStatus"] == "pending"
 
 
+# Scenario: An empty lookup result cannot be approved, even with a compatible fallback.
+# Purpose: Keep the item pending and retain the candidate only as blocked report metadata.
+@pytest.mark.parametrize("translation", ["", "Gain 15%"])
+def test_InterT31_lookup_missing_is_blocked_with_report_candidate(job, capsys, translation):
+    job.save()
+    transport = FakeTransport([scripted(translation, lookup=True, unknown=["Gain"])])
+    assert job.run(transport) == 0
+    unit = read(job.workset)["units"][0]
+    assert (unit["reviewStatus"], unit["suggestedZhTwExpression"]) == ("pending", None)
+    record = read(job.state)["units"][unit["unitId"]]
+    assert (record["status"], record["blockedReason"], record["expression"]) == ("blocked", "lookup_text_missing", None)
+    candidate = read(job.summary)["blocked"][0]["fallbackCandidate"]
+    assert candidate == {"expression": '"Gain 15%"', "adoption": "english_fallback", "lastFailure": ["lookup_text_missing"], "status": "not_approved"}
+    assert read(job.summary)["termReviews"] == []
+    assert "未通過，僅供參考" in capsys.readouterr().out
+    assert list(job.cache.rglob("*.json")) == []
+    assert len(transport.requests) == 1
+    assert job.run(FakeTransport([])) == 0
+
+
+# Scenario: One item passes review while another exhausts corrections in the same batch.
+# Purpose: Preserve approved work and cache while keeping the blocked candidate out of both.
+def test_InterT32_mixed_approved_and_blocked_resume(job):
+    job.add(2, '"Next 20%"')
+    job.save()
+    transport = FakeTransport([scripted("增加15%"), scripted(), scripted("下一項10%"), scripted("下一項10%")])
+    assert job.run(transport) == 0
+    first, second = read(job.workset)["units"]
+    assert (first["reviewStatus"], first["suggestedZhTwExpression"]) == ("approved", '"增加15%"')
+    assert (second["reviewStatus"], second["suggestedZhTwExpression"]) == ("pending", None)
+    records = read(job.state)["units"]
+    assert records[first["unitId"]]["status"] == "approved"
+    assert records[second["unitId"]]["status"] == "blocked"
+    cached = [read(path) for path in job.cache.rglob("*.json")]
+    assert len(cached) == 1 and cached[0]["result"]["expression"] == '"增加15%"'
+    job.save()
+    resume = FakeTransport([])
+    assert job.run(resume) == 0
+    assert resume.requests == []
+    assert read(job.workset)["units"][0]["suggestedZhTwExpression"] == '"增加15%"'
+
+
+# Scenario: All corrections fail a deterministic number check.
+# Purpose: Never approve the fallback after exhaustion, including on resume.
+def test_InterT33_exhaustion_is_blocked_with_report_candidate(job):
+    job.save()
+    assert job.run(FakeTransport([scripted("增加10%")] * 3)) == 0
+    unit = read(job.workset)["units"][0]
+    assert (unit["reviewStatus"], unit["suggestedZhTwExpression"]) == ("pending", None)
+    record = read(job.state)["units"][unit["unitId"]]
+    assert (record["status"], record["blockedReason"], record["expression"]) == ("blocked", "max_corrections_reached", None)
+    assert read(job.summary)["blocked"][0]["fallbackCandidate"]["lastFailure"] == ["number_mismatch"]
+    assert list(job.cache.rglob("*.json")) == []
+    assert job.run(FakeTransport([])) == 0
+
+
+# Scenario: A v0.7.0 approved fallback is resumed under the same immutable binding.
+# Purpose: Preserve the stored record and accepted bytes without another request.
+@pytest.mark.parametrize("adoption", ["existing_zh_tw", "english_fallback"])
+def test_InterT34_legacy_approved_fallback_resumes_unchanged(job, adoption):
+    unit = job.doc["units"][0]
+    raw = '"現有15%"' if adoption == "existing_zh_tw" else '"Gain 15%"'
+    if adoption == "existing_zh_tw":
+        unit["new"]["zhTwExpression"] = {"raw": raw}
+    job.save()
+    binding = job.doc["translationBinding"]
+    identity = {"worksetSha256": job.doc["immutableContractSha256"], "rulesSha": binding["rulesSha256"],
+                "glossarySha": binding["glossarySha256"], "mode": binding["mode"], "model": binding["modelId"]}
+    record = {"status": "approved", "expression": raw, "segments": None,
+              "termReview": {"reason": "max_corrections_reached", "adoption": adoption, "terms": []},
+              "key": unit["key"], "source": '"Gain 15%"'}
+    State(job.state, identity).set_unit(unit["unitId"], record)
+    transport = FakeTransport([])
+    assert job.run(transport) == 0
+    assert transport.requests == []
+    assert read(job.state)["units"][unit["unitId"]] == record
+    assert read(job.workset)["units"][0]["suggestedZhTwExpression"] == raw
+
+
 # Scenario: A lookup-marked reply passes review, has no usable text, or only fails term review.
-# Purpose: Report the lookup and adopt reviewed text, compatible zh-tw, or the exact English expression.
+# Purpose: Adopt reviewed text and keep failed candidates only in blocked reports.
 @pytest.mark.parametrize(("candidate", "previous", "translation", "review_issue", "adopted", "adoption"), [
     (None, None, "替代貼花%s\n{#color(1,2,3)}%d{#reset()}", None,
      r'"替代貼花%s\n{#color(1,2,3)}%d{#reset()}"', "translation"),
@@ -661,8 +779,20 @@ def test_InterT35_lookup_uses_safe_adoption(job, candidate, previous, translatio
     transport = FakeTransport(replies)
 
     assert job.run(transport) == 0
-    assert read(job.workset)["units"][0]["suggestedZhTwExpression"] == adopted
     report = read(job.summary)
+    if adoption != "translation":
+        output = read(job.workset)["units"][0]
+        assert (output["reviewStatus"], output["suggestedZhTwExpression"]) == ("pending", None)
+        blocked, = report["blocked"]
+        assert blocked["reason"] == ("max_corrections_reached" if review_issue else "lookup_text_missing")
+        assert blocked["fallbackCandidate"]["expression"] == adopted
+        assert blocked["fallbackCandidate"]["adoption"] == adoption
+        assert blocked["fallbackCandidate"]["status"] == "not_approved"
+        assert report["termReviews"] == []
+        assert list(job.cache.rglob("*.json")) == []
+        assert job.run(FakeTransport([])) == 0
+        return
+    assert read(job.workset)["units"][0]["suggestedZhTwExpression"] == adopted
     assert report["blocked"] == []
     reason = "max_corrections_reached" if review_issue else "needs_lookup_definition"
     expected = {"unitId": unit["unitId"], "key": unit["key"], "source": source,
@@ -751,25 +881,25 @@ def test_InterT39_lookup_fallback_requires_glyph_compatibility(job):
     job.save()
 
     assert job.run(FakeTransport([scripted("", lookup=True, unknown=["Label"])])) == 0
-    assert read(job.workset)["units"][0]["suggestedZhTwExpression"] == previous
-    term_review, = read(job.summary)["termReviews"]
-    assert term_review["adoption"] == "existing_zh_tw"
-    assert term_review["translation"] == previous
+    assert read(job.workset)["units"][0]["suggestedZhTwExpression"] is None
+    candidate = read(job.summary)["blocked"][0]["fallbackCandidate"]
+    assert candidate["adoption"] == "existing_zh_tw"
+    assert candidate["expression"] == previous
 
 
 # Scenario: The proposed text repeatedly changes a literal gameplay value.
-# Purpose: Keep the exact English value and expose the deterministic failure in term review.
+# Purpose: Keep the item pending and expose the deterministic failure in the blocked report.
 def test_InterT37_exhausted_numeric_text_mismatch_is_reported(job):
     job.save()
     assert job.run(FakeTransport([scripted("增加10%")] * 3)) == 0
     report = read(job.summary)
-    assert report["blocked"] == []
-    assert report["termReviews"][0]["lastFailure"] == ["number_mismatch"]
-    assert read(job.workset)["units"][0]["suggestedZhTwExpression"] == '"Gain 15%"'
+    assert report["blocked"][0]["fallbackCandidate"]["lastFailure"] == ["number_mismatch"]
+    assert report["termReviews"] == []
+    assert read(job.workset)["units"][0]["suggestedZhTwExpression"] is None
 
 
 # Scenario: Corrections end with a semantic rejection, including a previously blocked state.
-# Purpose: Adopt compatible existing zh-tw or exact English and report the last failure without caching.
+# Purpose: Report a compatible unapproved candidate and the last failure without caching.
 @pytest.mark.parametrize(("existing", "adoption"), [
     (r"'現有貼花{amount}%s\n{#color(1,2,3)}%d{#reset()}'", "existing_zh_tw"),
     (r'"舊版貼花{amount}%d\n{#color(1,2,3)}%s{#reset()}"', "english_fallback"),
@@ -797,33 +927,36 @@ def test_InterT38_exhausted_text_corrections_use_safe_fallback(job, existing, ad
             "status": "blocked", "blockedReason": "max_corrections_reached",
             "attempts": 3, "corrections": 2, "feedback": feedback,
         })
+        legacy_record = read(job.state)["units"][unit_id]
 
     transport = FakeTransport([] if legacy else [translation, review] * 3)
     assert job.run(transport) == 0
     output = read(job.workset)["units"][0]
-    assert (output["reviewStatus"], output["suggestedZhTwExpression"]) == ("approved", adopted)
+    assert (output["reviewStatus"], output["suggestedZhTwExpression"]) == ("pending", None)
     report = read(job.summary)
-    assert report["blocked"] == []
-    assert report["termReviews"] == [{"unitId": unit_id, "key": unit["key"], "source": source,
-                                      "terms": [], "translation": adopted, "lastFailure": feedback,
-                                      "reason": "max_corrections_reached", "adoption": adoption}]
+    assert report["blocked"] == [{"unitId": unit_id, "reason": "max_corrections_reached",
+                                  "fallbackCandidate": {"expression": adopted, "adoption": adoption,
+                                                        "lastFailure": feedback, "status": "not_approved"}}]
+    assert report["termReviews"] == []
+    if legacy:
+        assert read(job.state)["units"][unit_id] == legacy_record
     assert "貼花功能的語意有誤" in job.summary.with_suffix(".md").read_text(encoding="utf-8")
     assert list(job.cache.rglob("*.json")) == []
     assert len(transport.requests) == (0 if legacy else 6)
     job.save()
     assert job.run(FakeTransport([])) == 0
-    assert read(job.summary)["termReviews"] == report["termReviews"]
+    assert read(job.summary)["blocked"] == report["blocked"]
 
 
 # Scenario: The reviewer rejects structurally valid text without supplying issues.
-# Purpose: Use a safe fallback and identify the missing reviewer detail in the summary.
+# Purpose: Keep the candidate blocked and identify the missing reviewer detail in the summary.
 def test_InterT39_review_rejection_without_detail_is_reported(job):
     job.save()
     assert job.run(FakeTransport([scripted(), scripted(reject=True)] * 3)) == 0
     report = read(job.summary)
-    assert report["blocked"] == []
-    assert report["termReviews"][0]["lastFailure"] == ["review_rejected_without_detail"]
-    assert read(job.workset)["units"][0]["suggestedZhTwExpression"] == '"Gain 15%"'
+    assert report["blocked"][0]["fallbackCandidate"]["lastFailure"] == ["review_rejected_without_detail"]
+    assert report["termReviews"] == []
+    assert read(job.workset)["units"][0]["suggestedZhTwExpression"] is None
 
 
 # Scenario: Source Lua is invalid, or a candidate still violates a structural check.
@@ -1143,3 +1276,43 @@ def test_InterT46_contextual_icon_estimate_matches_split_requests(job, gameplay)
 
     assert job.run(FakeTransport([]), '--gameplay-context', str(sidecar), '--dry-run') == 0
     assert read(job.summary)['estimate']['input_tokens'] == expected
+
+
+# Scenario: A completed blocked lookup writes its candidate to strict cp1252 stdout and resumes.
+# Purpose: Preserve the completed report and pending state even when stdout cannot encode Chinese.
+def test_InterT47_blocked_summary_survives_strict_cp1252_stdout(job, monkeypatch):
+    # Given
+    job.save()
+    markdown = job.summary.with_suffix(".md")
+    markdown.write_text("sentinel", encoding="utf-8")
+    transport = FakeTransport([scripted("", lookup=True, unknown=["Gain"])])
+    buffer = io.BytesIO()
+    stream = io.TextIOWrapper(buffer, encoding="cp1252", errors="strict", newline="\n")
+
+    # When
+    with monkeypatch.context() as patch:
+        patch.setattr(sys, "stdout", stream)
+        result = job.run(transport)
+        stream.flush()
+    raw = buffer.getvalue()
+    stream.detach()
+
+    # Then
+    assert result == 0
+    report = read(job.summary)
+    assert report["status"] == "completed"
+    candidate = report["blocked"][0]["fallbackCandidate"]
+    unit = read(job.workset)["units"][0]
+    diagnostic = f"  - {unit['unitId']}：未通過，僅供參考 — {candidate['expression']}\n"
+    assert raw == diagnostic.encode("cp1252", errors="backslashreplace")
+    assert b"\\u" in raw
+    assert diagnostic.rstrip() in markdown.read_text(encoding="utf-8")
+    assert (unit["reviewStatus"], unit["suggestedZhTwExpression"]) == ("pending", None)
+    record = read(job.state)["units"][unit["unitId"]]
+    assert (record["status"], record["blockedReason"], record["expression"]) == ("blocked", "lookup_text_missing", None)
+    assert list(job.cache.rglob("*.json")) == []
+    resume = FakeTransport([])
+    with monkeypatch.context() as patch:
+        patch.setattr(sys, "stdout", io.StringIO())
+        assert job.run(resume) == 0
+    assert resume.requests == []
