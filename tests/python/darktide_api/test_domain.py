@@ -1,3 +1,5 @@
+import io
+import sys
 import json
 import os
 from pathlib import Path
@@ -254,7 +256,8 @@ def test_4_5_optional_luac(available, terms):
 
 # Scenario: Two BLOCKED records are summarized in insertion order, with only A carrying a failed fallback candidate.
 # Purpose: Keep the candidate and its last failure under A while preserving JSON order and completed stdout diagnostics.
-def test_UnitT40_blocked_markdown_keeps_details_with_own_item(tmp_path, capsys):
+@pytest.mark.parametrize("encoding", [None, "utf-8", "cp1252"])
+def test_UnitT40_blocked_markdown_keeps_details_with_own_item(tmp_path, capsys, monkeypatch, encoding):
     # Given
     summary_path = tmp_path / "summary.json"
     candidate = {
@@ -316,3 +319,26 @@ def test_UnitT40_blocked_markdown_keeps_details_with_own_item(tmp_path, capsys):
     assert "fallbackCandidate" not in saved_report["blocked"][1]
     assert captured.out == "  - A：未通過，僅供參考 — A candidate\n"
     assert captured.err == ""
+
+    if encoding is None:
+        return
+
+    # When: write the same report through a real strict encoded stream.
+    encoded_path = tmp_path / encoding / "summary.json"
+    encoded_path.parent.mkdir()
+    buffer = io.BytesIO()
+    stream = io.TextIOWrapper(buffer, encoding=encoding, errors="strict", newline="\n")
+    with monkeypatch.context() as patch:
+        patch.setattr(sys, "stdout", stream)
+        write_summary(encoded_path, report, records, usage, {})
+        stream.flush()
+    raw = buffer.getvalue()
+    stream.detach()
+
+    # Then: only unrepresentable stdout characters are escaped; report bytes are unchanged.
+    expected = captured.out.encode(encoding, errors="backslashreplace")
+    assert raw == expected
+    if encoding == "cp1252":
+        assert b"\\u" in raw and "—".encode(encoding) in raw
+    assert encoded_path.read_bytes() == summary_path.read_bytes()
+    assert encoded_path.with_suffix(".md").read_bytes() == summary_path.with_suffix(".md").read_bytes()

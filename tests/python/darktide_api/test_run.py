@@ -1,3 +1,5 @@
+import io
+import sys
 import copy
 import hashlib
 import json
@@ -1274,3 +1276,43 @@ def test_InterT46_contextual_icon_estimate_matches_split_requests(job, gameplay)
 
     assert job.run(FakeTransport([]), '--gameplay-context', str(sidecar), '--dry-run') == 0
     assert read(job.summary)['estimate']['input_tokens'] == expected
+
+
+# Scenario: A completed blocked lookup writes its candidate to strict cp1252 stdout and resumes.
+# Purpose: Preserve the completed report and pending state even when stdout cannot encode Chinese.
+def test_InterT47_blocked_summary_survives_strict_cp1252_stdout(job, monkeypatch):
+    # Given
+    job.save()
+    markdown = job.summary.with_suffix(".md")
+    markdown.write_text("sentinel", encoding="utf-8")
+    transport = FakeTransport([scripted("", lookup=True, unknown=["Gain"])])
+    buffer = io.BytesIO()
+    stream = io.TextIOWrapper(buffer, encoding="cp1252", errors="strict", newline="\n")
+
+    # When
+    with monkeypatch.context() as patch:
+        patch.setattr(sys, "stdout", stream)
+        result = job.run(transport)
+        stream.flush()
+    raw = buffer.getvalue()
+    stream.detach()
+
+    # Then
+    assert result == 0
+    report = read(job.summary)
+    assert report["status"] == "completed"
+    candidate = report["blocked"][0]["fallbackCandidate"]
+    unit = read(job.workset)["units"][0]
+    diagnostic = f"  - {unit['unitId']}：未通過，僅供參考 — {candidate['expression']}\n"
+    assert raw == diagnostic.encode("cp1252", errors="backslashreplace")
+    assert b"\\u" in raw
+    assert diagnostic.rstrip() in markdown.read_text(encoding="utf-8")
+    assert (unit["reviewStatus"], unit["suggestedZhTwExpression"]) == ("pending", None)
+    record = read(job.state)["units"][unit["unitId"]]
+    assert (record["status"], record["blockedReason"], record["expression"]) == ("blocked", "lookup_text_missing", None)
+    assert list(job.cache.rglob("*.json")) == []
+    resume = FakeTransport([])
+    with monkeypatch.context() as patch:
+        patch.setattr(sys, "stdout", io.StringIO())
+        assert job.run(resume) == 0
+    assert resume.requests == []

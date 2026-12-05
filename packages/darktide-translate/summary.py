@@ -1,6 +1,7 @@
 """同步輸出 JSON 收據與可貼入 PR 的繁體中文摘要。"""
 
 import re
+import sys
 from collections import Counter
 
 from claude_runner.state import atomic_json, atomic_text
@@ -137,6 +138,12 @@ def write_summary(path, report, records, usage, prices):
                           for issue in candidate["lastFailure"])
                 lines.append("    - 最後一次失敗：" + "、".join(map(markdown_text, issues)))
                 if report["status"] == "completed":
+                    encoding = getattr(sys.stdout, "encoding", None)
+                    if encoding:
+                        try:
+                            diagnostic.encode(encoding, errors="strict")
+                        except UnicodeEncodeError:
+                            diagnostic = diagnostic.encode(encoding, errors="backslashreplace").decode(encoding)
                     print(diagnostic)
     if unknown_terms or term_reviews:
         lines += ["", "### 待確認術語", ""]
