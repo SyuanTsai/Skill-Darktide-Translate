@@ -1,11 +1,14 @@
+import json
 import os
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
 from checks import Luac, strip_unexpected_outer_quotes, validate
 from glossary import Glossary
 from lua_template import ComplexExpression, Template, decode_string, tokenize
+from summary import write_summary
 
 
 @pytest.mark.parametrize("value", ['"', "\\", "]]", '" .. os.execute("x") .. "', "\r", "\0"])
@@ -247,3 +250,69 @@ def test_4_5_optional_luac(available, terms):
     assert luac.available == available
     assert calls == (['return { x = "一" }\n'] if available else [])
     assert ("luac_syntax_error" in issues) == available
+
+
+# Scenario: Two BLOCKED records are summarized in insertion order, with only A carrying a failed fallback candidate.
+# Purpose: Keep the candidate and its last failure under A while preserving JSON order and completed stdout diagnostics.
+def test_UnitT40_blocked_markdown_keeps_details_with_own_item(tmp_path, capsys):
+    # Given
+    summary_path = tmp_path / "summary.json"
+    candidate = {
+        "expression": "A candidate",
+        "status": "not_approved",
+        "lastFailure": [{"category": "lookup_text_missing", "detail": "A last failure"}],
+    }
+    records = {
+        "A": {"status": "blocked", "blockedReason": "lookup_text_missing", "fallbackCandidate": candidate},
+        "B": {"status": "blocked", "blockedReason": "needs_lookup_definition"},
+    }
+    usage_row = {
+        "requests": 0,
+        "retries": 0,
+        "input_tokens": 0,
+        "output_tokens": 0,
+        "cache_creation_input_tokens": 0,
+        "cache_read_input_tokens": 0,
+    }
+    usage = SimpleNamespace(
+        data={"translator": usage_row.copy(), "reviewer": usage_row.copy()},
+        cost=lambda prices: 0.0,
+    )
+    report = {
+        "status": "completed",
+        "mode": "synthetic",
+        "model": "synthetic",
+        "rulesSha256": "rules",
+        "glossarySha256": "glossary",
+        "apiItemCount": 2,
+        "batchCount": 1,
+        "maxItems": 10,
+        "maxItemsOverride": None,
+        "estimate": {"input_tokens": 0, "output_tokens": 0, "estimatedUsd": 0.0},
+        "nonAiCount": 0,
+        "luacAvailable": False,
+        "rulesManifest": [],
+    }
+
+    # When
+    write_summary(summary_path, report, records, usage, {})
+    captured = capsys.readouterr()
+
+    # Then
+    markdown = summary_path.with_suffix(".md").read_text(encoding="utf-8")
+    blocked_lines = markdown.split("### BLOCKED 項目\n\n", 1)[1].split("\n\n", 1)[0].splitlines()
+    assert blocked_lines == [
+        "- A — 缺少查詞譯文（lookup_text_missing）",
+        "  - A：未通過，僅供參考 — A candidate",
+        "    - 最後一次失敗：lookup\\_text\\_missing：A last failure",
+        "- B — 需要 lookup 定義（needs_lookup_definition）",
+    ]
+    saved_report = json.loads(summary_path.read_text(encoding="utf-8"))
+    assert [(item["unitId"], item["reason"]) for item in saved_report["blocked"]] == [
+        ("A", "lookup_text_missing"),
+        ("B", "needs_lookup_definition"),
+    ]
+    assert saved_report["blocked"][0]["fallbackCandidate"] == candidate
+    assert "fallbackCandidate" not in saved_report["blocked"][1]
+    assert captured.out == "  - A：未通過，僅供參考 — A candidate\n"
+    assert captured.err == ""

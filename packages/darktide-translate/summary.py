@@ -128,9 +128,8 @@ def write_summary(path, report, records, usage, prices):
         lines += ["", f"修正分佈：{distribution}。"]
     if blocked:
         lines += ["", "### BLOCKED 項目", ""]
-        lines.extend(f"- {markdown_text(item['unitId'])} — {BLOCK_LABELS[item['reason']]}（{item['reason']}）"
-                     for item in blocked)
         for item in blocked:
+            lines.append(f"- {markdown_text(item['unitId'])} — {BLOCK_LABELS[item['reason']]}（{item['reason']}）")
             if candidate := item.get("fallbackCandidate"):
                 diagnostic = f"  - {markdown_text(item['unitId'])}：未通過，僅供參考 — {markdown_text(candidate['expression'])}"
                 lines.append(diagnostic)
