@@ -10,6 +10,7 @@ from claude_runner.transport_anthropic import classify_error, request_arguments,
 
 
 def response(items, **kwargs):
+    kwargs.setdefault("stop_reason", "end_turn")
     return Response(text=json.dumps({"items": items}), **kwargs)
 
 
@@ -18,13 +19,49 @@ def request(client, ids=("a",)):
                        {"type": "object", "required": ["items"]}, ids)
 
 
+# Scenario: a parseable response has a non-final stop reason before a complete response.
+# Purpose: reject every non-whitelisted stop reason and retry the whole request.
+@pytest.mark.parametrize("reason", [None, "max_tokens", "refusal", "pause_turn", "tool_use", "unknown"])
+def test_UnitT01_incomplete_stop_reason_retries_valid_payload(reason):
+    payload = json.dumps({"items": [{"unitId": "a"}]})
+    transport = FakeTransport([Response(payload, stop_reason=reason), Response(payload, stop_reason="end_turn")])
+    sleeps = []
+    result = request(Client(transport, "model", {"translator": "medium"}, 100, [5], Usage(), sleeps.append))
+    assert result.items["a"]["unitId"] == "a"
+    assert len(transport.requests) == 2
+    assert sleeps == [5]
+
+
+# Scenario: a parseable response ends normally.
+# Purpose: accept both supported final stop reasons without a retry.
+@pytest.mark.parametrize("reason", ["end_turn", "stop_sequence"])
+def test_UnitT02_final_stop_reason_is_accepted(reason):
+    payload = json.dumps({"items": [{"unitId": "a"}]})
+    transport = FakeTransport([Response(payload, stop_reason=reason)])
+    assert request(Client(transport, "model", {"translator": "medium"}, 100, [], Usage())).items["a"]["unitId"] == "a"
+    assert len(transport.requests) == 1
+
+
+# Scenario: A valid payload ends with an unknown stop reason and retries are exhausted.
+# Purpose: Expose only the existing generic API error code for unsupported reasons.
+@pytest.mark.parametrize("reason", [None, "pause_turn", "tool_use", "unknown"])
+def test_UnitT03_unknown_stop_reason_uses_generic_error(reason):
+    payload = json.dumps({"items": [{"unitId": "a"}]})
+    transport = FakeTransport([Response(payload, stop_reason=reason)])
+    with pytest.raises(RetryableApiError) as error:
+        request(Client(transport, "model", {"translator": "medium"}, 100, [], Usage()))
+    assert error.value.code == "api_request_failed"
+
+
+# Scenario: A malformed or mismatched response precedes a valid response.
+# Purpose: Retry the entire response without weakening schema or unit identity checks.
 @pytest.mark.parametrize("bad", [
     response([], stop_reason="max_tokens"), response([], stop_reason="refusal"),
-    Response(text=None), response([]), response([{"unitId": "a"}, {"unitId": "a"}]),
+    Response(text=None, stop_reason="end_turn"), response([]), response([{"unitId": "a"}, {"unitId": "a"}]),
     response([{"unitId": "b"}]), response([{"unitId": "a"}, {"unitId": "b"}]),
-    Response(text="malformed"), Response(text="{}"),
+    Response(text="malformed", stop_reason="end_turn"), Response(text="{}", stop_reason="end_turn"),
 ])
-def test_4_2_and_4_8_retry_whole_response(bad):
+def test_UnitT04_invalid_payload_retries_whole_response(bad):
     transport = FakeTransport([bad, response([{"unitId": "a"}])])
     sleeps = []
     usage = Usage()

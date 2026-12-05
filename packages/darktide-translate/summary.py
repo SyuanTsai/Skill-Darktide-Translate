@@ -22,6 +22,7 @@ API_MESSAGES = {
 }
 
 BLOCK_LABELS = {
+    "lookup_text_missing": "缺少查詞譯文",
     "needs_lookup_definition": "需要 lookup 定義",
     "max_corrections_reached": "已達修正上限",
     "complex_expression": "無法安全建立 Lua 模板",
@@ -64,6 +65,8 @@ def write_summary(path, report, records, usage, prices):
             item = {"unitId": unit_id, "reason": reason}
             if record.get("details"):
                 item["details"] = record["details"]
+            if record.get("fallbackCandidate"):
+                item["fallbackCandidate"] = record["fallbackCandidate"]
             blocked.append(item)
         if record.get("termReview") or record.get("unknownTerms"):
             row = {"unitId": unit_id, "key": record["key"], "source": record["source"],
@@ -127,6 +130,15 @@ def write_summary(path, report, records, usage, prices):
         lines += ["", "### BLOCKED 項目", ""]
         lines.extend(f"- {markdown_text(item['unitId'])} — {BLOCK_LABELS[item['reason']]}（{item['reason']}）"
                      for item in blocked)
+        for item in blocked:
+            if candidate := item.get("fallbackCandidate"):
+                diagnostic = f"  - {markdown_text(item['unitId'])}：未通過，僅供參考 — {markdown_text(candidate['expression'])}"
+                lines.append(diagnostic)
+                issues = (issue if isinstance(issue, str) else f"{issue['category']}：{issue['detail']}"
+                          for issue in candidate["lastFailure"])
+                lines.append("    - 最後一次失敗：" + "、".join(map(markdown_text, issues)))
+                if report["status"] == "completed":
+                    print(diagnostic)
     if unknown_terms or term_reviews:
         lines += ["", "### 待確認術語", ""]
         for item in unknown_terms:
