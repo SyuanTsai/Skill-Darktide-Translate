@@ -49,7 +49,7 @@ JSON `termReviews` 沿用術語欄位，加 `reason` 與 `adoption`。原因可�
 
 修正次數用盡標 BLOCKED（`max_corrections_reached`），不寫 Lua 或快取。查詞缺字或文字品質修正耗盡時，可依 NEW 繁中 → OLD 繁中 → 原英文列相容的 `fallbackCandidate`，附「未通過，僅供參考」與最後失敗原因。只供 JSON／Markdown 摘要及正常 BLOCKED 執行記錄查閱，禁止採用為核准譯文。同一綁定續跑不重送終止 BLOCKED 項。v0.7.0 已核准的回退紀錄通過相容性驗證可續用，且不回溯改寫。仍檢查 Lua、格式參數、遊戲字串引用、佔位符、色碼與換行等結構。
 
-英文原文無外層雙引號時，審查前移除整段譯文多餘的外層雙引號。採用時記入 JSON 摘要的 `warnings`，含 `unitId` 和 `code: "unexpected_outer_double_quotes"`。
+英文原文無外層雙引號時，審查前移除整段譯文多餘的外層雙引號。採用時在 JSON 摘要的 `warnings` 陣列加入一筆，含 `unitId` 和 `code: "unexpected_outer_double_quotes"`。
 
 快取鍵含 NEW 英文、OLD 英文、OLD 繁中、NEW 繁中候選的 raw 值（缺項為 JSON null）、規則 SHA、詞彙表 SHA、模式及請求模型 ID。舊格式快取自然失效。只快取審查通過且翻譯、審查回應模型均相符的結果。以 PATH 中的 `luac -p` 或 LuaJIT 編譯檢查運算式。兩者皆缺時記 `luacAvailable: false` 於摘要，改由內建解析器驗證。
 
