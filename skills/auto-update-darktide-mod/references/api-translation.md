@@ -29,7 +29,7 @@ python packages/darktide-translate/darktide_translate.py run
   [--gameplay-context <context.json>] [--max-items N] [--dry-run]
 ```
 
-上例為單一指令，預設 `update`，修訂須明訂 `--mode improve`。正式憑證取自 `ANTHROPIC_API_KEY`。預演讀取工作集、狀態及快取，建立分批與詞彙切片，將估算寫入 JSON 與同目錄同名 Markdown 摘要。費用按版本化價格表換算，以 Console 帳單為準。
+上例為單一指令，預設 `update`，修訂須明訂 `--mode improve`。正式呼叫由環境變數 `ANTHROPIC_API_KEY` 取用憑證。預演讀取工作集、狀態及快取，建立分批與詞彙切片，將估算寫入 JSON 與同目錄同名 Markdown 摘要。費用按版本化價格表換算，以 Console 帳單為準。
 
 | 結束碼 | 意義 |
 | --- | --- |
