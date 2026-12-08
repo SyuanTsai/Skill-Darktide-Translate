@@ -102,6 +102,23 @@ Describe 'Loadout Phase A：靜態單元層（無 runtime 證明）' {
         $blocked = @($doc.units | Where-Object blockedReason -CEQ 'unsupported_generated_localization_call')
         ($blocked.key | Sort-Object -CaseSensitive) -join "`n" | Should -BeExactly ((Get-LoadoutConditionalKeys) -join "`n")
     }
+    # Scenario：Given 主檔第一個敘述是未加 guard 的自身 get_mod，When 取得執行身分，Then 只在精確形狀下回傳字面名稱。
+    # Purpose：DMF 會先建立 MOD 再載入其 localization；其他位置、被宣告或改寫的 get_mod、非字面名稱都不得取得身分。
+    It 'UnitT47_未加guard自身get_mod執行身分 <Name>' -ForEach @(
+        @{Name='第一個敘述'; Source="local mod = get_mod(`"LoadoutMonitor`")`nmod.lid = `"en`"`nreturn {}"; Expected='LoadoutMonitor'}
+        @{Name='既有guard形狀'; Source="local mod = get_mod(`"Guarded`")`nif not mod then return end`nreturn {}"; Expected='Guarded'}
+        @{Name='非第一個敘述'; Source="local x = 1`nlocal mod = get_mod(`"LoadoutMonitor`")`nreturn {}"; Expected=$null}
+        @{Name='get_mod被宣告'; Source="local mod = get_mod(`"LoadoutMonitor`")`nlocal get_mod = nil`nreturn {}"; Expected=$null}
+        @{Name='get_mod被改寫'; Source="local mod = get_mod(`"LoadoutMonitor`")`nget_mod = nil`nreturn {}"; Expected=$null}
+        @{Name='get_mod函式宣告'; Source="local mod = get_mod(`"LoadoutMonitor`")`nfunction get_mod() end`nreturn {}"; Expected=$null}
+        @{Name='非字面名稱'; Source="local mod = get_mod(name)`nreturn {}"; Expected=$null}
+        @{Name='綁定名不是mod'; Source="local m = get_mod(`"LoadoutMonitor`")`nreturn {}"; Expected=$null}
+    ) {
+        $actual = Get-LuaExecutionSelfModIdentity $Source # When
+        # Then：身分以 UTF-8 位元組十六進位編碼，與既有 guard 形狀一致。
+        $expectedIdentity = if ($null -ne $Expected) { [Convert]::ToHexString([Text.Encoding]::UTF8.GetBytes($Expected)) }
+        $actual | Should -BeExactly $expectedIdentity
+    }
     # Scenario：Given 三類純字串 sidecar，When 經既有 sidecar parser，Then 僅有精確三鍵。
     # Purpose：以現有入口驗證封閉 lookup 映射，不宣稱已解析原包 datalookup 相依檔。
     It 'UnitT50_純資料sidecar僅映射精確三生成點' {

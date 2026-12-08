@@ -649,15 +649,22 @@ local function run()
             return execute(sideloads[path])
         end)),
     }
+    -- Guest-owned MOD fields: only identifier-shaped string keys that are not
+    -- driver methods, and only after the guest wrote them. Unwritten reads fail.
+    local modFields = {}
     mod = setmetatable({}, { __metatable = false,
         __index = registerInternalFunction(function(_, k)
             checkProxyArguments(k)
             if modValues[k] ~= nil then return modValues[k] end
+            if type(k) == "string" and modFields[k] ~= nil then return modFields[k] end
             fail("execution_unsupported_call", "mod:" .. tostring(k))
         end),
         __newindex = registerInternalFunction(function(_, k, v)
             checkProxyArguments(k, v)
-            fail("execution_global_write", "mod:" .. tostring(k))
+            if type(k) ~= "string" or modValues[k] ~= nil or v == nil or not k:match("^[A-Za-z_][A-Za-z0-9_]*$") then
+                fail("execution_global_write", "mod:" .. tostring(k))
+            end
+            modFields[k] = v
         end) })
     local wrapGameFunction, copyGameModuleValue, isCallTimePure
     local function gameChildPath(path, key)

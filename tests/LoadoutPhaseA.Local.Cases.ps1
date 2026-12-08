@@ -41,6 +41,30 @@ Describe 'Loadout Phase A：受管runtime工作集' -Tag 'RuntimeWorkset' {
         # 明確可選、沒有 double；沒有已驗 runtime 就不啟動此模式。
         if (-not $LuaJitPath -or -not $LuaJitReceiptPath) { throw 'RuntimeWorkset 必須提供既有 receipt-bound LuaJIT；不得用 fake runtime 或 skip。' }
         . (Join-Path $PSScriptRoot 'TestSupport.ps1')
+        Import-Module (Join-Path $scripts 'LuaLocalizationExecution.psm1') -Force
+    }
+    # Scenario：Given 未加 guard 的自身 get_mod 與 MOD 欄位寫入，When 受管 LuaJIT 執行，Then 只有精確合法形狀成功。
+    # Purpose：記錄型 MOD 物件只接受 guest 自寫、識別字形狀、非 driver 方法的欄位；未寫入的讀取與其他 MOD 仍失敗。
+    It 'RuntimeT10_記錄型mod欄位與自身get_mod <Name>' -ForEach @(
+        @{Name='寫入後讀回'; Body="mod.lid = `"en`"`nmod.f = function(x) return x end`nlocal v = mod.f(mod.lid)"; Failure=$null}
+        @{Name='寫入driver方法'; Body="mod.io_dofile = 1"; Failure='execution_global_write:mod:io_dofile'}
+        @{Name='讀取未寫入欄位'; Body="local v = mod.version"; Failure='execution_unsupported_call:mod:version'}
+        @{Name='非字串鍵'; Body="mod[1] = 2"; Failure='execution_global_write:mod:1'}
+        @{Name='非識別字鍵'; Body="mod[`"a-b`"] = 2"; Failure='execution_global_write:mod:a-b'}
+        @{Name='寫入nil'; Body="mod.x = nil"; Failure='execution_global_write:mod:x'}
+        @{Name='其他MOD'; Body="local other = get_mod(`"Other`")"; Failure='execution_unsupported_call:get_mod:Other'}
+    ) {
+        $source = "local mod = get_mod(`"LoadoutMonitor`")`n$Body`nreturn {`n`ttitle = {`n`t`ten = `"Title`",`n`t},`n}`n"
+        $run = Invoke-LuaLocalizationExecution -Bytes ([Text.Encoding]::UTF8.GetBytes($source)) -LuaJitPath $LuaJitPath -LuaJitReceiptPath $LuaJitReceiptPath
+        if ($null -eq $Failure) {
+            @($run.blockers).Count | Should -Be 0
+            $run.succeeded | Should -BeTrue
+            $run.outputSha256 | Should -Match '^[a-f0-9]{64}$'
+            ($run.output | ConvertTo-Json -Depth 20 -Compress) | Should -Match '"title'
+        } else {
+            $run.succeeded | Should -BeFalse
+            (@($run.blockers | ForEach-Object { "$($_.code):$($_.key)" }) -join "`n") | Should -BeExactly $Failure
+        }
     }
     # Scenario：Given NEW myl_nt 及四種兩側 sidecar 狀態，When 真工作集執行，Then 僅雙缺可排除條件鍵。
     # Purpose：保留 runtime 版本的同一入口驗收預期；本機缺 runtime 時明列未執行。

@@ -4294,9 +4294,25 @@ function Get-LuaExecutionProvenValue([string] $Expression) {
 function Get-LuaExecutionSelfModIdentity {
     param([AllowEmptyString()][string] $Text)
     if (-not $Text.Contains('get_mod', [StringComparison]::Ordinal)) { return }
+    $tokens = @(Get-LuaTokens $Text)
     # Use the scanner's guarded prelude even when execution handles the remaining statements.
-    $shape = Get-LuaReturnTableShape -Tokens @(Get-LuaTokens $Text) -FindSelfGuard
-    $shape.selfGuardTarget
+    $shape = Get-LuaReturnTableShape -Tokens $tokens -FindSelfGuard
+    if ($null -ne $shape.selfGuardTarget) { return $shape.selfGuardTarget }
+    # DMF loads a mod's own localization after creating that mod, so an unguarded
+    # self lookup is accepted only as the chunk's very first statement, with a
+    # literal name and a get_mod that is never declared or assigned in the chunk.
+    # The driver still returns the MOD stub only for this exact name.
+    if ($tokens.Count -lt 8 -or $tokens[5].type -cne 'string' -or
+        -not (Test-LuaExactTokens $tokens 0 6 ('local mod = get_mod ( ' + $tokens[5].text + ' )')) -or
+        -not (Test-LuaTableStatementBoundary $tokens 6)) { return }
+    for ($i = 1; $i -lt $tokens.Count; $i++) {
+        if ($tokens[$i].type -cne 'identifier' -or $tokens[$i].text -cne 'get_mod') { continue }
+        if ($tokens[$i - 1].text -cin @('.', ':')) { continue }
+        if ($tokens[$i - 1].text -cin @('local', 'function', ',', 'for') -or
+            ($i + 1 -lt $tokens.Count -and $tokens[$i + 1].text -cin @('=', ','))) { return }
+    }
+    # Same byte identity encoding as the guarded prelude's getModTarget.
+    try { ConvertFrom-LuaKeyString $tokens[5].text -AsByteIdentity } catch { return }
 }
 
 function Find-LuaSymbolObservationToken {
