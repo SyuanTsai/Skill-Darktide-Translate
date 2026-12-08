@@ -15,11 +15,11 @@ Skill 提供 Schema 15 API 翻譯資產，以及產生、套用工作集和驗�
 
 ## 執行
 
-Python 轉接器的 repo 路徑是 `packages/darktide-translate/darktide_translate.py`。它不隨 Skill 安裝，只能從 repo 原始碼工作樹或 GitHub Actions 執行。在 repo 根目錄以已備妥的 Python 3.11+ 環境執行，轉接器會載入同 repo 的 `packages/claude-runner`。
+在 repo 根目錄以已備妥的 Python 3.11+ 執行 `packages/darktide-translate/darktide_translate.py`，載入同 repo 的 `packages/claude-runner`。轉接器不隨 Skill 安裝，僅能在 repo 原始碼工作樹或 GitHub Actions 執行。
 
-Codex 或 Claude 都可從同一個原始碼工作樹呼叫下列 CLI。請使用與轉接器同版本的 PowerShell 套件產生工作集，並在執行後接續 `localization`，由現有流程套用工作集與驗證收據。
+Codex 與 Claude 皆可從同一原始碼工作樹呼叫此 CLI。用同版本 PowerShell 套件產生工作集，執行後接續 `localization` 套用工作集並驗證收據。
 
-轉接器處理 ready 的 Schema 15 工作集中同時為 `AI_REQUIRED` 與 `pending` 的項目。它會先驗證工作集綁定，再讀取狀態及快取。通過結構檢查與獨立語意審查的項目才會回填。
+轉接器先驗證 ready 的 Schema 15 工作集綁定，再讀狀態及快取。僅處理同為 `AI_REQUIRED` 與 `pending` 的項目，通過結構檢查與獨立語意審查才回填。
 
 ```text
 python packages/darktide-translate/darktide_translate.py run
@@ -29,7 +29,7 @@ python packages/darktide-translate/darktide_translate.py run
   [--gameplay-context <context.json>] [--max-items N] [--dry-run]
 ```
 
-上例各行是同一指令。預設 `update`，修訂時明確使用 `--mode improve`。正式呼叫的憑證由環境變數 `ANTHROPIC_API_KEY` 提供。預演會讀工作集、狀態和快取，建立分批及詞彙切片並輸出估算，寫入 JSON 與相鄰的同名 Markdown 摘要。費用估算依版本化價格表換算，以 Console 帳單為準。
+上例為單一指令，預設 `update`，修訂須明訂 `--mode improve`。正式呼叫由環境變數 `ANTHROPIC_API_KEY` 取用憑證。預演讀取工作集、狀態及快取，建立分批與詞彙切片，將估算寫入 JSON 與同目錄同名 Markdown 摘要。費用按版本化價格表換算，以 Console 帳單為準。
 
 | 結束碼 | 意義 |
 | --- | --- |
@@ -39,23 +39,23 @@ python packages/darktide-translate/darktide_translate.py run
 | 4 | 工作集、綁定、狀態、設定或路徑不符。 |
 | 5 | 正式呼叫缺少環境憑證。 |
 
-狀態檔、快取與兩種摘要放於 run 目錄。每個工作集由同一個翻譯程序處理。狀態的 `worksetSha256` 採用工作集內的 `immutableContractSha256`，回填後可接續。API 中斷時已通過的項目會回填，當批的 `api_failed` 項可重試。其他 BLOCKED 項會保留原工作集狀態，並在摘要標示原因。
+每個工作集由同一翻譯程序處理，狀態檔、快取及兩種摘要皆放 run 目錄。狀態的 `worksetSha256` 採工作集 `immutableContractSha256`，回填後可接續。API 中斷仍回填已通過項，當批 `api_failed` 可重試。其他 BLOCKED 項保留原工作集狀態，摘要列原因。
 
-有待確認術語的譯文照常進行結構檢查與獨立審查。JSON 摘要的頂層 `unknownTerms` 是已採用譯文的彙整陣列，無項目時為 `[]`。每筆包含字串欄位 `unitId`、`key`、`source`、`translation`，以及字串陣列 `terms`。`source` 是工作集的 NEW 英文 Lua 表達式，`translation` 是回填的臺灣繁中 Lua 表達式。Markdown 摘要在「待確認術語」列出 key 與詞清單。
+含待確認術語的譯文仍須通過結構檢查與獨立審查才可採用。JSON 頂層 `unknownTerms` 彙整已採用譯文，無項目為 `[]`。每筆含字串 `unitId`、`key`、`source`（工作集的 NEW 英文 Lua 表達式）、`translation`（回填的臺灣繁中 Lua 表達式）及字串陣列 `terms`。Markdown 的「待確認術語」列 key 與詞清單。
 
-`needsLookupDefinition` 標記的譯文通過結構檢查及審查後照常採用。若查詞時無可用譯文，先採結構相容的 NEW 繁中，再查 OLD 繁中，最後以原始英文運算式回填。無法安全模板化且已驗證語法的運算式會記為 `reviewStatus: preserved`，並維持 `suggestedZhTwExpression: null`。Apply 和 Receipt 保留該筆 NEW 欄位的原始位元組。
+`needsLookupDefinition` 譯文通過結構檢查及審查即採用。查詞無可用譯文則標 BLOCKED（`lookup_text_missing`），不回填工作集或寫入快取。已驗證語法但無法安全模板化的運算式記 `reviewStatus: preserved`、`suggestedZhTwExpression: null`，由 Apply 和 Receipt 保留該筆 NEW 欄位的原始位元組。
 
-JSON 摘要的 `termReviews` 沿用術語欄位，另含 `reason` 及 `adoption`。原因可為 `needs_lookup_definition`、`max_corrections_reached` 或 `complex_expression`，`translation` 記載實際採用或保留的 Lua 值。Markdown 摘要在「待確認術語」列出原因、待確認詞及採用值。
+JSON `termReviews` 沿用術語欄位，加 `reason` 與 `adoption`。原因可為 `needs_lookup_definition`、`max_corrections_reached` 或 `complex_expression`，`translation` 記實際採用或保留的 Lua 值。Markdown 的「待確認術語」列原因、待確認詞及採用值。
 
-修正次數用盡且最後只剩文字品質問題（如語意、數值或術語）時，沿用相同的回退順序。回退項不進入翻譯快取，並以 `max_corrections_reached` 和 `lastFailure` 記錄最後的檢查代碼或審查意見。已保存且綁定相同工作集的文字問題可直接回退。Lua、格式參數、遊戲字串引用、佔位符、色碼與換行等結構檢查仍然適用。
+修正次數用盡標 BLOCKED（`max_corrections_reached`），不寫 Lua 或快取。查詞缺字或文字品質修正耗盡時，可依 NEW 繁中 → OLD 繁中 → 原英文列相容的 `fallbackCandidate`，附「未通過，僅供參考」與最後失敗原因。只供 JSON／Markdown 摘要及正常 BLOCKED 執行記錄查閱，禁止採用為核准譯文。同一綁定續跑不重送終止 BLOCKED 項。v0.7.0 已核准的回退紀錄通過相容性驗證可續用，且不回溯改寫。仍檢查 Lua、格式參數、遊戲字串引用、佔位符、色碼與換行等結構。
 
-若英文原文沒有外層雙引號，轉接器會在審查前移除整段譯文多餘的外層雙引號。採用這筆譯文時，JSON 摘要的 `warnings` 陣列會記錄 `unitId` 和 `code: "unexpected_outer_double_quotes"`。
+英文原文無外層雙引號時，審查前移除整段譯文多餘的外層雙引號。採用時在 JSON 摘要的 `warnings` 陣列加入一筆，含 `unitId` 和 `code: "unexpected_outer_double_quotes"`。
 
-快取鍵包含 NEW 英文、OLD 英文、OLD 繁中、NEW 繁中候選的 raw 值（缺少時為 JSON null），以及規則 SHA、詞彙表 SHA、模式與請求模型 ID。舊格式的快取會自然失效。已審查通過且翻譯及審查回應模型均相符的結果才會寫入。轉接器使用 PATH 中的 `luac -p` 或 LuaJIT 編譯檢查運算式。兩者皆缺少時，摘要記錄 `luacAvailable: false`，運算式由內建解析器驗證。
+快取鍵含 NEW 英文、OLD 英文、OLD 繁中、NEW 繁中候選的 raw 值（缺項為 JSON null）、規則 SHA、詞彙表 SHA、模式及請求模型 ID。舊格式快取自然失效。只快取審查通過且翻譯、審查回應模型均相符的結果。以 PATH 中的 `luac -p` 或 LuaJIT 編譯檢查運算式。兩者皆缺時記 `luacAvailable: false` 於摘要，改由內建解析器驗證。
 
 ## 提供遊戲脈絡
 
-Mods 端在有待審單元需要程式碼才能確認語意時，產生獨立的 JSON 並傳給 `run --gameplay-context`。從工作集複製該筆的完整 `unitId` 和 `key`。選用已核實代表該次候選內容的 Mods commit 或 tree，並確保 Git 物件已在 `--mods-root` 本機可讀。標準壓縮檔更新流程可能沒有對應的上游 Git 物件，Mods 端可用候選檔案的原始位元組建立本機 Git tree，並在 tree 內使用完整的 Mods 儲存庫相對路徑。若直接使用既有 commit，先核對其 localization 和相關 runtime 與候選內容相同。工作集仍使用原有的產生、回填和套用格式。
+待審單元須靠程式碼確認語意時，Mods 另建 JSON 傳給 `run --gameplay-context`，照錄工作集完整 `unitId`、`key`。候選須由已核實的 Mods commit 或 tree 代表，物件須在 `--mods-root` 本機可讀。標準壓縮檔更新可能無上游 Git 物件，可用候選原始位元組建本機 tree，內含完整 Mods repo 相對路徑。用既有 commit 時先核對 localization 及相關 runtime 與候選一致。工作集產生、回填及套用沿用原格式。
 
 ```json
 {
@@ -73,19 +73,19 @@ Mods 端在有待審單元需要程式碼才能確認語意時，產生獨立的
 }
 ```
 
-行號從 1 開始，包含起迄行。以核實的 Git 物件為準填寫上述路徑。轉接器比對 localization blob 的 SHA-256 與工作集 `new.sha256`，再依單元的 byte span 核對 NEW 英文原始運算式。每筆最多 4 段，合計最多 120 行、8 KiB。只接受工作集所選 MOD 子樹內的普通 Lua 檔。MOD 根目錄格式為 `Warhammer 40,000 DARKTIDE/mods/<name>` 或舊版的 `mods/<name>`。摘錄須取自 runtime 檔、互不重疊，且保留檔案中未擷取的行。轉接器從本機 Git 讀取每個最多 1 MiB 的 blob。JSON 檔上限為 256 KiB，內容只需版本、候選 OID、localization 路徑、單元識別及行號範圍。
+路徑依核實的 Git 物件，行號從 1 起、含起迄。轉接器以 localization blob 的 SHA-256 核對工作集 `new.sha256`，再按單元 byte span 核對 NEW 英文原始運算式。每筆最多 4 段，合計最多 120 行、8 KiB。只接受工作集所選 MOD 子樹內的普通 Lua 檔。MOD 根目錄為 `Warhammer 40,000 DARKTIDE/mods/<name>` 或舊版 `mods/<name>`。摘錄限 runtime 檔、互不重疊，保留檔案未擷取的行。本機 Git blob 各限 1 MiB。JSON 限 256 KiB，只需版本、候選 OID、localization 路徑、單元識別及行號範圍。
 
 ChatBlock #379 的來源是 Mods main `d4377f7af97c3aacd7eac66c5d2feddda765943f`，配合該版本的 tooltip 和 `ChatBlock.lua` 第 20–127 行。審查時應核對 `focus_lost()`、`ranged_reload_active()`、`auto_melee_swap_on_blocked(blocked)` 和 `HumanGameplay._input_active` hook。若裝填完成前關閉聊天、選單或 Steam 內嵌介面，或切回遊戲視窗，恢復角色操控會清除擱置的切換並保留遠程武器。若裝填完成時操控仍受阻，才會切換至近戰武器。接入 Mods 流程時，請從當次候選版本重新核對路徑與行號。
 
-ChatBlock 的該筆 tooltip，以及脈絡檔列出的單元，都需要有效證據。缺少證據、候選來源或範圍驗證失敗、或 reviewer 判定證據不足時，該筆維持 pending。摘要分別顯示 `gameplay_context_missing`、`gameplay_context_invalid` 或 `gameplay_context_insufficient`。Reviewer 也能對其他確實依賴遊戲行為的單元回報證據不足。脈絡檔的整體格式錯誤或含未知單元時，命令結束碼為 4。
+ChatBlock 該筆 tooltip 與脈絡檔所列單元須有有效證據。缺證據時維持 pending，摘要記 `gameplay_context_missing`。候選來源或範圍驗證失敗、reviewer 判定證據不足也維持 pending，分別記 `gameplay_context_invalid`、`gameplay_context_insufficient`。其他確實依賴遊戲行為的單元，reviewer 也可回報證據不足。脈絡檔整體格式錯誤或含未知單元，結束碼為 4。
 
-需要遊戲脈絡的單元必須通過審查才會回填。查詞無可用譯文或修正次數用盡時，即使沿用同一狀態檔重跑，也不採用文字回退。
+須提供遊戲脈絡的單元通過審查才回填。查詞無可用譯文或修正耗盡時禁止文字回退，即使沿用同一狀態檔重跑。
 
-摘錄只送入對應單元的 reviewer 請求。狀態及快取以驗證後的脈絡雜湊綁定審查結果。更正證據後，以新的 `--state` 路徑重跑。若要重新審查已回填的項目，使用含該筆 pending 單元的原始工作集。既有的規則綁定仍適用。若未完成的工作集綁定了舊版 reviewer 資產，以現行規則另行產生工作集並保留歷史檔案。
+摘錄只送對應單元的 reviewer 請求，狀態及快取以通過驗證的脈絡雜湊綁定審查結果。更正證據後用新 `--state` 路徑重跑。重審已回填項目則用含該筆 pending 單元的原始工作集。既有規則綁定照用。未完成的工作集若綁定舊 reviewer 資產，用現行規則另建工作集並保留歷史檔。
 
 ## 安全檢查
 
-PowerShell 在套用工作集與驗證收據時比對完整的 Lua token 序列、格式規格的內容與順序，以及遊戲字串引用。資料欄位越界、結構變動、引用變動與收據不一致都會停止套用或驗證。Mods 編排器在發布前另對候選檔執行 LuaJIT 語法檢查。
+PowerShell 套用工作集與驗證收據時，比對完整 Lua token 序列、格式規格內容與順序、遊戲字串引用。欄位越界、結構或引用變動、收據不一致即停止套用或驗證。Mods 編排器發布前另對候選檔做 LuaJIT 語法檢查。
 
 ## 工作集綁定契約
 

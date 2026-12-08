@@ -47,10 +47,11 @@ def process_batch(items, progress, model, max_corrections, callbacks):
             step.feedback = feedback
             exhausted = step.corrections >= max_corrections
             fallback = callbacks.fallback(unit_id, value, feedback, exhausted) if callbacks.fallback else None
-            if fallback is not None:
+            if feedback == ["lookup_text_missing"] or exhausted:
+                reason = "lookup_text_missing" if feedback == ["lookup_text_missing"] else "max_corrections_reached"
+                callbacks.finish(unit_id, step, reason, value=fallback)
+            elif fallback is not None:
                 callbacks.finish(unit_id, step, None, value=fallback)
-            elif exhausted:
-                callbacks.finish(unit_id, step, "max_corrections_reached")
             else:
                 step.corrections += 1
                 retry.append(unit_id)
