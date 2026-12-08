@@ -57,7 +57,7 @@ Describe 'Loadout Phase A：受管runtime工作集' -Tag 'RuntimeWorkset' {
         $source = "local mod = get_mod(`"LoadoutMonitor`")`n$Body`nreturn {`n`ttitle = {`n`t`ten = `"Title`",`n`t},`n}`n"
         $run = Invoke-LuaLocalizationExecution -Bytes ([Text.Encoding]::UTF8.GetBytes($source)) -LuaJitPath $LuaJitPath -LuaJitReceiptPath $LuaJitReceiptPath
         if ($null -eq $Failure) {
-            @($run.blockers).Count | Should -Be 0
+            (@($run.blockers | ForEach-Object { "$($_.code):$($_.key)" }) -join "`n") | Should -BeExactly ''
             $run.succeeded | Should -BeTrue
             $run.outputSha256 | Should -Match '^[a-f0-9]{64}$'
             ($run.output | ConvertTo-Json -Depth 20 -Compress) | Should -Match '"title'
