@@ -3209,7 +3209,9 @@ end
         $afterOpenStart = $openStart + $readOnlyOpen.Count
         if (-not $end -or $afterOpenStart -gt $end -or
             -not (Test-LuaExactTokens $tokens $start ($openStart - 1) ($beforeOpen.Replace('SIDECAR_PATH', $pathToken))) -or
-            -not (Test-LuaExactTokens $tokens $afterOpenStart $end $afterOpen)) { continue }
+            # Only the historical `my_nt` guard and the upstream-corrected `myl_nt` guard are accepted.
+            -not ((Test-LuaExactTokens $tokens $afterOpenStart $end $afterOpen) -or
+                (Test-LuaExactTokens $tokens $afterOpenStart $end $afterOpen.Replace('if my_nt then', 'if myl_nt then')))) { continue }
 
         $matchesReadOnlyOpen = $true
         for ($offset = 0; $offset -lt $readOnlyOpen.Count; $offset++) {
