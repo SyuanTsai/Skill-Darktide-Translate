@@ -1,0 +1,135 @@
+# SPDX-FileCopyrightText: 2026 SyuanTsai
+# SPDX-License-Identifier: Apache-2.0
+#requires -Version 7.0
+param([Parameter(Mandatory)][string] $InputRoot, [string] $LuaJitPath, [string] $LuaJitReceiptPath)
+# 本機入口 Invoke-LoadoutPhaseA.ps1；刻意不使用 *.Tests.ps1，避免依賴私有原包的 consumer gate。
+BeforeAll {
+    $scripts = Join-Path $PSScriptRoot '../skills/auto-update-darktide-mod/scripts'
+    Import-Module (Join-Path $scripts 'LuaLocalizationScanner.psm1') -Force
+    Import-Module (Join-Path $scripts 'LocalizationCoverage.psm1') -Force
+    . (Join-Path $PSScriptRoot 'LoadoutPhaseA.Support.ps1')
+    function Read-ArchiveMember([string] $Archive, [string] $Member) {
+        $start = [Diagnostics.ProcessStartInfo]::new('tar')
+        $start.UseShellExecute = $false
+        $start.RedirectStandardOutput = $true
+        $start.RedirectStandardError = $true
+        foreach ($arg in @('-xOf', $Archive, $Member)) { $start.ArgumentList.Add($arg) }
+        $p = [Diagnostics.Process]::new()
+        $memory = [IO.MemoryStream]::new()
+        try {
+            $p.StartInfo = $start
+            $null = $p.Start()
+            $err = $p.StandardError.ReadToEndAsync()
+            $p.StandardOutput.BaseStream.CopyTo($memory)
+            $p.WaitForExit()
+            if ($p.ExitCode) { throw "tar 成員讀取失敗：$($err.GetAwaiter().GetResult())" }
+            ,$memory.ToArray()
+        } finally { $memory.Dispose(); $p.Dispose() }
+    }
+    function Get-OriginalArchive([string] $Side) {
+        $name = if ($Side -ceq 'old') { '8444-1.9.6.rar' } else { '10189-1.9.7.rar' }
+        $path = Join-Path $InputRoot "$Side/$name"
+        if (-not (Test-Path -LiteralPath $path -PathType Leaf)) { throw "缺少必需原包：$path；不得 skip 或視為通過。" }
+        $sha = if ($Side -ceq 'old') { '4d1cc042c3baf8295a85162a7b692386e3ebc45313ec8297e85f178e28133cc7' } else { '0a61c7900e2716df1dc84c51eb47b2d2d7d1705af430786d7b3f0ff506ee07a8' }
+        if ((Get-FileHash -LiteralPath $path -Algorithm SHA256).Hash.ToLowerInvariant() -cne $sha) { throw "原包 SHA256 不符：$Side" }
+        $path
+    }
+}
+
+Describe 'Loadout Phase A：受管runtime工作集' -Tag 'RuntimeWorkset' {
+    BeforeAll {
+        # 明確可選、沒有 double；沒有已驗 runtime 就不啟動此模式。
+        if (-not $LuaJitPath -or -not $LuaJitReceiptPath) { throw 'RuntimeWorkset 必須提供既有 receipt-bound LuaJIT；不得用 fake runtime 或 skip。' }
+        . (Join-Path $PSScriptRoot 'TestSupport.ps1')
+    }
+    # Scenario：Given NEW myl_nt 及四種兩側 sidecar 狀態，When 真工作集執行，Then 僅雙缺可排除條件鍵。
+    # Purpose：保留 runtime 版本的同一入口驗收預期；本機缺 runtime 時明列未執行。
+    It 'InterT80_NEW受管runtime雙側缺檔決策 <Name>' -ForEach @(
+        @{Name='雙缺'; OldPresent=$false; NewPresent=$false; Absent=$true}
+        @{Name='只有OLD有'; OldPresent=$true; NewPresent=$false; Absent=$false}
+        @{Name='只有NEW有'; OldPresent=$false; NewPresent=$true; Absent=$false}
+        @{Name='雙有'; OldPresent=$true; NewPresent=$true; Absent=$false}
+    ) {
+        $f = New-LoadoutWorksetFixture -Root (Join-Path $TestDrive ([guid]::NewGuid().ToString('N'))) -OldPresent $OldPresent -NewPresent $NewPresent -NewShape
+        $null = & (Join-Path $scripts 'New-LocalizationWorkset.ps1') @f -LuaJitPath $LuaJitPath -LuaJitReceiptPath $LuaJitReceiptPath -PassThru
+        $workset = Get-Content -LiteralPath $f.OutputPath -Raw | ConvertFrom-Json -AsHashtable
+        Assert-LoadoutWorksetAbsenceDecision -Workset $workset -Absent $Absent
+        foreach ($side in @('old','new')) {
+            $workset[$side].coverage['executionFailure'] | Should -BeNullOrEmpty
+            $workset[$side].coverage.executionProof.driverSha256 | Should -Match '^[a-f0-9]{64}$'
+        }
+    }
+}
+Describe 'Loadout Phase A：真原包來源' -Tag 'Sources' {
+    # Scenario：Given 固定 OLD 或 NEW 原包，When 獨立校驗，Then 大小、兩雜湊及全部成員精確相符。
+    # Purpose：不依賴其他測試先執行，防止替代包、旁系 localization 或 lookup 替換。
+    foreach ($archiveCase in @(
+        @{Side='old'; Size=26130; Md5='cf64316164ce9489d59ac70bdd8958fd'}
+        @{Side='new'; Size=27897; Md5='b5921f7cf5d355c1194226b8c011a5fd'}
+    )) {
+    # Scenario：Given 指定單一版本，When 獨立啟動此案例，Then 自行驗明雜湊及完整成員。
+    # Purpose：在 discovery 使用具體版本名，支援 Pester FullName 單案篩選。
+    It "InterT10_原包雜湊與精確成員 $($archiveCase.Side)" -ForEach @($archiveCase) {
+        $path = Get-OriginalArchive $Side # Given（每案都校驗 SHA256）
+        $members = @(& tar -tf $path) # When
+        $LASTEXITCODE | Should -Be 0 # Then
+        (Get-Item -LiteralPath $path).Length | Should -Be $Size
+        (Get-FileHash -LiteralPath $path -Algorithm MD5).Hash.ToLowerInvariant() | Should -BeExactly $Md5
+        $base = 'LoadoutMonitor/scripts/mods/LoadoutMonitor'
+        $expected = @('LoadoutMonitor/LoadoutMonitor.mod', 'LoadoutMonitor', 'LoadoutMonitor/scripts', 'LoadoutMonitor/scripts/mods', $base)
+        foreach ($suffix in @('', '_data', '_localization', '_lookup', '_groupfinder', '_lobby', '_scoreboard', '_team_talent', '_hub')) {
+            $expected += "$base/LoadoutMonitor$suffix.lua"
+        }
+        if ($Side -ceq 'new') { $expected += "$base/LoadoutMonitor_Replays.lua" }
+        ($members | Sort-Object -CaseSensitive) -join "`n" | Should -BeExactly (($expected | Sort-Object -CaseSensitive) -join "`n")
+        # 精確 lookup 成員可讀；封存包 SHA 綁定其 bytes，無 datalookup runtime 相等的主張。
+        $lookup = Read-ArchiveMember $path "$base/LoadoutMonitor_lookup.lua"
+        $lookup.Length | Should -BeGreaterThan 0
+    }
+    }
+}
+Describe 'Loadout Phase A：固定歷史重現' -Tag 'Historical' {
+    BeforeAll {
+        $baseline = Assert-LoadoutHistoricalBaseline -RepositoryRoot (Split-Path -Parent $PSScriptRoot)
+        Write-Information ($baseline | ConvertTo-Json -Compress) -InformationAction Continue
+    }
+    # Scenario：Given 各自驗雜湊的真原包，When 無 compiler double 掃描真 bytes，Then 三個同名阻擋皆存在。
+    # Purpose：重現正式 scanner 根因；LuaJIT 缺失只記錄，從不拿它充當目標 Red。
+    foreach ($case in @(@{Side='old'; Count=254}, @{Side='new'; Count=266})) {
+    # Scenario：Given 完整固定基線及具名原包，When 單獨掃描，Then 重現歷史單元與 blocker。
+    # Purpose：只在完整基線內容符合時鎖定舊行為，且可按版本單選。
+    It "InterT20_歷史真原包三個同名scan阻擋 $($case.Side)" -ForEach @($case) {
+        $path = Get-OriginalArchive $Side # Given
+        $bytes = Read-ArchiveMember $path 'LoadoutMonitor/scripts/mods/LoadoutMonitor/LoadoutMonitor_localization.lua'
+        $doc = Get-LuaLocalizationDocument -Bytes $bytes -SourceId "loadout-original-$Side" # When
+        $coverage = Get-LocalizationSourceCoverage -Document $doc
+        # Then
+        $doc.units.Count | Should -Be $Count
+        $blocks = @($coverage.blockedUnits | Where-Object reason -CEQ 'unsupported_generated_localization_call')
+        $blocks.Count | Should -Be 3
+        ($blocks.key | Sort-Object -CaseSensitive) -join "`n" | Should -BeExactly (@(
+            'generate_translation(my_lid.common,nil,nil,lid)',
+            'generate_translation(my_lid.notable,"highlight_",nil,lid)',
+            'generate_translation(my_lid.talents,"def_",nil,lid)'
+        ) -join "`n")
+        $coverage.keyPathsProven | Should -BeFalse
+        Write-Information ("{0}: documentBlockedReasons={1}" -f $Side, ($doc.documentBlockedReasons -join ',')) -InformationAction Continue
+    }
+}
+}
+Describe 'Loadout Phase A：現有 seam 的靜態 Red' -Tag 'StaticRed' {
+    # Scenario：Given 真原包及雜湊，When 既有 scanner 掃描，Then 應識別正確 loader 路徑及三條件單元。
+    # Purpose：直接將縮小 Red 綁回兩個真原包；不要求未提供的 runtime 或新 API。
+    foreach ($case in @(@{Side='old'}, @{Side='new'})) {
+    # Scenario：Given 具名版本原包，When scanner 掃描，Then 必須暴露精確條件證據。
+    # Purpose：OLD/NEW 在 discovery 展開，支援真正單案執行。
+    It "InterT20_真原包應暴露精確sidecar路徑 $($case.Side)" -ForEach @($case) {
+        $path = Get-OriginalArchive $Side # Given
+        $bytes = Read-ArchiveMember $path 'LoadoutMonitor/scripts/mods/LoadoutMonitor/LoadoutMonitor_localization.lua'
+        $doc = Get-LuaLocalizationDocument -Bytes $bytes -SourceId "loadout-original-red-$Side" # When
+        # Then：單獨驗既有 scanner metadata，不讓缺 LuaJIT 的 document reason 造成 Red。
+        Assert-LoadoutLoaderEvidence $doc
+    }
+}
+
+}
