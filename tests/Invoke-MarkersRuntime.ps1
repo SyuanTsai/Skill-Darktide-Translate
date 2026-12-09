@@ -6,13 +6,14 @@ param(
     [Parameter(Mandatory)][string] $PesterManifestPath,
     [Parameter(Mandatory)][string] $LuaJitPath,
     [Parameter(Mandatory)][string] $LuaJitReceiptPath,
-    [string] $ResultPath
+    [string] $ResultPath,
+    [Parameter(Mandatory)][string] $GameSourceRoot
 )
 $ErrorActionPreference = 'Stop'
 Import-Module $PesterManifestPath -Force
 $config = New-PesterConfiguration
 $config.Run.Container = New-PesterContainer -Path (Join-Path $PSScriptRoot 'MarkersRuntime.Local.Cases.ps1') -Data @{
-    LuaJitPath = $LuaJitPath; LuaJitReceiptPath = $LuaJitReceiptPath }
+    LuaJitPath = $LuaJitPath; LuaJitReceiptPath = $LuaJitReceiptPath; GameSourceRoot = $GameSourceRoot }
 $config.Run.PassThru = $true
 $config.Output.Verbosity = 'Detailed'
 if ($ResultPath) { $config.TestResult.Enabled = $true; $config.TestResult.OutputPath = $ResultPath }

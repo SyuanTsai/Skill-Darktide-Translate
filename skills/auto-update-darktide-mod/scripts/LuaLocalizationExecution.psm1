@@ -76,6 +76,30 @@ function Test-LuaExecutionGameSourcePath([string] $Path) {
     $Path -cmatch '\A(?!/)(?!.*(?:^|/)\.{1,2}(?:/|$))[A-Za-z0-9_.-]+(?:/[A-Za-z0-9_.-]+)*\.lua\z'
 }
 
+# The pinned game data module scripts/managers/ui/ui_fonts_definitions.lua. Its
+# exact shape is checked; it yields the `fonts` member as name/type pairs in file
+# order. FONT_TYPES = table.enum("serif", "sans_serif") maps each type name to
+# itself, so every value is the literal type name. Any other shape throws.
+$script:FontDefinitionsPath = 'scripts/managers/ui/ui_fonts_definitions.lua'
+function Get-LuaExecutionFontDefinitions([byte[]] $Bytes) {
+    try { $text = [Text.UTF8Encoding]::new($false, $true).GetString($Bytes) } catch { throw 'execution_invalid_binding' }
+    if ($text.StartsWith([char]0xfeff)) { $text = $text.Substring(1) }
+    $localeLine = '\t\t\t*(?:[a-z_]+ = "[a-z0-9_/]*",|\[FONT_TYPES\.(?:serif|sans_serif)\] = (?:"[a-z0-9_]*",|\{)|(?:\["[a-z]{2}-[a-z]{2}"\]|[a-z]{2}) = \{|"[a-z0-9_]*",|\},)\n'
+    $pattern = '\A-- chunkname: @scripts/managers/ui/ui_fonts_definitions\.lua\n\nlocal FONT_TYPES = table\.enum\("serif", "sans_serif"\)\n' +
+        'local definitions = \{\n\tbase_path = "[a-z0-9_/]*",\n\tcustom_font = "[a-z0-9_]*",\n\tFontTypes = FONT_TYPES,\n' +
+        '\tfonts = \{\n((?:\t\t[a-z][a-z0-9_]* = FONT_TYPES\.(?:serif|sans_serif),\n)+)\t\},\n' +
+        '\tlocale_specific_fonts = \{\n(?:' + $localeLine + ')+\t\},\n\}\n\nreturn definitions\n\z'
+    $match = [regex]::Match($text, $pattern)
+    if (-not $match.Success) { throw 'execution_invalid_binding' }
+    $seen = [Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
+    $pairs = [Collections.Generic.List[string]]::new()
+    foreach ($line in [regex]::Matches($match.Groups[1].Value, '\t\t([a-z][a-z0-9_]*) = FONT_TYPES\.(serif|sans_serif),\n')) {
+        if (-not $seen.Add($line.Groups[1].Value)) { throw 'execution_invalid_binding' }
+        $pairs.Add($line.Groups[1].Value); $pairs.Add($line.Groups[2].Value)
+    }
+    ,@($pairs)
+}
+
 function Get-LuaExecutionGameSourceBindings([Collections.IDictionary] $Pin, [string] $Root) {
     if ($null -eq $Pin -or $Pin['schemaVersion'] -ne 1 -or
         [string]::IsNullOrWhiteSpace([string]$Pin['repository']) -or
@@ -215,7 +239,13 @@ function Get-LuaExecutionGameSourceBindings([Collections.IDictionary] $Pin, [str
             $sources.Add([ordered]@{ path=$name; sha256=$files[$name]; bytes=$verifiedBytes })
         }
     }
-    [ordered]@{ enabled=$enabled; pin=$Pin; sources=@($sources); pureFunctions=@($pureFunctions); verifyPureCalls=$false }
+    $fontDefinitions = @()
+    foreach ($source in $sources) {
+        if ([string]::Equals($source.path, $script:FontDefinitionsPath, [StringComparison]::Ordinal)) {
+            $fontDefinitions = Get-LuaExecutionFontDefinitions $source.bytes
+        }
+    }
+    [ordered]@{ enabled=$enabled; pin=$Pin; sources=@($sources); pureFunctions=@($pureFunctions); verifyPureCalls=$false; fontDefinitions=@($fontDefinitions) }
 }
 
 function Add-LuaExecutionPacketLine([Text.StringBuilder] $Builder, [string] $Value) {
@@ -301,6 +331,9 @@ function New-LuaExecutionPacket([string] $Mode, [string] $SelfMod, [Collections.
     # Game localization IDs that Managers.localization:localize may resolve (Markers game-pickup helper).
     Add-LuaExecutionPacketLine $packet ([string]@($GameTextIds).Count)
     foreach ($value in @($GameTextIds)) { Add-LuaExecutionPacketHexLine $packet $value }
+    $fontDefinitions = @(if ($null -ne $GameSourceBindings -and $GameSourceBindings.Contains('fontDefinitions')) { $GameSourceBindings.fontDefinitions })
+    Add-LuaExecutionPacketLine $packet ([string]$fontDefinitions.Count)
+    foreach ($value in $fontDefinitions) { Add-LuaExecutionPacketHexLine $packet $value }
     [Text.Encoding]::ASCII.GetBytes($packet.ToString())
 }
 

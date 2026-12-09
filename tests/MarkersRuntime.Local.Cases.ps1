@@ -1,7 +1,7 @@
 # SPDX-FileCopyrightText: 2026 SyuanTsai
 # SPDX-License-Identifier: Apache-2.0
 #requires -Version 7.0
-param([string] $LuaJitPath, [string] $LuaJitReceiptPath)
+param([string] $LuaJitPath, [string] $LuaJitReceiptPath, [string] $GameSourceRoot)
 # Runner-only entry (tests/Invoke-MarkersRuntime.ps1). Not *.Tests.ps1: it needs the receipt-bound LuaJIT.
 BeforeAll {
     $scripts = Join-Path $PSScriptRoot '../skills/auto-update-darktide-mod/scripts'
@@ -11,6 +11,53 @@ BeforeAll {
     function Invoke-MarkersRun([string] $Body) {
         $source = "local mod = get_mod(`"markers_aio`")`n$Body`nreturn {`n`ttitle = {`n`t`ten = `"Title`",`n`t},`n}`n"
         Invoke-LuaLocalizationExecution -Bytes ([Text.Encoding]::UTF8.GetBytes($source)) -LuaJitPath $LuaJitPath -LuaJitReceiptPath $LuaJitReceiptPath
+    }
+    if (-not $GameSourceRoot) { throw 'MarkersRuntime needs the pinned game-source checkout; no skip.' }
+    $script:fontCode = @'
+mod._get_font_options = function()
+	local FontDefinitions = require("scripts/managers/ui/ui_fonts_definitions")
+	local fonts = FontDefinitions.fonts or {}
+	local options = {}
+	local i = 1
+
+	for font_name, _ in pairs(fonts) do
+		options[i] = { text = font_name, value = font_name }
+		i = i + 1
+	end
+
+	table.sort(options, function(a, b)
+		return a.value < b.value
+	end)
+
+	return options
+end
+
+local apply_font_to_text = function(text, font_name)
+	return string.format("{#font(%s)}%s{#reset()}", font_name, text)
+end
+
+local insert_fonts = function(localisation_table)
+	local fonts_data = mod._get_font_options()
+
+	for _, data in pairs(fonts_data) do
+		local readable = data.text:gsub("_", " "):gsub("(%a)([%w]*)", function(first, rest)
+			return first:upper() .. rest
+		end)
+
+		local text = string.format("%s", readable)
+
+		local new_localised_readable_text = {
+			en = apply_font_to_text(text, data.value),
+		}
+		localisation_table[data.value] = new_localised_readable_text
+	end
+end
+'@
+    function Invoke-FontRun([string] $Extra, [string] $Root) {
+        $source = "local mod = get_mod(`"markers_aio`")`nlocal loc = {`n`ttitle = { en = `"Title`" },`n}`n$($script:fontCode)`n$Extra`nreturn loc`n"
+        $arguments = @{ Bytes = [Text.Encoding]::UTF8.GetBytes($source); LuaJitPath = $LuaJitPath; LuaJitReceiptPath = $LuaJitReceiptPath }
+        if ($Root) { $arguments.GameSourceRoot = $Root }
+        Invoke-LuaLocalizationExecution @arguments
     }
     function Get-RunFailure($Run) { @($Run.blockers | ForEach-Object { "$($_.code):$($_.key)" }) -join "`n" }
     $script:gamePickupHelper = @'
@@ -97,6 +144,31 @@ Describe 'Markers runtime rules' -Tag 'RuntimeWorkset' {
             ($run.output.units['return/proximity_small_clip'] | ConvertTo-Json -Depth 10 -Compress) |
                 Should -BeExactly '{"en":{"$sym":"{\"kind\":\"call\",\"name\":\"Managers.localization:localize\",\"args\":[\"loc_pickup_small\"]}"}}'
             ($run.output.units['return/proximity_common_key'] | ConvertTo-Json -Depth 10 -Compress) | Should -BeExactly '{"en":"Key"}'
+        } else {
+            $run.succeeded | Should -BeFalse
+            Get-RunFailure $run | Should -BeLike $Failure
+        }
+    }
+
+    # Scenario: Given the Markers font code and the hash-verified pinned 1.14.0 font module, When the pinned LuaJIT runs it, Then each game font becomes its formatted row.
+    # Purpose: font names come only from the pinned `fonts` table; any other use of the module fails closed.
+    It 'RuntimeT7456_pinned game fonts <Name>' -ForEach @(
+        @{Name='pinned fonts'; Extra='insert_fonts(loc)'; Bound=$true; Failure=$null}
+        @{Name='no game source'; Extra='insert_fonts(loc)'; Bound=$false; Failure='execution_game_source_unavailable:*'}
+        @{Name='other module member'; Extra='local x = require("scripts/managers/ui/ui_fonts_definitions").locale_specific_fonts'; Bound=$true; Failure='execution_unsupported_call:FontDefinitions.locale_specific_fonts'}
+        @{Name='module write'; Extra='require("scripts/managers/ui/ui_fonts_definitions").fonts = {}'; Bound=$true; Failure='execution_global_write:FontDefinitions.fonts'}
+    ) {
+        $run = Invoke-FontRun $Extra $(if ($Bound) { $GameSourceRoot } else { '' })
+        if ($null -eq $Failure) {
+            Get-RunFailure $run | Should -BeExactly ''
+            $run.succeeded | Should -BeTrue
+            $rows = $run.output.units
+            $fontKeys = @($rows.Keys | Where-Object { $_ -cne 'return/title' } | Sort-Object -CaseSensitive)
+            ($fontKeys -join ',') | Should -BeExactly 'return/arial,return/friz_quadrata,return/itc_novarese_bold,return/itc_novarese_medium,return/machine_medium,return/mono_tide_bold,return/mono_tide_light,return/mono_tide_medium,return/mono_tide_regular,return/proxima_nova_bold,return/proxima_nova_light,return/proxima_nova_medium,return/rexlia'
+            ($rows['return/itc_novarese_medium'] | ConvertTo-Json -Compress) | Should -BeExactly '{"en":"{#font(itc_novarese_medium)}Itc Novarese Medium{#reset()}"}'
+            ($rows['return/arial'] | ConvertTo-Json -Compress) | Should -BeExactly '{"en":"{#font(arial)}Arial{#reset()}"}'
+            # The data module is not executed, so no game module is loaded.
+            @($run.output.gameSource.files).Count | Should -Be 0
         } else {
             $run.succeeded | Should -BeFalse
             Get-RunFailure $run | Should -BeLike $Failure

@@ -190,7 +190,8 @@ end
             $codes | Should -Be @('execution_test_stop')
             $lines = [Text.Encoding]::ASCII.GetString($captured[0]).TrimEnd("`n").Split("`n")
             $hex = { param($v) [Convert]::ToHexString([Text.Encoding]::UTF8.GetBytes($v)) }
-            ($lines[-3..-1] -join '|') | Should -BeExactly ('2|' + (& $hex 'loc_a') + '|' + (& $hex 'loc_b_1'))
+            # The final 0 is the empty font-definition list.
+            ($lines[-4..-1] -join '|') | Should -BeExactly ('2|' + (& $hex 'loc_a') + '|' + (& $hex 'loc_b_1') + '|0')
         } else {
             $captured.Count | Should -Be 0
             $codes | Should -Be @($Failure)

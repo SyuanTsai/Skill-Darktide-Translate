@@ -485,6 +485,35 @@ A generated row then passes through only if all of the following hold:
 - Its value is exactly that symbol for the key's own ID.
 
 These rows join the replayed passthrough rows.
+
+Game fonts (Markers `insert_fonts`): the game-source pin includes
+`scripts/managers/ui/ui_fonts_definitions.lua` from the 1.14.0 commit, verified
+by SHA-256. The host never executes it. It checks the file's exact shape:
+- the chunkname line;
+- `local FONT_TYPES = table.enum("serif", "sans_serif")`;
+- a `definitions` table with literal `base_path` and `custom_font`,
+  `FontTypes = FONT_TYPES`, and
+  `fonts = { <identifier> = FONT_TYPES.serif|sans_serif, ... }` with unique
+  names;
+- a `locale_specific_fonts` table of literal strings, enum keys and nested
+  tables only (no calls or computed values);
+- `return definitions`.
+
+Any other shape throws `execution_invalid_binding`. Because `table.enum` maps
+each type name to itself, the extracted name/type pairs are exactly the module's
+`fonts` table. The pairs are bound only when the game source is enabled and
+verified.
+
+A main-chunk
+`require("scripts/managers/ui/ui_fonts_definitions")` then returns a sealed
+module whose only readable member is `fonts`: a plain table of those pairs.
+Reading any other member fails with
+`execution_unsupported_call:FontDefinitions.<member>`, and writing to the module
+fails. The module is not executed and is not reported as a loaded game file.
+Without a game-source root the require fails closed.
+
+Explicit assumption: at MOD load time, the game's `fonts` table equals the
+pinned file. A font another MOD adds at runtime is outside this proof.
 Numeric values use `%.17g`. An operation whose table semantics cannot be
 reproduced by the write recorder blocks the proof.
 

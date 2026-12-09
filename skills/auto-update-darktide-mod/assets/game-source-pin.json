@@ -8,6 +8,7 @@
     "scripts/foundation/utilities/error.lua": "166fe0663786e0728c462c71d3ea4dea5d7bf10e510af095b8509d6a95ab18eb",
     "scripts/foundation/utilities/string.lua": "1c52360ee497aa2c8153947a7a7b71689455fdacab67da6de028d13ac8a9cf74",
     "scripts/managers/input/input_utils.lua": "2eb1c6e556223c890b51e8c4281c251e4dbd463292965dcc897f94a5122b7f7b",
+    "scripts/managers/ui/ui_fonts_definitions.lua": "d668dfd13f337e685143bee99f4fb2357e425a81a952e1438608840c7c73e14f",
     "scripts/ui/hud/elements/combat_feed/hud_element_combat_feed_settings.lua": "0ad1aa033dba4486cc6b78ceeaa173d0d671f1a75de6f0519654e20589290337"
   },
   "preload": [

@@ -169,6 +169,21 @@ local function run()
         if gameTextIds[id] or not id:match("^loc_[a-z0-9_]+$") then fail("execution_invalid_binding", id) end
         gameTextIds[id] = true
     end
+    -- Game font names and types the host extracted from the hash-verified pinned
+    -- scripts/managers/ui/ui_fonts_definitions.lua (members of its `fonts` table).
+    local fontDefinitionList = readList()
+    local fontDefinitions = nil
+    if #fontDefinitionList > 0 then
+        if #fontDefinitionList % 2 ~= 0 or not gameEnabled then fail("execution_invalid_binding", "fonts") end
+        fontDefinitions = {}
+        for i = 1, #fontDefinitionList, 2 do
+            local name, kind = fontDefinitionList[i], fontDefinitionList[i + 1]
+            if fontDefinitions[name] or not name:match("^[a-z][a-z0-9_]*$") or (kind ~= "serif" and kind ~= "sans_serif") then
+                fail("execution_invalid_binding", name)
+            end
+            fontDefinitions[name] = kind
+        end
+    end
     local env, calls, globals, units, bindings = {}, {}, {}, {}, {}
     local constructionGlobals, constructionUnits = {}, {}
     local generatedKeyWrites = {}
@@ -1687,6 +1702,30 @@ local function run()
     end; registerInternalFunction(loadGameModule)
     bindings.require = registerInternalFunction(function(path, ...)
         checkArgument("require", "string", path, ...)
+        if fontDefinitions and not activeGameModule and
+            (path == "scripts/managers/ui/ui_fonts_definitions" or path == "scripts/managers/ui/ui_fonts_definitions.lua") then
+            -- Only the `fonts` member of the pinned data module is available:
+            -- a fresh plain table of font name -> FONT_TYPES value, where
+            -- table.enum("serif", "sans_serif") maps each type to its own name.
+            record("require", path)
+            local cacheKey = "scripts/managers/ui/ui_fonts_definitions"
+            if not loaded[cacheKey] then
+                local fonts = {}
+                for name, kind in pairs(fontDefinitions) do fonts[name] = kind end
+                loaded[cacheKey] = setmetatable({}, {__metatable=false,
+                    __index=registerInternalFunction(function(_, k)
+                        checkProxyArguments(k)
+                        if k == "fonts" then return fonts end
+                        fail("execution_unsupported_call", "FontDefinitions." .. tostring(k))
+                    end),
+                    __newindex=registerInternalFunction(function(_, k, v)
+                        checkProxyArguments(k, v)
+                        fail("execution_global_write", "FontDefinitions." .. tostring(k))
+                    end)})
+                protected[loaded[cacheKey]] = true
+            end
+            return loaded[cacheKey]
+        end
         local api = modules[path]
         if api then
             record("require", path)
