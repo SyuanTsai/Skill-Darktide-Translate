@@ -568,6 +568,13 @@ output instead carries `settingReads`, the sorted multiset of IDs read.
   call and this multiset must match.
 - The audit run must have the same `settingReads`.
 
+For the same reason the driver outputs all call records (`calls`) as a sorted
+multiset. Markers NEW calls `Managers.localization:localize` inside
+`pairs(proximity_subtype_names)`, so the record order varies between
+processes. Each call's name, argument and count must still match between both
+raw runs and the audit run, and every row must match exactly. Only the order
+of the records is not compared; no row value depends on it.
+
 The other worlds are covered by key-set proofs. In addition, for `apply_colours`
 every top-level row whose key contains `colour` but not
 `colour_R`/`colour_G`/`colour_B` must hold only plain strings in both its

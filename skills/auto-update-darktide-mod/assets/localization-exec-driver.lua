@@ -2185,6 +2185,9 @@ local function run()
     local generatedPaths = sorted(generatedKeyWrites)
     local generatedJson = {}
     for _, path in ipairs(generatedPaths) do generatedJson[#generatedJson + 1] = quote(path) end
+    -- Calls are a sorted multiset: a loop over pairs() records them in hash
+    -- order, which varies between processes; rows still must match exactly.
+    table.sort(calls)
     local result = '{"calls":[' .. table.concat(calls, ",") .. '],"constructionGlobalStrings":' .. object(constructionGlobals) ..
         ',"constructionUnits":' .. object(constructionUnits) .. ',"constructorDuplicates":[' .. quotedSorted(constructorDuplicatePaths) ..
         '],"gameSource":{"commit":' .. quote(gameSourceCommit) .. ',"files":[' ..

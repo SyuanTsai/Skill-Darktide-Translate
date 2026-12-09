@@ -226,4 +226,16 @@ Describe 'Markers runtime rules' -Tag 'RuntimeWorkset' {
             Get-RunFailure $run | Should -BeLike $Failure
         }
     }
+
+    # Scenario: Given calls recorded inside a pairs() loop over many string keys, When the pinned LuaJIT runs it in separate processes, Then the run is deterministic and the calls are a sorted multiset.
+    # Purpose: hash-seeded pairs() order changes only the record order (Markers NEW proximity_subtype_names); every call and row must still match.
+    It 'RuntimeT7475_call records in pairs order' {
+        $ids = (1..40 | ForEach-Object { 'k{0:d2} = true' -f $_ }) -join ', '
+        $body = "local mod = get_mod(`"m`")`nlocal ids = { $ids }`nfor k in pairs(ids) do local _ = mod:localize(k) end`nreturn { a = { en = `"A`" } }`n"
+        $run = Invoke-LuaLocalizationExecution -Bytes ([Text.Encoding]::UTF8.GetBytes($body)) -LuaJitPath $LuaJitPath -LuaJitReceiptPath $LuaJitReceiptPath
+        Get-RunFailure $run | Should -BeExactly ''
+        $calls = @($run.output.calls | Where-Object { $_ -clike 'mod:localize(*' })
+        $calls.Count | Should -Be 40
+        ($calls -join ',') | Should -BeExactly ((1..40 | ForEach-Object { 'mod:localize(k{0:d2})' -f $_ }) -join ',')
+    }
 }
