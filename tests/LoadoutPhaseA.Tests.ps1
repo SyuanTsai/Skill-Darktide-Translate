@@ -500,6 +500,7 @@ Describe 'Loadout Phase A：靜態單元層（無 runtime 證明）' {
         @{Name='解除'; Change=$null; Pass=$true}
         @{Name='缺口類型不符'; Change='computed-key'; Pass=$false}
         @{Name='缺口不在單元'; Change='other-path'; Pass=$false}
+        @{Name='巢狀容器單元'; Change='nested'; Pass=$false}
         @{Name='語系欄位缺口非語系鍵'; Change='non-locale-gap'; Pass=$false}
         @{Name='執行列含非語系鍵'; Change='extra-field'; Pass=$false}
         @{Name='最終列多出鍵'; Change='final-extra'; Pass=$false}
@@ -520,8 +521,11 @@ Describe 'Loadout Phase A：靜態單元層（無 runtime 證明）' {
             $gaps = @(
                 [ordered]@{ key = 'mod_description'; containerPath = '$'; reason = $(if ($Change -ceq 'computed-key') { 'unproven_computed_key' } else { 'unproven_source_field' }); keyPath = $tablePath }
                 [ordered]@{ key = $gapKey; containerPath = '$'; reason = 'unproven_source_field'; keyPath = '$.mod_description.' + $gapKey })
-            $document = [ordered]@{ units = @([ordered]@{ unitId = 'u1'; containerPath = '$'; key = 'mod_description' })
+            $container = if ($Change -ceq 'nested') { '$.group' } else { '$' }
+            if ($Change -ceq 'nested') { foreach ($gap in $gaps) { $gap.keyPath = $gap.keyPath.Replace('$.mod_description', '$.group.mod_description') } }
+            $document = [ordered]@{ units = @([ordered]@{ unitId = 'u1'; containerPath = $container; key = 'mod_description' })
                 sourceInventory = [ordered]@{ unprovenFields = $gaps } }
+            $rowKey = if ($Change -ceq 'nested') { 'return/group.mod_description' } else { 'return/mod_description' }
             $reason = 'unproven_source_fields: mod_description (unproven_source_field), mod_description.zh-cn (unproven_source_field)'
             $coverage = [ordered]@{ blockedReasons = @($reason); blockedUnits = @() }
             $final = @{ en = 'Notable'; 'zh-cn' = $symbol; 'zh-tw' = '特殊' }
@@ -534,8 +538,11 @@ Describe 'Loadout Phase A：靜態單元層（無 runtime 證明）' {
             if ($Change -ceq 'construction-zh-cn') { $construction['zh-cn'] = $symbol }
             if ($Change -ceq 'zh-tw-added') { $construction.Remove('zh-tw') }
             if ($Change -ceq 'zh-tw-removed') { $final.Remove('zh-tw') }
-            $units = if ($Change -ceq 'no-row') { @{} } else { @{ 'return/mod_description' = $final } }
-            $run = [ordered]@{ output = [ordered]@{ units = $units; constructionUnits = @{ 'return/mod_description' = $construction }
+            $units = if ($Change -ceq 'no-row') { @{} } else { @{ $rowKey = $final } }
+            $constructionUnits = @{ $rowKey = $construction }
+            # 巢狀案例另放同名頂層列，確認不會改用頂層列。
+            if ($Change -ceq 'nested') { $units['return/mod_description'] = $final; $constructionUnits['return/mod_description'] = $construction }
+            $run = [ordered]@{ output = [ordered]@{ units = $units; constructionUnits = $constructionUnits
                 gameSource = [ordered]@{ files = @() }; loadedSideloads = @() } }
             $resolved = @(Get-ExecutionResolvedReasons $document $coverage ([byte[]]@()) $run $false $null) # When
             if ($Pass) { $resolved | Should -Be @($reason) } else { $resolved.Count | Should -Be 0 } # Then

@@ -407,8 +407,8 @@ function Test-ExecutionAccumulatorStatementObserved($Document, [byte[]] $Bytes, 
     $statement['complete'] -eq $true -and (Test-ExecutionStatementRange $statement $Bytes)
 }
 
-# Each unproven source field must be a located unit table, or a non-translated
-# zh-cn field inside it, whose execution row was observed. The final row holds
+# Each unproven source field must be a located unit table directly under the
+# returned table (identifier key), or a non-translated zh-cn field inside it, whose execution row was observed. The final row holds
 # only en, zh-cn and zh-tw with supported values and includes the field. The
 # constructor recorder captures only en and zh-tw; each of those must be present
 # in both rows or neither, with equal values (postprocessing changed nothing).
@@ -420,14 +420,13 @@ function Test-ExecutionUnprovenFieldsObserved($Document, $Run) {
         if ([string]$gap.reason -cne 'unproven_source_field') { return $false }
         $unit = $null; $field = $null
         foreach ($candidate in @($Document.units)) {
-            if ([string]$candidate.key -cnotmatch '\A[A-Za-z_][A-Za-z0-9_]*\z' -or
-                ([string]$candidate.containerPath -cne '$' -and -not ([string]$candidate.containerPath).StartsWith('$.', [StringComparison]::Ordinal))) { continue }
+            if ([string]$candidate.key -cnotmatch '\A[A-Za-z_][A-Za-z0-9_]*\z' -or [string]$candidate.containerPath -cne '$') { continue }
             $path = [string]$candidate.containerPath + '.' + [string]$candidate.key
             if ([string]$gap.keyPath -ceq $path) { $unit = $candidate; break }
             if ([string]$gap.key -cin @('zh-cn') -and [string]$gap.keyPath -ceq ($path + '.' + [string]$gap.key)) { $unit = $candidate; $field = [string]$gap.key; break }
         }
         if ($null -eq $unit) { return $false }
-        $rowKey = 'return/' + ([string]$unit.containerPath).Substring(1).TrimStart('.') + $(if ([string]$unit.containerPath -ceq '$') { '' } else { '.' }) + [string]$unit.key
+        $rowKey = 'return/' + [string]$unit.key
         if (-not (Test-LocalizationExecutionMapContains $Run.output.units $rowKey) -or
             -not (Test-LocalizationExecutionMapContains $Run.output.constructionUnits $rowKey)) { return $false }
         $final = $Run.output.units[$rowKey]; $construction = $Run.output.constructionUnits[$rowKey]
