@@ -463,38 +463,42 @@ Describe 'Loadout Phase A：靜態單元層（無 runtime 證明）' {
             if ($Pass) { $resolved | Should -Be @('mixed_io_dofile_loader') } else { $resolved.Count | Should -Be 0 } # Then
         }
     }
-    # Scenario：Given 首個未證明累加器敘述與受控執行，When 計算可解除原因，Then 只在非 gameSource、範圍完整且位元組相符時解除。
-    # Purpose：accumulator_statement_unproven 的非 gameSource 規則；gameSource 只走既有 pinned require 規則。
+    # Scenario：Given 首個未證明累加器敘述與受控執行，When 計算可解除原因，Then 只在範圍完整且位元組相符時解除；gameSource 另需已驗證生成配對，含 require 的敘述只走 pinned require 規則。
+    # Purpose：accumulator_statement_unproven 的執行規則；gameSource 中的 require 敘述仍只走既有 pinned require 規則。
     It 'UnitT226_累加器敘述 <Name>' -ForEach @(
         @{Name='解除'; Change=$null; Pass=$true}
         @{Name='敘述不完整'; Change='incomplete'; Pass=$false}
         @{Name='無敘述紀錄'; Change='missing'; Pass=$false}
         @{Name='位元組範圍不符'; Change='shifted'; Pass=$false}
         @{Name='範圍超出檔案'; Change='overflow'; Pass=$false}
-        @{Name='gameSource非pinned require'; Change='game-source'; Pass=$false}
+        @{Name='gameSource非require敘述'; Change='game-source'; Pass=$true}
+        @{Name='gameSource非pinned require'; Change='game-source-require'; Pass=$false}
+        @{Name='gameSource未驗證生成配對'; Change='game-source-unverified'; Pass=$false}
+        @{Name='gameSource敘述不完整'; Change='gs-incomplete'; Pass=$false}
+        @{Name='gameSource位元組範圍不符'; Change='gs-shifted'; Pass=$false}
         @{Name='gameSource pinned require'; Change='pinned-require'; Pass=$true}
     ) {
         InModuleScope LocalizationCoverage -Parameters @{ Change = $Change; Pass = $Pass } {
-            $statement = if ($Change -ceq 'pinned-require') { 'local m = require("x/y")' } else { 'mod.lid = "en"' }
-            $tokens = if ($Change -ceq 'pinned-require') { @('local', 'm', '=', 'require', '(', '"x/y"', ')') } else { @('mod', '.', 'lid', '=', '"en"') }
-            $types = if ($Change -ceq 'pinned-require') { @('identifier', 'identifier', 'symbol', 'identifier', 'symbol', 'string', 'symbol') } else { @('identifier', 'symbol', 'identifier', 'symbol', 'string') }
+            $statement = if ($Change -ceq 'pinned-require') { 'local m = require("x/y")' } elseif ($Change -ceq 'game-source-require') { 'm = require("x/y")' } else { 'mod.lid = "en"' }
+            $tokens = if ($Change -ceq 'pinned-require') { @('local', 'm', '=', 'require', '(', '"x/y"', ')') } elseif ($Change -ceq 'game-source-require') { @('m', '=', 'require', '(', '"x/y"', ')') } else { @('mod', '.', 'lid', '=', '"en"') }
+            $types = if ($Change -ceq 'pinned-require') { @('identifier', 'identifier', 'symbol', 'identifier', 'symbol', 'string', 'symbol') } elseif ($Change -ceq 'game-source-require') { @('identifier', 'symbol', 'identifier', 'symbol', 'string', 'symbol') } else { @('identifier', 'symbol', 'identifier', 'symbol', 'string') }
             $text = "local x = 1`n" + $statement + "`nreturn {}`n"
             $bytes = [Text.Encoding]::UTF8.GetBytes($text)
             $start = [Text.Encoding]::UTF8.GetByteCount("local x = 1`n")
             $length = [Text.Encoding]::UTF8.GetByteCount($statement)
-            if ($Change -ceq 'shifted') { $start++ }
+            if ($Change -cin @('shifted', 'gs-shifted')) { $start++ }
             if ($Change -ceq 'overflow') { $length = $bytes.Length }
             $inventory = [ordered]@{}
             if ($Change -cne 'missing') {
                 $inventory.firstUnprovenStatement = [ordered]@{ startByte = $start; lengthByte = $length; text = $statement
-                    tokens = $tokens; tokenTypes = $types; complete = ($Change -cne 'incomplete') }
+                    tokens = $tokens; tokenTypes = $types; complete = ($Change -cnotin @('incomplete', 'gs-incomplete')) }
             }
             $document = [ordered]@{ units = @(); sourceInventory = $inventory }
             $reason = 'accumulator_statement_unproven: ' + $tokens[0]
             $coverage = [ordered]@{ blockedReasons = @($reason); blockedUnits = @() }
-            $files = @(if ($Change -cin @('game-source', 'pinned-require')) { [ordered]@{ path = 'x/y.lua' } })
+            $files = @(if ($Change -cin @('game-source', 'game-source-require', 'game-source-unverified', 'gs-incomplete', 'gs-shifted', 'pinned-require')) { [ordered]@{ path = 'x/y.lua' } })
             $run = [ordered]@{ output = [ordered]@{ gameSource = [ordered]@{ files = $files }; loadedSideloads = @() } }
-            $resolved = @(Get-ExecutionResolvedReasons $document $coverage $bytes $run ($files.Count -gt 0) $null) # When
+            $resolved = @(Get-ExecutionResolvedReasons $document $coverage $bytes $run ($files.Count -gt 0 -and $Change -cne 'game-source-unverified') $null) # When
             if ($Pass) { $resolved | Should -Be @($reason) } else { $resolved.Count | Should -Be 0 } # Then
         }
     }

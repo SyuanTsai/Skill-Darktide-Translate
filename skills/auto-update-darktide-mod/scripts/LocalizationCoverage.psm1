@@ -654,6 +654,20 @@ function Test-ExecutionAccumulatorStatementObserved($Document, [byte[]] $Bytes, 
     $statement['complete'] -eq $true -and (Test-ExecutionStatementRange $statement $Bytes)
 }
 
+# Game-source mode, after the generated pair is verified: the first unproven
+# accumulator statement ran inside the controlled execution, whose every output
+# row was classified. A statement that names `require` keeps the pinned-require
+# rule as its only path, because its effect depends on a game module.
+function Test-ExecutionGameSourceStatementObserved($Document, [byte[]] $Bytes) {
+    if (-not $Document.Contains('sourceInventory') -or -not $Document.sourceInventory.Contains('firstUnprovenStatement')) { return $false }
+    $statement = $Document.sourceInventory.firstUnprovenStatement
+    if ($statement['complete'] -ne $true -or @($statement.tokens).Count -eq 0 -or @($statement.tokenTypes).Count -ne @($statement.tokens).Count) { return $false }
+    for ($i = 0; $i -lt @($statement.tokens).Count; $i++) {
+        if ([string]$statement.tokenTypes[$i] -cne 'string' -and [string]$statement.tokens[$i] -ceq 'require') { return $false }
+    }
+    Test-ExecutionStatementRange $statement $Bytes
+}
+
 # Each unproven source field must be a located unit table directly under the
 # returned table (identifier key), or a non-translated zh-cn field inside it, whose execution row was observed. The final row holds
 # only en, zh-cn and zh-tw with supported values and includes the field. The
@@ -773,7 +787,8 @@ function Get-ExecutionResolvedReasons($Document, $Coverage, [byte[]] $Bytes, $Ru
             $resolved.Add([string]$reason)
             continue
         }
-        if ($code -ceq 'accumulator_statement_unproven' -and (Test-ExecutionFirstPinnedRequire $Document $Bytes $Run)) {
+        if ($code -ceq 'accumulator_statement_unproven' -and
+            ((Test-ExecutionFirstPinnedRequire $Document $Bytes $Run) -or (Test-ExecutionGameSourceStatementObserved $Document $Bytes))) {
             $resolved.Add([string]$reason)
             continue
         }
@@ -781,7 +796,8 @@ function Get-ExecutionResolvedReasons($Document, $Coverage, [byte[]] $Bytes, $Ru
             $safe = $true
             foreach ($unit in @($Coverage.blockedUnits)) {
                 $detail = ([string]$unit.reason).Split(':', 2)[0]
-                if ($detail -cnotin $generatedDetails -or ($detail -ceq 'accumulator_statement_unproven' -and -not (Test-ExecutionFirstPinnedRequire $Document $Bytes $Run))) {
+                if ($detail -cnotin $generatedDetails -or ($detail -ceq 'accumulator_statement_unproven' -and
+                        -not ((Test-ExecutionFirstPinnedRequire $Document $Bytes $Run) -or (Test-ExecutionGameSourceStatementObserved $Document $Bytes)))) {
                     $safe = $false; break
                 }
             }

@@ -844,8 +844,12 @@ pinned-module `require`. Outside game-source mode,
 unproven statement range is complete and its byte range lies inside the
 executed bytes and decodes (strict UTF-8) to the recorded statement text: the
 statement ran inside the controlled execution, and every output row was
-classified against static units. In game-source mode only the pinned-require
-rule applies. The same detail codes may be resolved from
+classified against static units. In game-source mode, after the generated pair
+is verified, the same statement rule applies only when no token of the recorded
+statement (outside strings) is `require`; a statement naming `require` keeps the
+pinned-require rule as its only path, because its effect depends on a game
+module (Markers OLD `mod.version = "2.17.2"`, NEW
+`local gradient_text = mod:io_dofile(...)`). The same detail codes may be resolved from
 `unproven_localization_units` only when every detail meets those conditions.
 `ambiguous_key_path` is resolved only for a key listed in
 `zhTwSidecarConditionalKeys`: a generated call the scanner proved to sit inside
