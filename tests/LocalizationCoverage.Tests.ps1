@@ -3081,6 +3081,39 @@ Describe 'Localization runtime inventory identity' {
         }
         { Assert-LocalizationRuntimeSha256 $sha -Runtime $fixture.runtime } | Should -Throw $Pattern
     }
+
+    It 'InterT743Fix22_CommittedFixturesShareOneRecordedRuntimeHash' {
+        $root = "$PSScriptRoot/fixtures/localization-execution"
+        { Assert-LocalizationRecordedRuntimeIdentity -FixtureRoot $root } | Should -Not -Throw
+    }
+
+    It 'InterT743Fix22_RejectsFixturesRecordedByDifferentRuntimes (<File>)' -ForEach @(
+        @{ File = 'string-library-inventory.json' }
+        @{ File = 'string-library-recorded.json' }
+        @{ File = 'lua-builtins-inventory.json' }
+        @{ File = 'lua-builtins-recorded.json' }
+        @{ File = 'lua-builtins-probes-recorded.json' }
+    ) {
+        $root = Join-Path $TestDrive ([guid]::NewGuid().ToString('N'))
+        $null = [IO.Directory]::CreateDirectory($root)
+        foreach ($name in Get-LocalizationRecordedRuntimeFixtureNames) {
+            [IO.File]::WriteAllText((Join-Path $root $name), (@{ luaJitSha256 = 'a' * 64 } | ConvertTo-Json))
+        }
+        { Assert-LocalizationRecordedRuntimeIdentity -FixtureRoot $root } | Should -Not -Throw
+        [IO.File]::WriteAllText((Join-Path $root $File), (@{ luaJitSha256 = 'b' * 64 } | ConvertTo-Json))
+        { Assert-LocalizationRecordedRuntimeIdentity -FixtureRoot $root } | Should -Throw "*$File*"
+    }
+
+    It 'InterT743Fix22_RejectsAMissingOrNonCanonicalRecordedRuntimeHash' {
+        $root = Join-Path $TestDrive ([guid]::NewGuid().ToString('N'))
+        $null = [IO.Directory]::CreateDirectory($root)
+        foreach ($name in Get-LocalizationRecordedRuntimeFixtureNames) {
+            [IO.File]::WriteAllText((Join-Path $root $name), (@{ luaJitSha256 = 'A' * 64 } | ConvertTo-Json))
+        }
+        { Assert-LocalizationRecordedRuntimeIdentity -FixtureRoot $root } | Should -Throw '*not canonical*'
+        [IO.File]::Delete((Join-Path $root 'lua-builtins-recorded.json'))
+        { Assert-LocalizationRecordedRuntimeIdentity -FixtureRoot $root } | Should -Throw
+    }
 }
 
 Describe 'Localization execution cross-checks' -Tag 'ExecutionRuntime' {

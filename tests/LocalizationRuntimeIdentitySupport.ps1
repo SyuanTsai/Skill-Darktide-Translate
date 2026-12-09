@@ -28,3 +28,29 @@ function Assert-LocalizationRuntimeSha256 {
         throw "Observed LuaJIT SHA-256 $Sha256 differs from the verified receipt."
     }
 }
+
+# Replay has no binary to verify, so every fixture written by one regeneration
+# must name the same receipt-verified binary hash.
+function Get-LocalizationRecordedRuntimeFixtureNames {
+    @(
+        'string-library-inventory.json'
+        'string-library-recorded.json'
+        'lua-builtins-inventory.json'
+        'lua-builtins-recorded.json'
+        'lua-builtins-probes-recorded.json'
+    )
+}
+
+function Assert-LocalizationRecordedRuntimeIdentity {
+    param([Parameter(Mandatory)][string] $FixtureRoot)
+    $reference = $null
+    foreach ($name in Get-LocalizationRecordedRuntimeFixtureNames) {
+        $path = Join-Path $FixtureRoot $name
+        $sha256 = [string]([IO.File]::ReadAllText($path) | ConvertFrom-Json -AsHashtable).luaJitSha256
+        Assert-LocalizationRuntimeSha256 $sha256
+        if ($null -eq $reference) { $reference = @{ name = $name; sha256 = $sha256 } }
+        elseif ($sha256 -cne $reference.sha256) {
+            throw "Fixture $name records LuaJIT SHA-256 $sha256, but $($reference.name) records $($reference.sha256)."
+        }
+    }
+}
