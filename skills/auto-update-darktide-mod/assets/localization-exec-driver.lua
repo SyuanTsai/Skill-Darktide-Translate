@@ -77,12 +77,17 @@ local function evidenceJson()
         ',"pureMutations":' .. tostring(verificationEvidence.pureMutations) ..
         ',"pureTaintedTouches":' .. tostring(verificationEvidence.pureTaintedTouches) .. '}'
 end; registerInternalFunction(evidenceJson)
-local function run()
-    -- raw-desc is a raw run whose apply_colours snapshot iterates descending.
-    local mode = io.read("*l")
+-- run() is at LuaJIT's 200-local limit, so the run mode lives at file level.
+-- raw-desc is a raw run whose apply_colours snapshot iterates descending.
+local snapshotOrder = { descending = false }
+local function readRunMode(mode)
     if mode ~= "raw" and mode ~= "raw-desc" and mode ~= "audit" then fail("execution_invalid_binding") end
-    local audit = mode == "audit"
-    local snapshotDescending = mode == "raw-desc"
+    snapshotOrder.descending = mode == "raw-desc"
+    return mode == "audit"
+end; registerInternalFunction(readRunMode)
+local function descendingOrder(a, b) return a > b end; registerInternalFunction(descendingOrder)
+local function run()
+    local audit = readRunMode(io.read("*l"))
     local selfModIdentity = assert(io.read("*l"))
     local selfMod = selfModIdentity ~= "-" and unhex(selfModIdentity) or nil
     local source = unhex(assert(io.read("*l")))
@@ -892,8 +897,8 @@ local function run()
             if type(k) ~= "string" or nodes[k] then fail("execution_unsupported_call", "setting_pairs") end
             keys[#keys + 1] = k
         end
-        if snapshotDescending then
-            table.sort(keys, function(a, b) return a > b end)
+        if snapshotOrder.descending then
+            table.sort(keys, descendingOrder)
         else
             table.sort(keys)
         end
