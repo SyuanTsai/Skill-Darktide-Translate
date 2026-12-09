@@ -1198,7 +1198,8 @@ return {entry={en=tostring(rawequal(Color, viaRequire))}}
     # Scenario: A guest tries to inspect a symbolic string within pcall.
     # Purpose: An unsupported observation must invalidate the entire proof.
     Invoke-RuntimeCase 'UnitT01_Rejects symbolic string observations' {
-        foreach ($expr in 's:upper()','#s','tostring(s)','string.format("%s",s)','s+1','s<Localize("b")') {
+        # Plain %s string.format is supported since f3ccdee; a width directive still observes the string.
+        foreach ($expr in 's:upper()','#s','tostring(s)','string.format("%5s",s)','s+1','s<Localize("b")') {
             Assert-RuntimeBeExactly ((Run-Lua "local s=Localize('a'); pcall(function() return $expr end); return {}").blockers[0].code) 'execution_unsupported_value'
         }
     }
