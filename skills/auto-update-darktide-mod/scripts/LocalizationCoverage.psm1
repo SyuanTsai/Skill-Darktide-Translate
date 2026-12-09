@@ -169,8 +169,12 @@ function Assert-ExecutionSettingRows($Document, $Rows, $Construction) {
     $set = { param($row) ,@(@($row.Keys | ForEach-Object { [string]$_ }) | Sort-Object -Unique -CaseSensitive) }
     $same = { param($a, $b) (@($a) -join "`n") -ceq (@($b) -join "`n") }
     if ($variant[0] -ceq 'toggle_pizazz_v1') {
-        if (-not (& $same (& $set $target) (& $set $initial))) { throw $fail }
-        foreach ($language in $initial.Keys) {
+        # The construction row holds only en and zh-tw, so the key sets are
+        # compared on those languages; every final language must exist in both
+        # sources and equal the executed (boring) copy.
+        $tracked = @(@($target.Keys | ForEach-Object { [string]$_ }) | Where-Object { $_ -cin @('en', 'zh-tw') } | Sort-Object -Unique -CaseSensitive)
+        if (-not (& $same $tracked (& $set $initial))) { throw $fail }
+        foreach ($language in @(@($initial.Keys) + @($target.Keys))) {
             if (-not (Test-LocalizationExecutionMapContains $pizazz ([string]$language)) -or -not (Test-LocalizationExecutionMapContains $boring ([string]$language)) -or
                 -not (Test-LocalizationExecutionValueEqual $target[$language] $boring[$language])) { throw $fail }
         }

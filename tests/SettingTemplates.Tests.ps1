@@ -90,6 +90,10 @@ Describe 'Markers settings templates (rule 4, static and host)' {
         @{Name='v1 positive'; Variant='toggle_pizazz_v1'; Target='{"en":"M","zh-tw":"甲"}'; Initial='{"en":"X","zh-tw":"丙"}'; Pizazz='{"en":"P","zh-tw":"乙"}'; Boring='{"en":"M","zh-tw":"甲"}'; Ok=$true}
         @{Name='v1 other world drops zh-tw'; Variant='toggle_pizazz_v1'; Target='{"en":"M","zh-tw":"甲"}'; Initial='{"en":"X","zh-tw":"丙"}'; Pizazz='{"en":"P"}'; Boring='{"en":"M","zh-tw":"甲"}'; Ok=$false}
         @{Name='v1 executed world drops zh-tw'; Variant='toggle_pizazz_v1'; Target='{"en":"M"}'; Initial='{"en":"X","zh-tw":"丙"}'; Pizazz='{"en":"P","zh-tw":"乙"}'; Boring='{"en":"M"}'; Ok=$false}
+        @{Name='v1 other language outside the en/zh-tw construction row'; Variant='toggle_pizazz_v1'; Target='{"en":"M","ru":"Б","zh-tw":"甲"}'; Initial='{"en":"X","zh-tw":"丙"}'; Pizazz='{"en":"P","ru":"П","zh-tw":"乙"}'; Boring='{"en":"M","ru":"Б","zh-tw":"甲"}'; Ok=$true}
+        @{Name='v1 final zh-tw not in the construction row'; Variant='toggle_pizazz_v1'; Target='{"en":"M","zh-tw":"甲"}'; Initial='{"en":"X"}'; Pizazz='{"en":"P","zh-tw":"乙"}'; Boring='{"en":"M","zh-tw":"甲"}'; Ok=$false}
+        @{Name='v1 other world drops another language'; Variant='toggle_pizazz_v1'; Target='{"en":"M","ru":"Б","zh-tw":"甲"}'; Initial='{"en":"X","zh-tw":"丙"}'; Pizazz='{"en":"P","zh-tw":"乙"}'; Boring='{"en":"M","ru":"Б","zh-tw":"甲"}'; Ok=$false}
+        @{Name='v1 other language differs from the executed copy'; Variant='toggle_pizazz_v1'; Target='{"en":"M","ru":"X","zh-tw":"甲"}'; Initial='{"en":"X","zh-tw":"丙"}'; Pizazz='{"en":"P","ru":"П","zh-tw":"乙"}'; Boring='{"en":"M","ru":"Б","zh-tw":"甲"}'; Ok=$false}
         @{Name='no construction row'; Variant='toggle_pizazz_v2'; Target='{"en":"P"}'; Initial=$null; Pizazz='{"en":"P"}'; Boring='{"en":"M"}'; Ok=$false}
     ) {
         $rows = [Collections.Generic.Dictionary[string,object]]::new([StringComparer]::Ordinal)

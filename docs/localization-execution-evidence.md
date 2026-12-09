@@ -685,9 +685,10 @@ run raises `execution_setting_row_unproven:<key>`.
 - For the toggles, `execution_setting_row_unproven:mod_name` is raised unless
   the conditions below hold. They use the final `mod_name`, `mod_name_pizazz`
   and `mod_name_boring` rows and the construction `mod_name` row:
-  - **v1:** the final `mod_name` key set equals the construction one, both
-    sources contain every construction language, and each value equals
-    `mod_name_boring`.
+  - **v1:** the final `mod_name` `en`/`zh-tw` languages equal the construction
+    ones (the driver records construction values only for `en` and `zh-tw`),
+    both sources contain every construction and final language, and each
+    final value equals `mod_name_boring`.
   - **v2:** construction ∪ pizazz equals construction ∪ boring, which equals the
     final key set, and each pizazz language is copied exactly.
 
