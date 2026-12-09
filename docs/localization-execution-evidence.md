@@ -359,9 +359,17 @@ DMF load order is an explicit assumption. DMF's `new_mod`
 before `mod_data` and `mod_script`. A localization file therefore runs before
 those files can set MOD fields. A read of a MOD field the guest never wrote
 returns `nil` and records `mod:unset_field(<name>)`, but only when the name
-matches `^[A-Za-z][A-Za-z0-9_]*$` and is not a DMFMod name. DMFMod names are the
-DMFMod methods defined in the DMF sources, `set_internal_data`, and the game
-`class()` members `new`, `delete` and `super`. A DMFMod name the driver does not
+matches `^[A-Za-z][A-Za-z0-9_]*$` and is not a DMFMod name. DMFMod names are
+every member that the pinned DMF sources attach to `DMFMod`
+(`function DMFMod:x`, `function DMFMod.x`, `DMFMod.x = ...`, including aliases
+such as `DMFMod.dtf`), plus `set_internal_data` and the game `class()` members
+`new`, `delete` and `super`. The DMF sources are pinned in
+`assets/dmf-source-pin.json`: DMF 8.0 as vendored in
+`SyuanTsai/Warhammer-40-000-DARKTIDE-Mods` at commit
+`e70078bef613f3c2f2eab6e21cd521c13e5e5021` (all 57 `.lua` files, SHA-256 over
+LF-normalized bytes). `tests/DmfReservedNames.Local.Cases.ps1` re-extracts the
+members mechanically from a checkout that matches the pin. It fails on any
+other `DMFMod` reference shape and requires the driver list to be equal. A DMFMod name the driver does not
 provide fails with `execution_unsupported_call:mod:<name>`. So do names starting
 with `_` (DMF instance data) and non-string keys.
 The DMF logging methods `info`, `echo`, `warning`, `error`, `debug` and `notify`

@@ -686,13 +686,15 @@ local function run()
     -- DMF load order (dmf_mod_manager.lua new_mod: localization, then data, then
     -- script) means the localization file runs before mod_data and mod_script can
     -- set MOD fields. A read of a field the guest never wrote is therefore nil,
-    -- unless the name belongs to the DMFMod class (its methods, or the class()
-    -- members new/delete/super). Those names, and names starting with "_"
-    -- (DMF instance data), still fail closed.
+    -- unless the name belongs to the DMFMod class (every DMFMod member attached
+    -- by the DMF sources pinned in assets/dmf-source-pin.json, the class()
+    -- members new/delete/super, and set_internal_data). Those names, and names
+    -- starting with "_" (DMF instance data), still fail closed.
+    -- tests/DmfReservedNames.Local.Cases.ps1 keeps this list equal to the pin.
     local dmfReservedModNames = {}
     for _, reserved in ipairs({
         "add_global_localize_strings", "add_require_path", "chat_whisper", "command", "command_disable",
-        "command_enable", "command_remove", "debug", "disable_all_commands", "disable_all_hooks", "dofile", "dump",
+        "command_enable", "command_remove", "debug", "disable_all_commands", "disable_all_hooks", "dofile", "dtf", "dump",
         "dump_to_file", "echo", "echo_localized", "enable_all_commands", "enable_all_hooks", "error", "get",
         "get_description", "get_internal_data", "get_metadata", "get_name", "get_readable_name",
         "get_require_store", "handle_transition", "hook", "hook_disable", "hook_enable", "hook_origin",
