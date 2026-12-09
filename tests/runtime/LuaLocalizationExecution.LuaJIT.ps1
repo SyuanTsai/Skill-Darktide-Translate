@@ -1021,8 +1021,12 @@ return {entry={en=tostring(rawequal(Color, viaRequire))}}
     # Scenario: Guest code branches on the type and equality of independent symbolic calls.
     # Purpose: Match the supported string observations without exposing the internal rope.
     Invoke-RuntimeCase 'UnitT02_Reports string type and structural equality' {
-        $run = Run-Lua 'assert(type(Localize("a"))=="string" and Localize("a")==Localize("a") and Localize("a")~=Localize("b")); return {}'
+        $run = Run-Lua 'assert(type(Localize("a"))=="string"); return {}'
         Assert-RuntimeBeExactly ($run.succeeded) $true
+        # Symbolic equality is observable only in raw mode; the audit guard (91d0687) stops the run.
+        $run = Run-Lua 'assert(Localize("a")==Localize("a") and Localize("a")~=Localize("b")); return {}'
+        Assert-RuntimeBeExactly ($run.succeeded) $false
+        Assert-RuntimeBeExactly ([string]$run.blockers[0].code) 'execution_symbol_observation_unsupported'
     }
 
     # Scenario: Language fields contain values that stringify to similar text but have different Lua types.
