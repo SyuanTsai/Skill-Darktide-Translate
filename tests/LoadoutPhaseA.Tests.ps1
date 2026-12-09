@@ -341,7 +341,7 @@ Describe 'Loadout Phase A：靜態單元層（無 runtime 證明）' {
     }
     # Scenario：Given 檔內單參數 helper 各種宣告與使用，When 靜態掃描，Then 只有唯一頂層宣告且只被直接呼叫者列入。
     # Purpose：helper 值綁定的前提；重新賦值、遮蔽、非頂層、多參數或當值傳遞都不可列入。
-    It 'UnitT81_檔內helper證明 <Name>' -ForEach @(
+    It 'UnitT221_檔內helper證明 <Name>' -ForEach @(
         @{Name='local函式值'; Prelude='local h = function(n) return n .. "!" end'; Expected='h'}
         @{Name='local function'; Prelude='local function h(n) return n .. "!" end'; Expected='h'}
         @{Name='重新賦值'; Prelude='local h = function(n) return n end h = function(n) return "x" end'; Expected=''}
@@ -359,7 +359,7 @@ Describe 'Loadout Phase A：靜態單元層（無 runtime 證明）' {
     }
     # Scenario：Given helper 字面引數呼叫的符號建構值，When 比對靜態單元，Then 只在值綁定引數時接受。
     # Purpose：靜態證不出 helper 值時，以建構記錄值綁定；每個負例只違反一個條件，仍為 mismatch。
-    It 'UnitT82_helper呼叫綁定建構值 <Name>' -ForEach @(
+    It 'UnitT222_helper呼叫綁定建構值 <Name>' -ForEach @(
         @{Name='綁定'; Change=$null; Pass=$true}
         @{Name='helper未證明'; Change='no-helper'; Pass=$false}
         @{Name='helper名不符'; Change='other-helper'; Pass=$false}
@@ -411,7 +411,7 @@ Describe 'Loadout Phase A：靜態單元層（無 runtime 證明）' {
     }
     # Scenario：Given sidecar 條件分支的生成鍵與受控執行，When 計算執行可解除原因，Then 只在缺檔已綁定且 sidecar 未載入時解除。
     # Purpose：ambiguous_key_path 只對 scanner 證明的條件分支鍵解除；字面鍵與其他前提缺一不可。
-    It 'UnitT83_sidecar條件分支鍵 <Name>' -ForEach @(
+    It 'UnitT223_sidecar條件分支鍵 <Name>' -ForEach @(
         @{Name='解除'; Change=$null; Pass=$true}
         @{Name='未綁定環境'; Change='no-environment'; Pass=$false}
         @{Name='缺檔路徑不符'; Change='other-absent'; Pass=$false}
@@ -436,7 +436,7 @@ Describe 'Loadout Phase A：靜態單元層（無 runtime 證明）' {
     }
     # Scenario：Given 實際 Loadout 形狀的 sidecar 分支，When 靜態掃描，Then 文件列出三個條件分支生成鍵。
     # Purpose：解除規則依賴的鍵清單必須來自 scanner 的條件分支證明。
-    It 'UnitT84_條件分支生成鍵清單' {
+    It 'UnitT224_條件分支生成鍵清單' {
         $doc = Read-LoadoutStaticDocument (New-LoadoutReducedSource -Loader) # Given/When
         @($doc['zhTwSidecarConditionalKeys'] | Sort-Object -CaseSensitive) | Should -Be @(Get-LoadoutConditionalKeys) # Then
         $plain = Read-LoadoutStaticDocument (New-LoadoutReducedSource)
@@ -444,7 +444,7 @@ Describe 'Loadout Phase A：靜態單元層（無 runtime 證明）' {
     }
     # Scenario：Given 混合 io_dofile 載入器的受控執行，When 計算可解除原因，Then 只在載入的都是非語系 sideload、sidecar 缺檔已綁定時解除。
     # Purpose：mixed_io_dofile_loader 由決定性執行覆蓋；sidecar 被載入或未綁定缺檔都維持阻擋。
-    It 'UnitT85_混合io_dofile載入器 <Name>' -ForEach @(
+    It 'UnitT225_混合io_dofile載入器 <Name>' -ForEach @(
         @{Name='解除'; Change=$null; Pass=$true}
         @{Name='sidecar已載入'; Change='sidecar-loaded'; Pass=$false}
         @{Name='sidecar未綁定缺檔'; Change='no-environment'; Pass=$false}
@@ -464,7 +464,7 @@ Describe 'Loadout Phase A：靜態單元層（無 runtime 證明）' {
     }
     # Scenario：Given 首個未證明累加器敘述與受控執行，When 計算可解除原因，Then 只在非 gameSource、範圍完整且位元組相符時解除。
     # Purpose：accumulator_statement_unproven 的非 gameSource 規則；gameSource 只走既有 pinned require 規則。
-    It 'UnitT86_累加器敘述 <Name>' -ForEach @(
+    It 'UnitT226_累加器敘述 <Name>' -ForEach @(
         @{Name='解除'; Change=$null; Pass=$true}
         @{Name='敘述不完整'; Change='incomplete'; Pass=$false}
         @{Name='無敘述紀錄'; Change='missing'; Pass=$false}
@@ -499,7 +499,7 @@ Describe 'Loadout Phase A：靜態單元層（無 runtime 證明）' {
     }
     # Scenario：Given 單元表與其語系欄位的未證明來源缺口，When 以受控執行計算可解除原因，Then 只在執行列完整覆蓋時解除。
     # Purpose：unproven_source_fields 只對已定位單元表與其語系欄位解除；任一缺口或執行列不符都維持阻擋。
-    It 'UnitT87_未證明來源欄位 <Name>' -ForEach @(
+    It 'UnitT227_未證明來源欄位 <Name>' -ForEach @(
         @{Name='解除'; Change=$null; Pass=$true}
         @{Name='缺口類型不符'; Change='computed-key'; Pass=$false}
         @{Name='缺口不在單元'; Change='other-path'; Pass=$false}
@@ -553,7 +553,7 @@ Describe 'Loadout Phase A：靜態單元層（無 runtime 證明）' {
     }
     # Scenario：Given 執行證明已解除或未解除未證明來源欄位，When 產生 coverage，Then 結構化缺口清單隨之清空或保留。
     # Purpose：workset 由 coverage.unprovenFields 產生結構化阻擋；解除後須清空並另存稽核紀錄。
-    It 'UnitT88_解除後的結構化缺口 <Name>' -ForEach @(
+    It 'UnitT228_解除後的結構化缺口 <Name>' -ForEach @(
         @{Name='已解除'; Resolved=$true}
         @{Name='未解除'; Resolved=$false}
         @{Name='只解除其他原因'; Resolved=$false; Other=$true}
@@ -576,7 +576,7 @@ Describe 'Loadout Phase A：靜態單元層（無 runtime 證明）' {
     }
     # Scenario：Given 已套用 workset 的重跑與四種 sidecar 狀態，When 準備重跑的執行證明，Then 與首跑／Apply 一致地排除條件單元並重驗缺檔。
     # Purpose：重跑不得沿用紀錄中的缺檔結論；staged 或 OLD tree 出現 sidecar 時必須停止。
-    It 'UnitT89_重跑sidecar範圍 <Name>' -ForEach @(
+    It 'UnitT229_重跑sidecar範圍 <Name>' -ForEach @(
         @{Name='雙缺'; OldPresent=$false; NewPresent=$false; Evidence='verified'; Expected='absent'}
         @{Name='staged出現sidecar'; OldPresent=$false; NewPresent=$true; Evidence='verified'; Expected='throw'}
         @{Name='OLD tree有sidecar'; OldPresent=$true; NewPresent=$false; Evidence='verified'; Expected='throw'}
