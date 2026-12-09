@@ -20,7 +20,7 @@ $script:executionReasons = @('opaque_call_sequence_changed','opaque_expression_p
 # reproduced exactly by OUTPUT replay.
 $script:ExecutionPassthroughLocalizeKeys = @{ 'game_class_name_' = { param($Rest) 'loc_class_' + $Rest + '_name' } }
 
-function Test-ExecutionLocalePassthroughRow([string] $Key, $Row, $ConstructionRow, $GeneratedWrites, [string] $Locale, $Document) {
+function Test-ExecutionLocalePassthroughRow([string] $Key, $Row, $ConstructionRow, [Collections.Generic.HashSet[string]] $GeneratedWrites, [string] $Locale, $Document) {
     if ([string]::IsNullOrEmpty($Locale) -or $Locale -ceq 'en' -or $Key -cnotmatch '\Areturn/([^.]+)\z') { return $false }
     $name = $Matches[1]
     $expectedArgument = $null
@@ -31,10 +31,10 @@ function Test-ExecutionLocalePassthroughRow([string] $Key, $Row, $ConstructionRo
     }
     if ($null -eq $expectedArgument -or
         -not $GeneratedWrites.Contains($Key) -or $Row -isnot [Collections.IDictionary] -or $Row.Count -ne 1 -or
-        -not $Row.Contains($Locale)) { return $false }
+        -not (Test-LocalizationExecutionMapContains $Row $Locale)) { return $false }
     if ($null -ne $ConstructionRow -and ($ConstructionRow -isnot [Collections.IDictionary] -or $ConstructionRow.Count -ne 0)) { return $false }
     $value = $Row[$Locale]
-    if ($value -isnot [Collections.IDictionary] -or $value.Count -ne 1 -or -not $value.Contains('$sym')) { return $false }
+    if ($value -isnot [Collections.IDictionary] -or $value.Count -ne 1 -or -not (Test-LocalizationExecutionMapContains $value '$sym')) { return $false }
     $symbol = $value['$sym']
     if ($symbol -isnot [Collections.IDictionary] -or $symbol.Count -ne 3 -or
         -not [string]::Equals([string]$symbol['kind'], 'call', [StringComparison]::Ordinal) -or

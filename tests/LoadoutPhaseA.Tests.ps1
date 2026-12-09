@@ -328,6 +328,8 @@ Describe 'Loadout Phase A：靜態單元層（無 runtime 證明）' {
                 constructionGlobalStrings = @{}
                 generatedKeyWrites = @(if ($Change -cne 'not-generated') { $path })
                 gameSource = [ordered]@{ files = @() } } }
+            # 與 host 相同：driver 輸出經 ConvertFrom-Json -AsHashtable 解析。
+            $run = $run | ConvertTo-Json -Depth 20 | ConvertFrom-Json -AsHashtable
             if ($Pass) {
                 $rows = Get-ExecutionRows $document $run $Locale # When
                 @($rows.passthrough.Keys) | Should -Be @($path) # Then
