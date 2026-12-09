@@ -471,6 +471,33 @@ function Test-LocalizationWorksetTreeSidecarAbsent {
     }).Count -eq 0
 }
 
+# A repeated New re-proves execution like the first run and Apply: it drops the
+# scanner-proven conditional sidecar units whenever sidecar evidence exists and
+# binds the sidecar as absent only after re-verifying the staged directory and
+# the immutable OLD tree.
+function Get-LocalizationWorksetRerunSidecarAbsence {
+    param([Collections.IDictionary] $Workset, [Collections.IDictionary] $OldDocument, [Collections.IDictionary] $NewDocument,
+        [string] $Repository, [string] $Commit, [string] $ModRelativePath, [string] $StagingRoot, [string] $NewMainPath)
+
+    $evidence = $Workset.new['zhTwSidecar']
+    if ($null -eq $evidence) { return $false }
+    $OldDocument.units = @($OldDocument.units | Where-Object { -not $_['conditionalZhTwSidecar'] })
+    $NewDocument.units = @($NewDocument.units | Where-Object { -not $_['conditionalZhTwSidecar'] })
+    if ($evidence['absenceVerified'] -ne $true) { return $false }
+    $oldPath = [string]$Workset.old.path
+    $oldSidecar = if ($oldPath.StartsWith($ModRelativePath + '/', [StringComparison]::Ordinal)) {
+        Get-LocalizationWorksetSidecarRelativePath -Document $OldDocument -ModRelativePath $ModRelativePath `
+            -MainRelativePath $oldPath.Substring($ModRelativePath.Length + 1)
+    }
+    $newSidecar = Get-LocalizationWorksetSidecarRelativePath -Document $NewDocument -ModRelativePath $ModRelativePath `
+        -MainRelativePath ([IO.Path]::GetRelativePath($StagingRoot, $NewMainPath).Replace('\', '/'))
+    if (-not ($oldSidecar -and $newSidecar -and (Test-LocalizationWorksetStagedSidecarAbsent $StagingRoot $newSidecar) -and
+        (Test-LocalizationWorksetTreeSidecarAbsent $Repository $Commit $ModRelativePath $oldSidecar))) {
+        throw 'Localization sidecar evidence requires separate review before re-running New.'
+    }
+    $true
+}
+
 function Get-LocalizationWorksetSharedTableOffsets {
     param([object[]] $Units)
     $tableOffsets = [Collections.Generic.HashSet[long]]::new()
@@ -1705,7 +1732,7 @@ function Assert-LocalizationWorksetApplyPlan {
     }
 }
 
-Export-ModuleMember -Function ConvertTo-NewlineStyle, Get-LocalizationApprovedExpressionText, Get-LocalizationWorksetApplyPlan, Assert-LocalizationWorksetApplyPlan, Get-LocalizationWorksetLegacyInput,
+Export-ModuleMember -Function ConvertTo-NewlineStyle, Get-LocalizationWorksetRerunSidecarAbsence, Get-LocalizationApprovedExpressionText, Get-LocalizationWorksetApplyPlan, Assert-LocalizationWorksetApplyPlan, Get-LocalizationWorksetLegacyInput,
     Get-LocalizationWorksetRawNewArchivePath,
     Get-ImmutableWorksetContractSha256, Get-LocalizationTranslationBinding, Get-LocalizationGitBlobBytes,
     Test-LocalizationExecutionSupportedValue, Test-LocalizationExecutionValueEqual, Test-LocalizationExecutionRowsEqual, Test-LocalizationExecutionFinalRowsEqual, Get-LocalizationExecutionDecision, Get-UnitSnapshotJson, Assert-LocalizationTranslationBinding, Assert-LocalizationDocumentMetadata,

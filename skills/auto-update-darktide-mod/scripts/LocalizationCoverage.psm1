@@ -422,16 +422,8 @@ function Test-ExecutionFirstPinnedRequire($Document, [byte[]] $Bytes, $Run) {
         -not [string]::Equals([string]$statement.tokens[4], '(', [StringComparison]::Ordinal) -or
         -not [string]::Equals([string]$statement.tokenTypes[5], 'string', [StringComparison]::Ordinal) -or
         -not [string]::Equals([string]$statement.tokens[6], ')', [StringComparison]::Ordinal)) { return $false }
-    $start = [int64]$statement.startByte
-    $length = [int64]$statement.lengthByte
-    if ($start -lt 0 -or $length -le 0 -or $start + $length -gt $Bytes.LongLength) { return $false }
-    try {
-        $range = [byte[]]::new([int]$length)
-        [Array]::Copy($Bytes, [int]$start, $range, 0, [int]$length)
-        $rangeText = [Text.UTF8Encoding]::new($false, $true).GetString($range)
-        if (-not [string]::Equals($rangeText, [string]$statement.text, [StringComparison]::Ordinal)) { return $false }
-        $path = ConvertFrom-LuaQuotedLiteral -Expression ([string]$statement.tokens[5])
-    }
+    if (-not (Test-ExecutionStatementRange $statement $Bytes)) { return $false }
+    try { $path = ConvertFrom-LuaQuotedLiteral -Expression ([string]$statement.tokens[5]) }
     catch { return $false }
     $expected = if ($path.EndsWith('.lua', [StringComparison]::Ordinal)) { $path } else { $path + '.lua' }
     @($Run.output.gameSource.files | Where-Object { [string]::Equals([string]$_.path, $expected, [StringComparison]::Ordinal) }).Count -eq 1
@@ -444,6 +436,8 @@ function Test-ExecutionSidecarConditionalKey($Document, $Environment, $Run, [str
     if ($null -eq $Environment -or $null -eq $Document -or [string]::IsNullOrEmpty([string]$Document['zhTwSidecarPath'])) { return $false }
     if (('./../mods/' + [string]$Document.zhTwSidecarPath) -cnotin @($Environment.absentFiles)) { return $false }
     if ($Key -cnotin @($Document['zhTwSidecarConditionalKeys'] | Where-Object { $_ })) { return $false }
+    # Every remaining unit with this key must itself be a conditional sidecar unit.
+    if (@($Document.units | Where-Object { [string]$_.key -ceq $Key -and $_['conditionalZhTwSidecar'] -ne $true }).Count -gt 0) { return $false }
     @($Run.output.loadedSideloads | Where-Object { [string]$_ -cmatch '_localization_[^/]*\z' }).Count -eq 0
 }
 
@@ -457,17 +451,34 @@ function Test-ExecutionMixedLoaderCovered($Document, $Environment, $Run) {
     $null -ne $Environment -and ('./../mods/' + [string]$Document.zhTwSidecarPath) -cin @($Environment.absentFiles)
 }
 
-# The first unproven accumulator statement ran inside the controlled execution,
-# whose every output row was classified; its recorded range must be complete.
-function Test-ExecutionAccumulatorStatementObserved($Document) {
-    $Document.Contains('sourceInventory') -and $Document.sourceInventory.Contains('firstUnprovenStatement') -and
-        $Document.sourceInventory.firstUnprovenStatement['complete'] -eq $true
+# The recorded statement range must lie inside the executed bytes and decode
+# (strict UTF-8) to exactly the recorded statement text.
+function Test-ExecutionStatementRange($Statement, [byte[]] $Bytes) {
+    try {
+        $start = [int64]$Statement.startByte
+        $length = [int64]$Statement.lengthByte
+        if ($start -lt 0 -or $length -le 0 -or $start + $length -gt $Bytes.LongLength) { return $false }
+        $range = [byte[]]::new([int]$length)
+        [Array]::Copy($Bytes, [int]$start, $range, 0, [int]$length)
+        [string]::Equals([Text.UTF8Encoding]::new($false, $true).GetString($range), [string]$Statement.text, [StringComparison]::Ordinal)
+    } catch { $false }
 }
 
-# Each unproven source field must be a located unit table, or a non-translated
-# recognized locale field (zh-cn) inside it, whose execution row was observed:
-# final and constructor rows exist, hold only recognized locale keys and
-# supported values, include the field, and postprocessing changed nothing.
+# Outside game-source mode, the first unproven accumulator statement ran inside
+# the controlled execution, whose every output row was classified. Its recorded
+# range must be complete and match the executed bytes.
+function Test-ExecutionAccumulatorStatementObserved($Document, [byte[]] $Bytes, $Run) {
+    if (@($Run.output.gameSource.files).Count -gt 0) { return $false }
+    if (-not $Document.Contains('sourceInventory') -or -not $Document.sourceInventory.Contains('firstUnprovenStatement')) { return $false }
+    $statement = $Document.sourceInventory.firstUnprovenStatement
+    $statement['complete'] -eq $true -and (Test-ExecutionStatementRange $statement $Bytes)
+}
+
+# Each unproven source field must be a located unit table directly under the
+# returned table (identifier key), or a non-translated zh-cn field inside it, whose execution row was observed. The final row holds
+# only en, zh-cn and zh-tw with supported values and includes the field. The
+# constructor recorder captures only en and zh-tw; each of those must be present
+# in both rows or neither, with equal values (postprocessing changed nothing).
 function Test-ExecutionUnprovenFieldsObserved($Document, $Run) {
     $gaps = @($Document.sourceInventory.unprovenFields)
     if ($gaps.Count -eq 0) { return $false }
@@ -476,23 +487,26 @@ function Test-ExecutionUnprovenFieldsObserved($Document, $Run) {
         if ([string]$gap.reason -cne 'unproven_source_field') { return $false }
         $unit = $null; $field = $null
         foreach ($candidate in @($Document.units)) {
-            if ([string]$candidate.key -cnotmatch '\A[A-Za-z_][A-Za-z0-9_]*\z' -or
-                ([string]$candidate.containerPath -cne '$' -and -not ([string]$candidate.containerPath).StartsWith('$.', [StringComparison]::Ordinal))) { continue }
+            if ([string]$candidate.key -cnotmatch '\A[A-Za-z_][A-Za-z0-9_]*\z' -or [string]$candidate.containerPath -cne '$') { continue }
             $path = [string]$candidate.containerPath + '.' + [string]$candidate.key
             if ([string]$gap.keyPath -ceq $path) { $unit = $candidate; break }
             if ([string]$gap.key -cin @('zh-cn') -and [string]$gap.keyPath -ceq ($path + '.' + [string]$gap.key)) { $unit = $candidate; $field = [string]$gap.key; break }
         }
         if ($null -eq $unit) { return $false }
-        $rowKey = 'return/' + ([string]$unit.containerPath).Substring(1).TrimStart('.') + $(if ([string]$unit.containerPath -ceq '$') { '' } else { '.' }) + [string]$unit.key
+        $rowKey = 'return/' + [string]$unit.key
         if (-not (Test-LocalizationExecutionMapContains $Run.output.units $rowKey) -or
             -not (Test-LocalizationExecutionMapContains $Run.output.constructionUnits $rowKey)) { return $false }
         $final = $Run.output.units[$rowKey]; $construction = $Run.output.constructionUnits[$rowKey]
-        if ($null -eq $final -or $null -eq $construction -or $final.Count -ne $construction.Count) { return $false }
-        if ($null -ne $field -and -not (Test-LocalizationExecutionMapContains $construction $field)) { return $false }
-        foreach ($language in @($construction.Keys)) {
-            if ([string]$language -cnotin $locales -or -not (Test-LocalizationExecutionMapContains $final $language) -or
-                -not (Test-LocalizationExecutionSupportedValue $construction[$language]) -or
-                -not (Test-LocalizationExecutionValueEqual $construction[$language] $final[$language])) { return $false }
+        if ($null -eq $final -or $null -eq $construction) { return $false }
+        if ($null -ne $field -and -not (Test-LocalizationExecutionMapContains $final $field)) { return $false }
+        foreach ($language in @($final.Keys)) {
+            if ([string]$language -cnotin $locales -or -not (Test-LocalizationExecutionSupportedValue $final[$language])) { return $false }
+        }
+        foreach ($language in @($construction.Keys)) { if ([string]$language -cnotin @('en', 'zh-tw')) { return $false } }
+        foreach ($language in @('en', 'zh-tw')) {
+            $inFinal = Test-LocalizationExecutionMapContains $final $language
+            if ($inFinal -ne (Test-LocalizationExecutionMapContains $construction $language)) { return $false }
+            if ($inFinal -and -not (Test-LocalizationExecutionValueEqual $construction[$language] $final[$language])) { return $false }
         }
     }
     $true
@@ -525,7 +539,7 @@ function Get-ExecutionResolvedReasons($Document, $Coverage, [byte[]] $Bytes, $Ru
             if (Test-ExecutionMixedLoaderCovered $Document $Environment $Run) { $resolved.Add([string]$reason) }
             continue
         }
-        if ($code -ceq 'accumulator_statement_unproven' -and (Test-ExecutionAccumulatorStatementObserved $Document)) {
+        if ($code -ceq 'accumulator_statement_unproven' -and (Test-ExecutionAccumulatorStatementObserved $Document $Bytes $Run)) {
             $resolved.Add([string]$reason)
             continue
         }

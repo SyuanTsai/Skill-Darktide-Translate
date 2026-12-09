@@ -645,15 +645,22 @@ the proof additionally resolve `unsupported_generated_localization_key`,
 and `accumulator_statement_unproven` when the first unproven statement is a
 pinned-module `require`. Outside game-source mode,
 `accumulator_statement_unproven` is also resolved when the recorded first
-unproven statement range is complete: the statement ran inside the controlled
-execution, and every output row was classified against static units. The same detail codes may be resolved from
+unproven statement range is complete and its byte range lies inside the
+executed bytes and decodes (strict UTF-8) to the recorded statement text: the
+statement ran inside the controlled execution, and every output row was
+classified against static units. In game-source mode only the pinned-require
+rule applies. The same detail codes may be resolved from
 `unproven_localization_units` only when every detail meets those conditions.
 `ambiguous_key_path` is resolved only for a key listed in
 `zhTwSidecarConditionalKeys`: a generated call the scanner proved to sit inside
 the zh-tw sidecar branch. The side's host environment must bind that sidecar
-path as absent, and no `*_localization_*` side load may have been loaded; the
+path as absent, every remaining unit with that key must itself carry
+`conditionalZhTwSidecar`, and no `*_localization_*` side load may have been loaded; the
 driver's probe then returns nil, so the branch never runs. Literal keys with
-path punctuation keep the blocker.
+path punctuation keep the blocker. The first New, a repeated New and Apply all
+drop conditional sidecar units before execution when sidecar evidence exists,
+and bind the absence only after re-verifying the staged directory and the
+immutable OLD tree; a repeated New stops when either now has a sidecar.
 `mixed_io_dofile_loader` is resolved because controlled execution is
 deterministic: engine globals, io and unbound side loads fail the run, so every
 `io_dofile` that runs in game under the bound environment ran in the proof and
@@ -663,9 +670,10 @@ document with a sidecar shape must have that sidecar bound as absent.
 `unproven_source_fields` is resolved only when every recorded gap has reason
 `unproven_source_field` and is either a located unit table (an identifier key
 under the returned table) or its `zh-cn` field. The unit's final and
-constructor execution rows must both exist with the same size, hold only `en`,
-`zh-cn` and `zh-tw`, contain the gap's field, and have supported, unchanged
-values. Such a `zh-cn` value is never a translation unit and is never written.
+constructor execution rows must both exist. The final row must hold only `en`,
+`zh-cn` and `zh-tw` with supported values and contain the gap's field. The
+constructor recorder captures only `en` and `zh-tw`; each must be present in
+both rows or in neither, with equal values. Such a `zh-cn` value is never a translation unit and is never written.
 When that reason is resolved, the coverage reports an empty `unprovenFields`,
 which drives the structured blockers, and keeps the gaps for audit under
 `executionResolvedUnprovenFields`.

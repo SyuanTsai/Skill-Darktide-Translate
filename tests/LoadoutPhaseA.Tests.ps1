@@ -342,7 +342,7 @@ Describe 'Loadout Phase A：靜態單元層（無 runtime 證明）' {
     }
     # Scenario：Given 檔內單參數 helper 各種宣告與使用，When 靜態掃描，Then 只有唯一頂層宣告且只被直接呼叫者列入。
     # Purpose：helper 值綁定的前提；重新賦值、遮蔽、非頂層、多參數或當值傳遞都不可列入。
-    It 'UnitT81_檔內helper證明 <Name>' -ForEach @(
+    It 'UnitT221_檔內helper證明 <Name>' -ForEach @(
         @{Name='local函式值'; Prelude='local h = function(n) return n .. "!" end'; Expected='h'}
         @{Name='local function'; Prelude='local function h(n) return n .. "!" end'; Expected='h'}
         @{Name='重新賦值'; Prelude='local h = function(n) return n end h = function(n) return "x" end'; Expected=''}
@@ -360,7 +360,7 @@ Describe 'Loadout Phase A：靜態單元層（無 runtime 證明）' {
     }
     # Scenario：Given helper 字面引數呼叫的符號建構值，When 比對靜態單元，Then 只在值綁定引數時接受。
     # Purpose：靜態證不出 helper 值時，以建構記錄值綁定；每個負例只違反一個條件，仍為 mismatch。
-    It 'UnitT82_helper呼叫綁定建構值 <Name>' -ForEach @(
+    It 'UnitT222_helper呼叫綁定建構值 <Name>' -ForEach @(
         @{Name='綁定'; Change=$null; Pass=$true}
         @{Name='helper未證明'; Change='no-helper'; Pass=$false}
         @{Name='helper名不符'; Change='other-helper'; Pass=$false}
@@ -371,6 +371,7 @@ Describe 'Loadout Phase A：靜態單元層（無 runtime 證明）' {
         @{Name='引數不在值中'; Change='other-arg'; Pass=$false}
         @{Name='引數被呼叫切開'; Change='split-arg'; Pass=$false}
         @{Name='不支援的呼叫'; Change='other-call'; Pass=$false}
+        @{Name='gameSource模式'; Change='game-source'; Pass=$false}
     ) {
         InModuleScope LocalizationCoverage -Parameters @{ Change = $Change; Pass = $Pass } {
             $argument = if ($Change -ceq 'empty-arg') { '' } else { '特殊天賦' }
@@ -388,16 +389,18 @@ Describe 'Loadout Phase A：靜態單元層（無 runtime 證明）' {
             } else { @{ kind = 'concat'; parts = @($text, $call) } }
             $zhTw = @{ '$sym' = ($symbol | ConvertTo-Json -Compress -Depth 10) }
             $en = @{ '$sym' = (@{ kind = 'concat'; parts = @('Notable:', $call) } | ConvertTo-Json -Compress -Depth 10) }
+            # gameSource 模式以字面 en 隔離 zh-tw 的 helper 規則，確認只因 zh-tw 被拒。
+            $enRaw = if ($Change -ceq 'game-source') { $en = 'Notable'; '"Notable"' } else { 'h("Notable")' }
             $document = [ordered]@{
                 units = @([ordered]@{ unitId = 'u1'; containerPath = '$'; key = 'mod_description'; blockedReason = $null
-                    sourceExpression = [ordered]@{ raw = 'h("Notable")' }; zhTwExpression = [ordered]@{ raw = $raw } })
+                    sourceExpression = [ordered]@{ raw = $enRaw }; zhTwExpression = [ordered]@{ raw = $raw } })
             }
             if ($Change -cne 'no-helper') { $document.localTemplateHelpers = @('h') }
             $row = @{ en = $en; 'zh-tw' = $zhTw }
             $run = [ordered]@{ output = [ordered]@{
                 units = @{ 'return/mod_description' = $row }; globalStrings = @{}
                 constructionUnits = @{ 'return/mod_description' = @{ en = $en; 'zh-tw' = $zhTw } }; constructionGlobalStrings = @{}
-                generatedKeyWrites = @(); gameSource = [ordered]@{ files = @() } } }
+                generatedKeyWrites = @(); gameSource = [ordered]@{ files = @(if ($Change -ceq 'game-source') { [ordered]@{ path = 'x/y.lua' } }) } } }
             if ($Pass) {
                 $rows = Get-ExecutionRows $document $run 'zh-tw' # When
                 $rows.byId.Keys | Should -Be @('u1') # Then
@@ -409,18 +412,20 @@ Describe 'Loadout Phase A：靜態單元層（無 runtime 證明）' {
     }
     # Scenario：Given sidecar 條件分支的生成鍵與受控執行，When 計算執行可解除原因，Then 只在缺檔已綁定且 sidecar 未載入時解除。
     # Purpose：ambiguous_key_path 只對 scanner 證明的條件分支鍵解除；字面鍵與其他前提缺一不可。
-    It 'UnitT83_sidecar條件分支鍵 <Name>' -ForEach @(
+    It 'UnitT223_sidecar條件分支鍵 <Name>' -ForEach @(
         @{Name='解除'; Change=$null; Pass=$true}
         @{Name='未綁定環境'; Change='no-environment'; Pass=$false}
         @{Name='缺檔路徑不符'; Change='other-absent'; Pass=$false}
         @{Name='非條件分支鍵'; Change='literal-key'; Pass=$false}
         @{Name='sidecar已載入'; Change='sidecar-loaded'; Pass=$false}
+        @{Name='同鍵非條件分支單元'; Change='same-key-unit'; Pass=$false}
     ) {
         InModuleScope LocalizationCoverage -Parameters @{ Change = $Change; Pass = $Pass } {
             $key = 'generate_translation(my_lid.common,nil,nil,lid)'
             $reason = 'ambiguous_key_path: ' + $(if ($Change -ceq 'literal-key') { 'a.b' } else { $key })
             $sidecar = 'Mod/scripts/mods/Mod/Mod_localization_zh-tw.lua'
-            $document = [ordered]@{ units = @(); zhTwSidecarPath = $sidecar; zhTwSidecarConditionalKeys = @($key) }
+            $units = @(if ($Change -ceq 'same-key-unit') { [ordered]@{ unitId = 'u1'; containerPath = '$generated'; key = $key; conditionalZhTwSidecar = $false } })
+            $document = [ordered]@{ units = $units; zhTwSidecarPath = $sidecar; zhTwSidecarConditionalKeys = @($key) }
             $coverage = [ordered]@{ blockedReasons = @($reason); blockedUnits = @() }
             $absent = if ($Change -ceq 'other-absent') { './../mods/Mod/scripts/mods/Mod/Other_localization_zh-tw.lua' } else { './../mods/' + $sidecar }
             $environment = if ($Change -ceq 'no-environment') { $null } else { [ordered]@{ locale = 'zh-tw'; absentFiles = @($absent) } }
@@ -432,7 +437,7 @@ Describe 'Loadout Phase A：靜態單元層（無 runtime 證明）' {
     }
     # Scenario：Given 實際 Loadout 形狀的 sidecar 分支，When 靜態掃描，Then 文件列出三個條件分支生成鍵。
     # Purpose：解除規則依賴的鍵清單必須來自 scanner 的條件分支證明。
-    It 'UnitT84_條件分支生成鍵清單' {
+    It 'UnitT224_條件分支生成鍵清單' {
         $doc = Read-LoadoutStaticDocument (New-LoadoutReducedSource -Loader) # Given/When
         @($doc['zhTwSidecarConditionalKeys'] | Sort-Object -CaseSensitive) | Should -Be @(Get-LoadoutConditionalKeys) # Then
         $plain = Read-LoadoutStaticDocument (New-LoadoutReducedSource)
@@ -440,7 +445,7 @@ Describe 'Loadout Phase A：靜態單元層（無 runtime 證明）' {
     }
     # Scenario：Given 混合 io_dofile 載入器的受控執行，When 計算可解除原因，Then 只在載入的都是非語系 sideload、sidecar 缺檔已綁定時解除。
     # Purpose：mixed_io_dofile_loader 由決定性執行覆蓋；sidecar 被載入或未綁定缺檔都維持阻擋。
-    It 'UnitT85_混合io_dofile載入器 <Name>' -ForEach @(
+    It 'UnitT225_混合io_dofile載入器 <Name>' -ForEach @(
         @{Name='解除'; Change=$null; Pass=$true}
         @{Name='sidecar已載入'; Change='sidecar-loaded'; Pass=$false}
         @{Name='sidecar未綁定缺檔'; Change='no-environment'; Pass=$false}
@@ -458,36 +463,58 @@ Describe 'Loadout Phase A：靜態單元層（無 runtime 證明）' {
             if ($Pass) { $resolved | Should -Be @('mixed_io_dofile_loader') } else { $resolved.Count | Should -Be 0 } # Then
         }
     }
-    # Scenario：Given 首個未證明累加器敘述與受控執行，When 計算可解除原因，Then 只在敘述範圍完整時解除。
-    # Purpose：accumulator_statement_unproven 不再限 gameSource；不完整的敘述範圍維持阻擋。
-    It 'UnitT86_累加器敘述 <Name>' -ForEach @(
+    # Scenario：Given 首個未證明累加器敘述與受控執行，When 計算可解除原因，Then 只在非 gameSource、範圍完整且位元組相符時解除。
+    # Purpose：accumulator_statement_unproven 的非 gameSource 規則；gameSource 只走既有 pinned require 規則。
+    It 'UnitT226_累加器敘述 <Name>' -ForEach @(
         @{Name='解除'; Change=$null; Pass=$true}
         @{Name='敘述不完整'; Change='incomplete'; Pass=$false}
         @{Name='無敘述紀錄'; Change='missing'; Pass=$false}
+        @{Name='位元組範圍不符'; Change='shifted'; Pass=$false}
+        @{Name='範圍超出檔案'; Change='overflow'; Pass=$false}
+        @{Name='gameSource非pinned require'; Change='game-source'; Pass=$false}
+        @{Name='gameSource pinned require'; Change='pinned-require'; Pass=$true}
     ) {
         InModuleScope LocalizationCoverage -Parameters @{ Change = $Change; Pass = $Pass } {
+            $statement = if ($Change -ceq 'pinned-require') { 'local m = require("x/y")' } else { 'mod.lid = "en"' }
+            $tokens = if ($Change -ceq 'pinned-require') { @('local', 'm', '=', 'require', '(', '"x/y"', ')') } else { @('mod', '.', 'lid', '=', '"en"') }
+            $types = if ($Change -ceq 'pinned-require') { @('identifier', 'identifier', 'symbol', 'identifier', 'symbol', 'string', 'symbol') } else { @('identifier', 'symbol', 'identifier', 'symbol', 'string') }
+            $text = "local x = 1`n" + $statement + "`nreturn {}`n"
+            $bytes = [Text.Encoding]::UTF8.GetBytes($text)
+            $start = [Text.Encoding]::UTF8.GetByteCount("local x = 1`n")
+            $length = [Text.Encoding]::UTF8.GetByteCount($statement)
+            if ($Change -ceq 'shifted') { $start++ }
+            if ($Change -ceq 'overflow') { $length = $bytes.Length }
             $inventory = [ordered]@{}
-            if ($Change -cne 'missing') { $inventory.firstUnprovenStatement = [ordered]@{ complete = ($Change -cne 'incomplete'); tokens = @('mod', '.', 'lid', '=', '"en"') } }
+            if ($Change -cne 'missing') {
+                $inventory.firstUnprovenStatement = [ordered]@{ startByte = $start; lengthByte = $length; text = $statement
+                    tokens = $tokens; tokenTypes = $types; complete = ($Change -cne 'incomplete') }
+            }
             $document = [ordered]@{ units = @(); sourceInventory = $inventory }
-            $coverage = [ordered]@{ blockedReasons = @('accumulator_statement_unproven: mod'); blockedUnits = @() }
-            $run = [ordered]@{ output = [ordered]@{ gameSource = [ordered]@{ files = @() }; loadedSideloads = @() } }
-            $resolved = @(Get-ExecutionResolvedReasons $document $coverage ([byte[]]@()) $run $false $null) # When
-            if ($Pass) { $resolved | Should -Be @('accumulator_statement_unproven: mod') } else { $resolved.Count | Should -Be 0 } # Then
+            $reason = 'accumulator_statement_unproven: ' + $tokens[0]
+            $coverage = [ordered]@{ blockedReasons = @($reason); blockedUnits = @() }
+            $files = @(if ($Change -cin @('game-source', 'pinned-require')) { [ordered]@{ path = 'x/y.lua' } })
+            $run = [ordered]@{ output = [ordered]@{ gameSource = [ordered]@{ files = $files }; loadedSideloads = @() } }
+            $resolved = @(Get-ExecutionResolvedReasons $document $coverage $bytes $run ($files.Count -gt 0) $null) # When
+            if ($Pass) { $resolved | Should -Be @($reason) } else { $resolved.Count | Should -Be 0 } # Then
         }
     }
     # Scenario：Given 單元表與其語系欄位的未證明來源缺口，When 以受控執行計算可解除原因，Then 只在執行列完整覆蓋時解除。
     # Purpose：unproven_source_fields 只對已定位單元表與其語系欄位解除；任一缺口或執行列不符都維持阻擋。
-    It 'UnitT87_未證明來源欄位 <Name>' -ForEach @(
+    It 'UnitT227_未證明來源欄位 <Name>' -ForEach @(
         @{Name='解除'; Change=$null; Pass=$true}
         @{Name='缺口類型不符'; Change='computed-key'; Pass=$false}
         @{Name='缺口不在單元'; Change='other-path'; Pass=$false}
+        @{Name='巢狀容器單元'; Change='nested'; Pass=$false}
         @{Name='語系欄位缺口非語系鍵'; Change='non-locale-gap'; Pass=$false}
         @{Name='執行列含非語系鍵'; Change='extra-field'; Pass=$false}
         @{Name='最終列多出鍵'; Change='final-extra'; Pass=$false}
         @{Name='語系欄位缺口為zh-tw'; Change='zh-tw-gap'; Pass=$false}
         @{Name='最終值不同於建構值'; Change='postprocessed'; Pass=$false}
         @{Name='不支援的值'; Change='unsupported'; Pass=$false}
-        @{Name='建構列缺語系欄位'; Change='missing-construction'; Pass=$false}
+        @{Name='最終列缺語系欄位'; Change='missing-final-field'; Pass=$false}
+        @{Name='建構列含zh-cn'; Change='construction-zh-cn'; Pass=$false}
+        @{Name='最終列新增zh-tw'; Change='zh-tw-added'; Pass=$false}
+        @{Name='最終列移除zh-tw'; Change='zh-tw-removed'; Pass=$false}
         @{Name='無執行列'; Change='no-row'; Pass=$false}
     ) {
         InModuleScope LocalizationCoverage -Parameters @{ Change = $Change; Pass = $Pass } {
@@ -498,18 +525,28 @@ Describe 'Loadout Phase A：靜態單元層（無 runtime 證明）' {
             $gaps = @(
                 [ordered]@{ key = 'mod_description'; containerPath = '$'; reason = $(if ($Change -ceq 'computed-key') { 'unproven_computed_key' } else { 'unproven_source_field' }); keyPath = $tablePath }
                 [ordered]@{ key = $gapKey; containerPath = '$'; reason = 'unproven_source_field'; keyPath = '$.mod_description.' + $gapKey })
-            $document = [ordered]@{ units = @([ordered]@{ unitId = 'u1'; containerPath = '$'; key = 'mod_description' })
+            $container = if ($Change -ceq 'nested') { '$.group' } else { '$' }
+            if ($Change -ceq 'nested') { foreach ($gap in $gaps) { $gap.keyPath = $gap.keyPath.Replace('$.mod_description', '$.group.mod_description') } }
+            $document = [ordered]@{ units = @([ordered]@{ unitId = 'u1'; containerPath = $container; key = 'mod_description' })
                 sourceInventory = [ordered]@{ unprovenFields = $gaps } }
+            $rowKey = if ($Change -ceq 'nested') { 'return/group.mod_description' } else { 'return/mod_description' }
             $reason = 'unproven_source_fields: mod_description (unproven_source_field), mod_description.zh-cn (unproven_source_field)'
             $coverage = [ordered]@{ blockedReasons = @($reason); blockedUnits = @() }
             $final = @{ en = 'Notable'; 'zh-cn' = $symbol; 'zh-tw' = '特殊' }
-            $construction = @{ en = 'Notable'; 'zh-cn' = $symbol; 'zh-tw' = '特殊' }
-            if ($Change -ceq 'extra-field') { $final.note = 'x'; $construction.note = 'x' }
+            # 真實 driver 建構列只記錄 en 與 zh-tw（RuntimeT21）。
+            $construction = @{ en = 'Notable'; 'zh-tw' = '特殊' }
+            if ($Change -ceq 'extra-field') { $construction.note = 'x' }
             if ($Change -ceq 'postprocessed') { $final['zh-tw'] = '改' }
             if ($Change -ceq 'final-extra') { $final.note = 'x' }
-            if ($Change -ceq 'missing-construction') { $construction.Remove('zh-cn'); $final.Remove('zh-cn') }
-            $units = if ($Change -ceq 'no-row') { @{} } else { @{ 'return/mod_description' = $final } }
-            $run = [ordered]@{ output = [ordered]@{ units = $units; constructionUnits = @{ 'return/mod_description' = $construction }
+            if ($Change -ceq 'missing-final-field') { $final.Remove('zh-cn') }
+            if ($Change -ceq 'construction-zh-cn') { $construction['zh-cn'] = $symbol }
+            if ($Change -ceq 'zh-tw-added') { $construction.Remove('zh-tw') }
+            if ($Change -ceq 'zh-tw-removed') { $final.Remove('zh-tw') }
+            $units = if ($Change -ceq 'no-row') { @{} } else { @{ $rowKey = $final } }
+            $constructionUnits = @{ $rowKey = $construction }
+            # 巢狀案例另放同名頂層列，確認不會改用頂層列。
+            if ($Change -ceq 'nested') { $units['return/mod_description'] = $final; $constructionUnits['return/mod_description'] = $construction }
+            $run = [ordered]@{ output = [ordered]@{ units = $units; constructionUnits = $constructionUnits
                 gameSource = [ordered]@{ files = @() }; loadedSideloads = @() } }
             $resolved = @(Get-ExecutionResolvedReasons $document $coverage ([byte[]]@()) $run $false $null) # When
             if ($Pass) { $resolved | Should -Be @($reason) } else { $resolved.Count | Should -Be 0 } # Then
@@ -517,7 +554,7 @@ Describe 'Loadout Phase A：靜態單元層（無 runtime 證明）' {
     }
     # Scenario：Given 執行證明已解除或未解除未證明來源欄位，When 產生 coverage，Then 結構化缺口清單隨之清空或保留。
     # Purpose：workset 由 coverage.unprovenFields 產生結構化阻擋；解除後須清空並另存稽核紀錄。
-    It 'UnitT88_解除後的結構化缺口 <Name>' -ForEach @(
+    It 'UnitT228_解除後的結構化缺口 <Name>' -ForEach @(
         @{Name='已解除'; Resolved=$true}
         @{Name='未解除'; Resolved=$false}
         @{Name='只解除其他原因'; Resolved=$false; Other=$true}
@@ -537,6 +574,37 @@ Describe 'Loadout Phase A：靜態單元層（無 runtime 證明）' {
             @($coverage.unprovenFields).Count | Should -Be $gaps.Count
             $coverage.Contains('executionResolvedUnprovenFields') | Should -BeFalse
         }
+    }
+    # Scenario：Given 已套用 workset 的重跑與四種 sidecar 狀態，When 準備重跑的執行證明，Then 與首跑／Apply 一致地排除條件單元並重驗缺檔。
+    # Purpose：重跑不得沿用紀錄中的缺檔結論；staged 或 OLD tree 出現 sidecar 時必須停止。
+    It 'UnitT229_重跑sidecar範圍 <Name>' -ForEach @(
+        @{Name='雙缺'; OldPresent=$false; NewPresent=$false; Evidence='verified'; Expected='absent'}
+        @{Name='staged出現sidecar'; OldPresent=$false; NewPresent=$true; Evidence='verified'; Expected='throw'}
+        @{Name='OLD tree有sidecar'; OldPresent=$true; NewPresent=$false; Evidence='verified'; Expected='throw'}
+        @{Name='紀錄未驗證缺檔'; OldPresent=$false; NewPresent=$false; Evidence='unverified'; Expected='present'}
+        @{Name='無sidecar紀錄'; OldPresent=$false; NewPresent=$false; Evidence='none'; Expected='untouched'}
+    ) {
+        $f = New-LoadoutWorksetFixture -Root (Join-Path $TestDrive ([guid]::NewGuid().ToString('N'))) -OldPresent $OldPresent -NewPresent $NewPresent -NewShape # Given
+        $relative = 'scripts/mods/LoadoutMonitor/LoadoutMonitor_localization.lua'
+        $stagingRoot = $f.StagingModPath
+        $newMain = Join-Path $f.StagingModPath $relative
+        $old = Read-LoadoutStaticDocument ([IO.File]::ReadAllText((Join-Path $f.RepositoryRoot ('mods/LoadoutMonitor/' + $relative))))
+        $new = Read-LoadoutStaticDocument ([IO.File]::ReadAllText($newMain))
+        $conditional = @($new.units | Where-Object { $_['conditionalZhTwSidecar'] }).Count
+        $conditional | Should -BeGreaterThan 0
+        $newRecord = [ordered]@{}
+        if ($Evidence -cne 'none') { $newRecord.zhTwSidecar = [ordered]@{ absenceVerified = ($Evidence -ceq 'verified') } }
+        $workset = [ordered]@{ old = [ordered]@{ path = 'mods/LoadoutMonitor/' + $relative }; new = $newRecord }
+        $invoke = { Get-LocalizationWorksetRerunSidecarAbsence -Workset $workset -OldDocument $old -NewDocument $new -Repository $f.RepositoryRoot `
+            -Commit $f.BaseOid -ModRelativePath $f.ModRelativePath -StagingRoot $stagingRoot -NewMainPath $newMain }
+        if ($Expected -ceq 'throw') { # When/Then
+            $invoke | Should -Throw 'Localization sidecar evidence requires separate review before re-running New.'
+            return
+        }
+        $absent = & $invoke
+        $absent | Should -Be ($Expected -ceq 'absent')
+        $remaining = @($new.units | Where-Object { $_['conditionalZhTwSidecar'] }).Count + @($old.units | Where-Object { $_['conditionalZhTwSidecar'] }).Count
+        if ($Expected -ceq 'untouched') { $remaining | Should -Be (2 * $conditional) } else { $remaining | Should -Be 0 }
     }
     # Scenario：Given 三類純字串 sidecar，When 經既有 sidecar parser，Then 僅有精確三鍵。
     # Purpose：以現有入口驗證封閉 lookup 映射，不宣稱已解析原包 datalookup 相依檔。

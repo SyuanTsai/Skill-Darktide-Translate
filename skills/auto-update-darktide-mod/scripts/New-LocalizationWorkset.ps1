@@ -392,7 +392,10 @@ if ($existingWorkset -and @('applying', 'applied').Contains([string]$existingWor
         $proofNew = Get-LuaLocalizationDocument -Bytes $proofNewBytes -SourceId $sourceIdentity -SyntaxCompilerForTest $SyntaxCompilerForTest -LuaJitPath $LuaJitPath -LuaJitReceiptPath $LuaJitReceiptPath -MoodNames $moodNames
         $proofOutput = Get-LuaLocalizationDocument -Bytes $existingNewBytes -SourceId $sourceIdentity -SyntaxCompilerForTest $SyntaxCompilerForTest -LuaJitPath $LuaJitPath -LuaJitReceiptPath $LuaJitReceiptPath -MoodNames $moodNames
         if ($failure = Get-ScanIntegrityFailure @($proofOld, $proofNew, $proofOutput)) { Write-Result $failure; return }
-        $proofSidecarAbsent = $null -ne $existingWorkset.new['zhTwSidecar'] -and $existingWorkset.new.zhTwSidecar['absenceVerified'] -eq $true
+        # Same scope as the first run and Apply: drop conditional sidecar units and
+        # re-verify the staged and immutable-tree absence before binding it.
+        $proofSidecarAbsent = Get-LocalizationWorksetRerunSidecarAbsence -Workset $existingWorkset -OldDocument $proofOld -NewDocument $proofNew `
+            -Repository $repository -Commit $resolvedBaseOid -ModRelativePath $normalizedModPath -StagingRoot $stagingRoot -NewMainPath $existingNewPath
         $proofOldSideloads = [ordered]@{ kind = 'tree'; repository = $repository; commit = $resolvedBaseOid; modRelativePath = $normalizedModPath; mainPath = [string]$existingWorkset.old.path }
         $proofNewSideloads = [ordered]@{ kind = 'staged'; root = $stagingRoot; mainPath = [string]$existingWorkset.new.path; modRelativePath = $normalizedModPath }
         Set-LocalizationExecutionPair $proofOld $proofNew $proofOldBytes $proofNewBytes $dynamicList $LuaJitPath $LuaJitReceiptPath -GameSourceRoot $GameSourceRoot -SidecarAbsenceVerified:$proofSidecarAbsent -OldSideloadSource $proofOldSideloads -NewSideloadSource $proofNewSideloads
