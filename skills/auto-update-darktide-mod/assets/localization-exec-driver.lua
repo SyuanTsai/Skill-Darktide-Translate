@@ -44,6 +44,17 @@ local function quote(s)
         return string.format("\\u%04x", string.byte(c))
     end)) .. '"'
 end; registerInternalFunction(quote)
+-- run() is at LuaJIT's limit of 200 active locals, so these per-run records
+-- live at chunk level (the driver runs once per process).
+-- Setting IDs read through the rule 4 templates; output as a sorted multiset.
+local settingReads = {}
+local function quotedSorted(list)
+    local out = {}
+    for i, v in ipairs(list) do out[i] = v end
+    table.sort(out)
+    for i, v in ipairs(out) do out[i] = quote(v) end
+    return table.concat(out, ",")
+end; registerInternalFunction(quotedSorted)
 local function sorted(t)
     local keys = {}
     for k in pairs(t) do keys[#keys + 1] = k end
@@ -487,8 +498,7 @@ local function run()
     local rewrittenLocaleValues = setmetatable({}, {__mode="k"})
     -- A table with several collisions reports its smallest colliding key, so it
     -- fails the same way whatever order pairs() visits them in. The comparison
-    -- is inlined at each site: run() already declares 197 top-level locals and
-    -- LuaJIT allows 200 active locals per function.
+    -- is inlined at each site because run() is at LuaJIT's active-local limit.
     local collisions = setmetatable({}, {__mode="k"})
     local unobserved = setmetatable({}, {__mode="k"})
     local outputSize = 0
@@ -823,7 +833,6 @@ local function run()
     -- setting is an opaque token that supports nothing but the template branch;
     -- the branch is evaluated in the representative all-unset (nil) world.
     local settingTokens = setmetatable({}, {__mode="k"})
-    local settingReads = {}
     local function settingUsed() fail("execution_setting_value_used", "mod:get") end
     registerInternalFunction(settingUsed)
     local settingMeta = {__metatable=false}
@@ -2157,20 +2166,13 @@ local function run()
     if mainStubAccess then fail("execution_unbound_global", mainStubAccess) end
     assertGameSnapshotsIntact()
     collect(mainOutput, "return/", units, constructionUnits, 0)
-    local function settingReadsJson()
-        local ids = {}
-        for i, id in ipairs(settingReads) do ids[i] = id end
-        table.sort(ids)
-        for i, id in ipairs(ids) do ids[i] = quote(id) end
-        return table.concat(ids, ",")
-    end; registerInternalFunction(settingReadsJson)
     local generatedPaths = sorted(generatedKeyWrites)
     local generatedJson = {}
     for _, path in ipairs(generatedPaths) do generatedJson[#generatedJson + 1] = quote(path) end
     local result = '{"calls":[' .. table.concat(calls, ",") .. '],"constructionGlobalStrings":' .. object(constructionGlobals) ..
         ',"constructionUnits":' .. object(constructionUnits) .. ',"gameSource":{"commit":' .. quote(gameSourceCommit) .. ',"files":[' ..
         table.concat(loadedGameFiles, ",") .. ']},"generatedKeyWrites":[' .. table.concat(generatedJson, ",") .. '],"globalStrings":' .. object(globals) ..
-        ',"loadedSideloads":[' .. table.concat(loadedSideloads, ",") .. '],"settingReads":[' .. settingReadsJson() .. '],"symbolCount":' .. tostring(symbolCount) ..
+        ',"loadedSideloads":[' .. table.concat(loadedSideloads, ",") .. '],"settingReads":[' .. quotedSorted(settingReads) .. '],"symbolCount":' .. tostring(symbolCount) ..
         ',"units":' .. object(units) .. '}'
     if verifyPureCalls then
         result = result:sub(1, -2) .. ',"selfTestEvidence":' .. evidenceJson() .. '}'
