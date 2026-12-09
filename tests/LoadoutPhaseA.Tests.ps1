@@ -7,6 +7,7 @@ Describe 'Loadout Phase A：靜態單元層（無 runtime 證明）' {
         Import-Module (Join-Path $scripts 'LuaLocalizationScanner.psm1') -Force
         Import-Module (Join-Path $scripts 'LocalizationCoverage.psm1') -Force
         Import-Module (Join-Path $scripts 'LocalizationWorksetContract.psm1') -Force
+        Import-Module (Join-Path $scripts 'LuaLocalizationExecution.psm1') -Force
         . (Join-Path $PSScriptRoot 'LoadoutPhaseA.Support.ps1')
         . (Join-Path $PSScriptRoot 'TestSupport.ps1')
     }
@@ -118,6 +119,70 @@ Describe 'Loadout Phase A：靜態單元層（無 runtime 證明）' {
         # Then：身分以 UTF-8 位元組十六進位編碼，與既有 guard 形狀一致。
         $expectedIdentity = if ($null -ne $Expected) { [Convert]::ToHexString([Text.Encoding]::UTF8.GetBytes($Expected)) }
         $actual | Should -BeExactly $expectedIdentity
+    }
+    # Scenario：Given Loadout 原生 sidecar loader 形狀與單處擾動，When 掃描，Then 只有精確形狀記錄原生 loader 證明。
+    # Purpose：受控執行只能在 Mods.lua.io 與 _io 皆被限定在精確初始化與單一 open 呼叫時，綁定缺檔探測。
+    It 'UnitT48_原生sidecar loader證明 <Name>' -ForEach @(
+        @{Name='精確形狀'; From=$null; To=$null; Expected=$true}
+        @{Name='Mods再次引用'; From='local _io = Mods.lua.io'; To="local _io = Mods.lua.io`nlocal other_io = Mods"; Expected=$false}
+        @{Name='_io額外使用'; From='local lid = mod.lid'; To="local lid = mod.lid`nlocal probe = _io"; Expected=$false}
+        @{Name='loader外io_dofile參照'; From='local _io = Mods.lua.io'; To="local _io = Mods.lua.io`nlocal loader = mod.io_dofile"; Expected=$false}
+    ) {
+        $source = New-LoadoutReducedSource -Loader # Given
+        if ($null -ne $From) { # 只在單一位置之後追加一段，原敘述保留。
+            ([regex]::Matches($source, [regex]::Escape($From))).Count | Should -Be 1
+            $source = $source.Replace($From, $To)
+        }
+        $doc = Read-LoadoutStaticDocument $source # When
+        # Then：正例同時保留既有路徑與 locale 綁定證據；負例不得出現原生 loader 證明。
+        $doc.zhTwSidecarPath | Should -BeExactly 'LoadoutMonitor/scripts/mods/LoadoutMonitor/LoadoutMonitor_localization_zh-tw.lua'
+        $doc.zhTwSidecarLocaleBindingProven | Should -BeTrue
+        [bool]$doc['zhTwSidecarNativeLoaderProven'] | Should -Be $Expected
+    }
+    # Scenario：Given 原生 loader 文件與單一不成立條件，When 推導受控執行環境，Then 只有全部成立才綁定 locale 與缺檔路徑。
+    # Purpose：缺檔證明、locale 綁定、原生 loader 與路徑形狀任何一項不成立，都不得綁定 Managers 或 Mods。
+    It 'UnitT49_受控執行環境只在精確證明下綁定 <Name>' -ForEach @(
+        @{Name='全部成立'; Absent=$true; Field=$null; Value=$null; Expected=$true}
+        @{Name='未驗證缺檔'; Absent=$false; Field=$null; Value=$null; Expected=$false}
+        @{Name='locale綁定未證明'; Absent=$true; Field='zhTwSidecarLocaleBindingProven'; Value=$false; Expected=$false}
+        @{Name='原生loader未證明'; Absent=$true; Field='zhTwSidecarNativeLoaderProven'; Value=$null; Expected=$false}
+        @{Name='路徑跳脫'; Absent=$true; Field='zhTwSidecarPath'; Value='../LoadoutMonitor/scripts/mods/LoadoutMonitor/LoadoutMonitor_localization_zh-tw.lua'; Expected=$false}
+        @{Name='非繁中sidecar'; Absent=$true; Field='zhTwSidecarPath'; Value='LoadoutMonitor/scripts/mods/LoadoutMonitor/LoadoutMonitor_localization_en.lua'; Expected=$false}
+    ) {
+        $doc = Read-LoadoutStaticDocument (New-LoadoutReducedSource -Loader) # Given
+        if ($null -ne $Field) { if ($null -eq $Value) { $doc.Remove($Field) } else { $doc[$Field] = $Value } }
+        $environment = Get-LocalizationExecutionHostEnvironment -Document $doc -SidecarAbsenceVerified $Absent # When
+        if ($Expected) { # Then
+            ($environment | ConvertTo-Json -Compress) | Should -BeExactly '{"locale":"zh-tw","absentFiles":["./../mods/LoadoutMonitor/scripts/mods/LoadoutMonitor/LoadoutMonitor_localization_zh-tw.lua"]}'
+        } else { $environment | Should -BeNullOrEmpty }
+    }
+    # Scenario：Given 受控執行的 locale 與缺檔路徑，When 建立執行封包，Then 合法值寫入封包尾端，非法值在啟動執行前失敗。
+    # Purpose：driver 只能收到形狀合法的 locale 與 ./../mods/ 下不含 . 或 .. 片段、副檔名 .lua 且不重複的路徑。
+    It 'UnitT49b_執行封包的locale與缺檔路徑 <Name>' -ForEach @(
+        @{Name='合法'; Locale='zh-tw'; Absent=@('./../mods/A/scripts/mods/A/A_localization_zh-tw.lua'); Failure=$null}
+        @{Name='locale大寫'; Locale='ZH-TW'; Absent=@('./../mods/A/scripts/mods/A/A_localization_zh-tw.lua'); Failure='execution_invalid_binding'}
+        @{Name='路徑上層跳脫'; Locale='zh-tw'; Absent=@('./../mods/../A/A_localization_zh-tw.lua'); Failure='execution_invalid_binding'}
+        @{Name='路徑非mods根'; Locale='zh-tw'; Absent=@('./../other/A/A_localization_zh-tw.lua'); Failure='execution_invalid_binding'}
+        @{Name='非lua'; Locale='zh-tw'; Absent=@('./../mods/A/A_localization_zh-tw.txt'); Failure='execution_invalid_binding'}
+        @{Name='重複路徑'; Locale='zh-tw'; Absent=@('./../mods/A/a.lua','./../mods/A/a.lua'); Failure='execution_invalid_binding'}
+    ) {
+        . (Join-Path $PSScriptRoot 'LocalizationExecutionFixtureSupport.ps1')
+        $captured = [Collections.Generic.List[object]]::new()
+        $engine = { param($Driver, $InputSha256, [byte[]] $Packet, $RunProcess) $captured.Add($Packet); @{ failure = 'execution_test_stop' } }.GetNewClosure()
+        Set-LocalizationExecutionTestContext -Engine $engine # Given：只擷取封包，不宣稱 runtime 結果。
+        try {
+            $run = Invoke-LuaLocalizationExecution -Bytes ([Text.Encoding]::UTF8.GetBytes("local mod = get_mod(`"A`")`nreturn {}")) -Locale $Locale -AbsentFiles $Absent # When
+        } finally { Set-LocalizationExecutionTestContext -Engine $null }
+        $codes = @($run.blockers | ForEach-Object { $_.code })
+        if ($null -eq $Failure) { # Then
+            $codes | Should -Be @('execution_test_stop')
+            $lines = [Text.Encoding]::ASCII.GetString($captured[0]).TrimEnd("`n").Split("`n")
+            $hex = { param($v) [Convert]::ToHexString([Text.Encoding]::UTF8.GetBytes($v)) }
+            ($lines[-4..-1] -join '|') | Should -BeExactly ('1|' + (& $hex 'zh-tw') + '|1|' + (& $hex $Absent[0]))
+        } else {
+            $captured.Count | Should -Be 0
+            $codes | Should -Be @($Failure)
+        }
     }
     # Scenario：Given 三類純字串 sidecar，When 經既有 sidecar parser，Then 僅有精確三鍵。
     # Purpose：以現有入口驗證封閉 lookup 映射，不宣稱已解析原包 datalookup 相依檔。

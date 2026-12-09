@@ -66,6 +66,55 @@ Describe 'Loadout Phase A：受管runtime工作集' -Tag 'RuntimeWorkset' {
             (@($run.blockers | ForEach-Object { "$($_.code):$($_.key)" }) -join "`n") | Should -BeExactly $Failure
         }
     }
+    # Scenario：Given host 綁定的 locale 與已驗證缺檔的 sidecar 路徑，When 受管 LuaJIT 執行，Then 只有精確的 locale 讀取與唯讀缺檔探測成功。
+    # Purpose：Managers 只提供 localization:language()；Mods 只提供 lua.io.open(已驗證缺檔路徑, "r") 並回傳 nil；其他成員、模式與路徑都失敗。
+    It 'RuntimeT11_host語系與缺檔sidecar探測 <Name>' -ForEach @(
+        @{Name='精確探測'; Body=$null; Locale='zh-tw'; Absent=$true; Failure=$null}
+        @{Name='未綁定locale'; Body=$null; Locale=$null; Absent=$true; Failure='execution_unbound_global:Managers'}
+        @{Name='未綁定缺檔'; Body=$null; Locale='zh-tw'; Absent=$false; Failure='execution_unbound_global:Mods'}
+        @{Name='寫入模式'; Body='local f = _io.open(_mod_directory .. my_lid .. ".lua","w")'; Locale='zh-tw'; Absent=$true; Failure='execution_unsupported_call:Mods.lua.io.open'}
+        @{Name='額外參數'; Body='local f = _io.open(_mod_directory .. my_lid .. ".lua","r",1)'; Locale='zh-tw'; Absent=$true; Failure='execution_unsupported_call:Mods.lua.io.open'}
+        @{Name='未驗證路徑'; Body='local f = _io.open(_mod_directory .. my_lid .. "_x.lua","r")'; Locale='zh-tw'; Absent=$true; Failure='execution_unsupported_call:Mods.lua.io.open:./../mods/LoadoutMonitor/scripts/mods/LoadoutMonitor/LoadoutMonitor_localization_zh-tw_x.lua'}
+        @{Name='Mods其他成員'; Body='local f = Mods.lua.os'; Locale='zh-tw'; Absent=$true; Failure='execution_unbound_global:Mods.lua.os'}
+        @{Name='Managers其他成員'; Body='local u = Managers.ui'; Locale='zh-tw'; Absent=$true; Failure='execution_unbound_global:Managers.ui'}
+        @{Name='language帶參數'; Body='local l = Managers.localization:language(1)'; Locale='zh-tw'; Absent=$true; Failure='execution_unsupported_call:Managers.localization:language'}
+        @{Name='language錯接收者'; Body='local l = Managers.localization.language({})'; Locale='zh-tw'; Absent=$true; Failure='execution_unsupported_call:Managers.localization:language'}
+        @{Name='寫入Managers'; Body='Managers.ui = 1'; Locale='zh-tw'; Absent=$true; Failure='execution_global_write:Managers.ui'}
+        @{Name='讀取Application'; Body='local a = Application.user_setting("language_id")'; Locale='zh-tw'; Absent=$true; Failure='execution_unbound_global:Application.user_setting'}
+    ) {
+        $sidecar = './../mods/LoadoutMonitor/scripts/mods/LoadoutMonitor/LoadoutMonitor_localization_zh-tw.lua'
+        $probe = if ($null -ne $Body) { $Body } else { 'local f = _io.open(_mod_directory .. my_lid .. ".lua","r")' }
+        $source = @"
+local mod = get_mod("LoadoutMonitor")
+mod.lid = Managers and Managers.localization and Managers.localization:language() or Application.user_setting("language_id") or "en"
+local lid = mod.lid
+local _io = Mods.lua.io
+local _mod_directory = "./../mods/"
+local my_lid = "LoadoutMonitor/scripts/mods/LoadoutMonitor/LoadoutMonitor_localization_" .. lid
+$probe
+if f ~= nil then error("sidecar") end
+return {
+	title = {
+		en = "Title " .. lid,
+	},
+}
+"@
+        $environment = @{}
+        if ($Locale) { $environment.Locale = $Locale }
+        if ($Absent) { $environment.AbsentFiles = @($sidecar) }
+        $run = Invoke-LuaLocalizationExecution -Bytes ([Text.Encoding]::UTF8.GetBytes($source)) -LuaJitPath $LuaJitPath -LuaJitReceiptPath $LuaJitReceiptPath @environment
+        if ($null -eq $Failure) {
+            @($run.blockers).Count | Should -Be 0
+            $run.succeeded | Should -BeTrue
+            $json = $run.output | ConvertTo-Json -Depth 20 -Compress
+            $json | Should -Match 'Title zh-tw'
+            $json | Should -Match ([regex]::Escape('Mods.lua.io.open(' + $sidecar + ')'))
+            $json | Should -Match ([regex]::Escape('Managers.localization:language()'))
+        } else {
+            $run.succeeded | Should -BeFalse
+            (@($run.blockers | ForEach-Object { "$($_.code):$($_.key)" }) -join "`n") | Should -BeExactly $Failure
+        }
+    }
     # Scenario：Given NEW myl_nt 及四種兩側 sidecar 狀態，When 真工作集執行，Then 僅雙缺可排除條件鍵。
     # Purpose：保留 runtime 版本的同一入口驗收預期；本機缺 runtime 時明列未執行。
     It 'InterT80_NEW受管runtime雙側缺檔決策 <Name>' -ForEach @(

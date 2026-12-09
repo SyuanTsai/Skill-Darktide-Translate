@@ -3222,12 +3222,13 @@ end
         }
         if ($matchesReadOnlyOpen) {
             $localeBindingProven = Test-LuaActiveLocaleBinding $Context $start
+            $nativeLoaderProven = [bool](Test-LuaNativeSidecarLoaderBinding $Context $path $start $end)
             $outsideCalls = @($Generator.unresolved | Where-Object { $_ -le $start -or $_ -ge $end })
             return [pscustomobject]@{
                 path = $path + 'zh-tw.lua'
                 localeBindingProven = $localeBindingProven
-                conditionalCallIndices = if ($localeBindingProven -and $outsideCalls.Count -eq 0 -and
-                    (Test-LuaNativeSidecarLoaderBinding $Context $path $start $end)) {
+                nativeLoaderProven = $nativeLoaderProven
+                conditionalCallIndices = if ($localeBindingProven -and $outsideCalls.Count -eq 0 -and $nativeLoaderProven) {
                     @($Generator.unresolved)
                 } else { @() }
             }
@@ -3790,6 +3791,8 @@ function Get-LuaLocalizationDocument {
         if ($context.sidecarPath) {
             $document.zhTwSidecarPath = $context.sidecarPath.path
             $document.zhTwSidecarLocaleBindingProven = $context.sidecarPath.localeBindingProven
+            # Controlled execution may bind the native sidecar probe only for this exact loader shape.
+            if ($context.sidecarPath.nativeLoaderProven) { $document.zhTwSidecarNativeLoaderProven = $true }
         }
         if ($context.gameLocalizedPassthroughPrefixes.Count -gt 0) {
             $document.gameLocalizedPassthroughPrefixes = @($context.gameLocalizedPassthroughPrefixes)
