@@ -729,6 +729,8 @@ function Get-LocalizationSourceCoverage {
         categories = @(
             $categories = @('named-language-table', 'positional-array', 'dynamic-assignment', 'numeric-loop', 'literal-helper', 'literal-list-loop')
             if ($Document.sourceInventory.Contains('moodExtraNames')) { $categories += 'mood-list-loop' }
+            # Keep coverage of documents without this shape byte-identical.
+            if (@($methods | Where-Object method -CEQ 'literal-pairs-loop').Count) { $categories += 'literal-pairs-loop' }
             foreach ($category in $categories) {
                 [ordered]@{ method = $category; unitCount = @($methods | Where-Object method -CEQ $category).Count }
             }

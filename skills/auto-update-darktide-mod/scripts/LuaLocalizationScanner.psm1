@@ -2703,6 +2703,183 @@ function Add-LuaLiteralListLoop {
     }
 }
 
+function Get-LuaPairsLoopHeader {
+    param($Context, [int] $Iterator)
+    # Matches `for K, V in pairs(<argument>) do ... end`; callers prove the argument.
+    $tokens = $Context.tokens
+    $start = $Iterator - 5
+    if ($start -lt 0 -or ($Iterator + 2) -ge $tokens.Count -or -not $Context.layout.depths.ContainsKey($start) -or
+        -not [string]::Equals($tokens[$start].text, 'for') -or $tokens[$start + 1].type -cne 'identifier' -or
+        -not [string]::Equals($tokens[$start + 2].text, ',') -or $tokens[$start + 3].type -cne 'identifier' -or
+        -not [string]::Equals($tokens[$start + 4].text, 'in') -or -not [string]::Equals($tokens[$Iterator + 1].text, '(')) { return }
+    $close = Get-MatchingTokenIndex $tokens ($Iterator + 1) '(' ')'
+    $doIndex = $close + 1
+    if ($doIndex -ge $tokens.Count -or -not [string]::Equals($tokens[$doIndex].text, 'do') -or
+        -not $Context.layout.closes.ContainsKey($doIndex)) { return }
+    $end = $Context.layout.closes[$doIndex]
+    if (-not [string]::Equals($tokens[$end].text, 'end')) { return }
+    [pscustomobject]@{
+        start = $start; doIndex = $doIndex; end = $end; argument = $Iterator + 2; close = $close
+        keyVariable = [string]$tokens[$start + 1].text; valueVariable = [string]$tokens[$start + 3].text
+    }
+}
+
+function Get-LuaLiteralLocalTableKeys {
+    param($Context, $Header)
+    # Restores the finite key set iterated by a pairs loop over a single-use literal local table.
+    if ($null -eq $Header -or $Header.close -ne ($Header.argument + 1) -or
+        [string]::Equals($Header.keyVariable, $Header.valueVariable) -or [string]::Equals($Header.keyVariable, '_')) { return }
+    $table = Get-LuaLiteralLocalTable $Context $Header.argument ([Collections.Generic.HashSet[int]]::new())
+    if ($null -eq $table) { return }
+    $fields = Get-LuaNamedConstructorFields $Context.tokens $table.open $table.close
+    if ($null -eq $fields -or $fields.Count -lt 1 -or $fields.Count -gt 128) { return }
+    $keys = [Collections.Generic.List[object]]::new()
+    $seen = [Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
+    foreach ($field in $fields) {
+        if ($null -eq $field.key -or $field.key -cnotmatch '\A[A-Za-z0-9_]+\z' -or -not $seen.Add($field.key)) { return }
+        $keys.Add($field)
+    }
+    ,$keys
+}
+
+function Get-LuaLiteralPairsLoop {
+    param($Context, [string] $Accumulator, [int] $Iterator, [int] $After)
+    $tokens = $Context.tokens
+    $header = Get-LuaPairsLoopHeader $Context $Iterator
+    if ($null -eq $header -or $header.start -le $After -or $Context.layout.depths[$header.start] -ne 0) { return }
+    $parameter = $header.keyVariable
+    $value = $header.valueVariable
+    if (@('_', $Accumulator, $value).Contains($parameter) -or @('_', $Accumulator).Contains($value) -or
+        @($Accumulator, $parameter, $value).Contains([string]$tokens[$header.argument].text)) { return }
+    $fields = Get-LuaLiteralLocalTableKeys $Context $header
+    if ($null -eq $fields) { return }
+    $items = [Collections.Generic.List[object]]::new()
+    foreach ($field in $fields) {
+        if (-not [string]::Equals($tokens[$field.start].text, '{') -or
+            (Get-MatchingTokenIndex $tokens $field.start '{' '}') -ne $field.end -or
+            -not (Test-LuaLiteralLanguageTable $tokens $field.start $field.end -AllLocales)) { return }
+        $items.Add([pscustomobject]@{ sourceKey = [string]$field.key; tableIndex = $field.start })
+    }
+
+    # The body is only `ACC[K] = V` or `ACC["prefix" .. K] = V` statements.
+    $prefixes = [Collections.Generic.List[string]]::new()
+    $seenPrefixes = [Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
+    $position = $header.doIndex + 1
+    while ($position -lt $header.end) {
+        Invoke-LuaScannerProgressHeartbeat
+        if ($prefixes.Count -ge 8 -or ($position + 5) -ge $header.end -or
+            -not [string]::Equals($tokens[$position].text, $Accumulator) -or -not [string]::Equals($tokens[$position + 1].text, '[')) { return }
+        if ($tokens[$position + 2].type -ceq 'identifier' -and [string]::Equals($tokens[$position + 2].text, $parameter) -and
+            [string]::Equals($tokens[$position + 3].text, ']')) {
+            $prefix = ''
+            $equals = $position + 4
+        }
+        elseif ($tokens[$position + 2].type -ceq 'string' -and [string]::Equals($tokens[$position + 3].text, '..') -and
+            $tokens[$position + 4].type -ceq 'identifier' -and [string]::Equals($tokens[$position + 4].text, $parameter) -and
+            [string]::Equals($tokens[$position + 5].text, ']')) {
+            try { $prefix = ConvertFrom-LuaKeyString $tokens[$position + 2].text -RequireUtf8 }
+            catch { return }
+            if ($prefix -cnotmatch '\A[A-Za-z0-9_]+\z') { return }
+            $equals = $position + 6
+        }
+        else { return }
+        if (($equals + 1) -ge $header.end -or -not [string]::Equals($tokens[$equals].text, '=') -or
+            $tokens[$equals + 1].type -cne 'identifier' -or -not [string]::Equals($tokens[$equals + 1].text, $value) -or
+            -not $seenPrefixes.Add($prefix)) { return }
+        $prefixes.Add($prefix)
+        $position = $equals + 2
+        if ($position -lt $header.end -and [string]::Equals($tokens[$position].text, ';')) { $position++ }
+    }
+    if ($prefixes.Count -eq 0 -or ($items.Count * $prefixes.Count) -gt 512) { return }
+    $keys = [Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
+    foreach ($item in $items) {
+        foreach ($prefix in $prefixes) {
+            if (-not $keys.Add($prefix + $item.sourceKey)) { return }
+        }
+    }
+    [pscustomobject]@{ start = $header.start; end = $header.end; parameter = $parameter; prefixes = $prefixes; items = $items }
+}
+
+function Get-LuaPairsWriteGuard {
+    param($Context, [string] $Accumulator, [object[]] $References, [Collections.Generic.HashSet[int]] $Covered)
+    # Top-level writes outside proven loops that can reach a projected key.
+    # Writes inside function bodies (which may still run at load time) and
+    # descendant writes are not attributed here: they keep their own blocked
+    # units and document reasons, so the whole document stays blocked.
+    $tokens = $Context.tokens
+    $guard = [pscustomobject]@{
+        keys = [Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
+        prefixes = [Collections.Generic.List[string]]::new()
+    }
+    $functions = @(foreach ($entry in $Context.layout.closes.GetEnumerator()) {
+        if ([string]::Equals($tokens[$entry.Key].text, 'function')) { $entry }
+    })
+    $pairsReady = $Context.references.ContainsKey('pairs') -and (Test-LuaUnshadowedPrimitive $Context 'pairs')
+    foreach ($index in $References) {
+        Invoke-LuaScannerProgressHeartbeat
+        if ($Covered.Contains($index) -or -not $Context.layout.depths.ContainsKey($index)) { continue }
+        if (@($functions | Where-Object { $index -gt $_.Key -and $index -lt $_.Value }).Count) { continue }
+        $assignment = Get-LuaAccumulatorAssignment $tokens $index
+        if ($null -eq $assignment -or [string]::Equals($tokens[$index + 1].text, '.')) { continue }
+        $start = $assignment.keyStart
+        $end = $assignment.keyEnd
+        if ($start -eq $end -and $tokens[$start].type -ceq 'string') { continue }
+        $prefix = ''
+        $variable = $null
+        if ($start -eq $end -and $tokens[$start].type -ceq 'identifier') { $variable = [string]$tokens[$start].text }
+        elseif ($tokens[$start].type -ceq 'string' -and ($start + 1) -lt $end -and [string]::Equals($tokens[$start + 1].text, '..')) {
+            # Only a plain `"literal" .. operand .. operand` chain keeps the literal prefix;
+            # any other operator (`and`, `or`, calls, indexing) can yield a key without it.
+            $chain = (($end - $start) % 2) -eq 0
+            for ($i = $start + 1; $chain -and $i -le $end; $i += 2) {
+                $chain = [string]::Equals($tokens[$i].text, '..') -and @('string', 'identifier', 'number').Contains([string]$tokens[$i + 1].type)
+            }
+            if ($chain) {
+                try { $prefix = ConvertFrom-LuaKeyString -Literal $tokens[$start].text }
+                catch { $prefix = '' }
+            }
+            if ($chain -and $end -eq ($start + 2) -and $tokens[$end].type -ceq 'identifier') { $variable = [string]$tokens[$end].text }
+        }
+        $keys = $null
+        if ($pairsReady -and $null -ne $variable) {
+            foreach ($iterator in $Context.references['pairs']) {
+                $header = Get-LuaPairsLoopHeader $Context $iterator
+                if ($null -eq $header -or $index -le $header.doIndex -or $index -ge $header.end -or
+                    -not [string]::Equals($header.keyVariable, $variable)) { continue }
+                # The loop key must reach the write unchanged.
+                $rebound = $false
+                for ($i = $header.doIndex + 1; $i -lt $index; $i++) {
+                    if ([string]::Equals($tokens[$i].text, $variable) -and $tokens[$i].type -ceq 'identifier' -and
+                        -not @('.', ':').Contains($tokens[$i - 1].text) -and
+                        (@('local', 'for', ',', 'function').Contains($tokens[$i - 1].text) -or @('=', ',').Contains($tokens[$i + 1].text))) { $rebound = $true }
+                }
+                if (-not $rebound) { $keys = Get-LuaLiteralLocalTableKeys $Context $header }
+            }
+        }
+        if ($null -ne $keys) { foreach ($field in $keys) { $null = $guard.keys.Add($prefix + $field.key) } }
+        else { $guard.prefixes.Add($prefix) }
+    }
+    $guard
+}
+
+function Add-LuaLiteralPairsLoop {
+    param($Context, $Loop, $Guard)
+    foreach ($item in $Loop.items) {
+        foreach ($prefix in $Loop.prefixes) {
+            Invoke-LuaScannerProgressHeartbeat
+            $key = $prefix + $item.sourceKey
+            $reached = $Guard.keys.Contains($key)
+            foreach ($candidate in $Guard.prefixes) { $reached = $reached -or $key.StartsWith($candidate, [StringComparison]::Ordinal) }
+            if ($reached) {
+                Add-LuaGeneratedBlock $Context $key 'generated_pairs_key_collision_unproven' '$'
+                continue
+            }
+            $binding = [ordered]@{ kind = 'literal-pairs-loop'; parameter = $Loop.parameter; prefix = $prefix; sourceKey = $item.sourceKey }
+            Add-LuaGeneratedTable $Context $item.tableIndex $key $binding
+        }
+    }
+}
+
 function Test-LuaLocalizationUnitInRootNamespace {
     param($Unit, [string] $Prefix)
     if ($null -eq $Unit -or [string]::IsNullOrEmpty($Prefix)) { return $false }
@@ -2930,6 +3107,20 @@ function Add-LuaAccumulatorUnits {
         $events.Add($loop.start, [pscustomobject]@{ type = 'literalListLoop'; loop = $loop })
         for ($index = $loop.start + 1; $index -lt $loop.end; $index++) { $null = $coveredReferences.Add($index) }
     }
+    $pairsLoops = @(
+        if ($Context.references.ContainsKey('pairs') -and (Test-LuaUnshadowedPrimitive $Context 'pairs')) {
+            foreach ($iterator in $Context.references['pairs']) {
+                $loop = Get-LuaLiteralPairsLoop $Context $accumulator $iterator $initialClose
+                if ($null -ne $loop -and -not $events.ContainsKey($loop.start) -and -not $coveredReferences.Contains($loop.start)) { $loop }
+            }
+        }
+    )
+    foreach ($loop in $pairsLoops) {
+        $Context.provenStatements[$loop.start] = $loop.end
+        $events.Add($loop.start, [pscustomobject]@{ type = 'literalPairsLoop'; loop = $loop })
+        for ($index = $loop.start + 1; $index -lt $loop.end; $index++) { $null = $coveredReferences.Add($index) }
+    }
+    $pairsGuard = if ($pairsLoops.Count) { Get-LuaPairsWriteGuard $Context $accumulator $accumulatorReferences $coveredReferences }
     if ($null -ne $generator) {
         $Context.provenStatements[$generator.start - 2] = $generator.end
         foreach ($entry in $generator.calls.GetEnumerator()) {
@@ -2966,6 +3157,7 @@ function Add-LuaAccumulatorUnits {
         switch ($entry.Value.type) {
             'moodLoop' { Add-LuaMoodUnits $Context $mood }
             'literalListLoop' { Add-LuaLiteralListLoop $Context $entry.Value.loop $literalLoopOutputs }
+            'literalPairsLoop' { Add-LuaLiteralPairsLoop $Context $entry.Value.loop $pairsGuard }
             'reassignment' {
                 if (-not $hasWritten -and $index -gt $initialClose -and $initialClose -eq ($initial + 3) -and
                     $Context.layout.depths[$index] -eq 0 -and -not @('local', '.', ':', ',').Contains($tokens[$index - 1].text) -and
