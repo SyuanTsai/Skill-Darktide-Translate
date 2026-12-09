@@ -370,6 +370,18 @@ function Get-LocalizationExecutionSideloads {
             $bytes = Get-LocalizationGitBlobBytes -WorkingDirectory ([string]$Source.repository) -Object $Matches.oid -HeartbeatAction $HeartbeatAction
             $result += ,(New-LocalizationExecutionSideload $modName $directory $name $bytes)
         }
+        foreach ($nested in @(Get-LocalizationExecutionNestedTargets $Document $modName $directory $mainName)) {
+            # Exactly one regular blob at the literal path; anything else stays unbound.
+            $path = $prefix + $nested.directory + '/' + $nested.name
+            $entries = @(& git -C ([string]$Source.repository) -c core.quotePath=false ls-tree --full-tree ([string]$Source.commit) -- $path)
+            if ($LASTEXITCODE -ne 0) { throw 'Cannot inspect localization side loads in the immutable Git tree.' }
+            if ($entries.Count -ne 1) { continue }
+            if ($entries[0] -cnotmatch '\A(?<mode>\d{6}) (?<type>[a-z]+) (?<oid>[0-9a-f]{40,64})\t(?<path>.+)\z') { throw 'Unexpected Git tree entry for localization side loads.' }
+            if (-not [string]::Equals($Matches.path, $path, [StringComparison]::Ordinal)) { continue }
+            if ($Matches.mode -cne '100644' -or $Matches.type -cne 'blob') { throw 'Localization side load is not a regular immutable file.' }
+            $bytes = Get-LocalizationGitBlobBytes -WorkingDirectory ([string]$Source.repository) -Object $Matches.oid -HeartbeatAction $HeartbeatAction
+            $result += ,(New-LocalizationExecutionSideload $modName $nested.directory $nested.name $bytes)
+        }
         return $result
     }
     if ($Source.kind -cne 'staged') { throw 'Unknown localization side-load source.' }
@@ -386,7 +398,37 @@ function Get-LocalizationExecutionSideloads {
         }
         $result += ,(New-LocalizationExecutionSideload $modName $directory $item.Name ([IO.File]::ReadAllBytes($item.FullName)))
     }
+    foreach ($nested in @(Get-LocalizationExecutionNestedTargets $Document $modName $directory $mainName)) {
+        # Walk each component with an exact, case-sensitive name match; reparse points fail.
+        $current = $full; $found = $true
+        foreach ($segment in @($nested.directory.Substring($directory.Length + 1) -split '/') + @($nested.name)) {
+            $match = @(Get-ChildItem -LiteralPath $current -Force -ErrorAction Stop | Where-Object { [string]::Equals($_.Name, $segment, [StringComparison]::Ordinal) })
+            if ($match.Count -ne 1) { $found = $false; break }
+            if (Test-PortableReparseItem -Path $match[0].FullName -TrustedRoot $root -Label 'Localization side load') {
+                throw 'Localization side load path contains a reparse point.'
+            }
+            $current = $match[0].FullName
+        }
+        if (-not $found) { continue }
+        if ((Get-Item -LiteralPath $current -Force).PSIsContainer) { continue }
+        $result += ,(New-LocalizationExecutionSideload $modName $nested.directory $nested.name ([IO.File]::ReadAllBytes($current)))
+    }
     $result
+}
+
+function Get-LocalizationExecutionNestedTargets {
+    # Literal io_dofile targets strictly below the localization file's directory
+    # of the same MOD ("<mod>/<dir>/<sub>/.../<name>", no suffix). DMF appends ".lua".
+    param([Collections.IDictionary] $Document, [string] $ModName, [string] $Directory, [string] $MainName)
+    $prefix = $ModName + '/' + $Directory + '/'
+    foreach ($target in @($Document['ioDofileLiteralTargets'])) {
+        $text = [string]$target
+        if (-not $text.StartsWith($prefix, [StringComparison]::Ordinal)) { continue }
+        $relative = $text.Substring($prefix.Length)
+        if ($relative -cnotmatch '\A(?<sub>[A-Za-z0-9_-]+(?:/[A-Za-z0-9_-]+)*)/(?<name>[A-Za-z0-9_-]+)\z') { continue }
+        $name = $Matches.name + '.lua'
+        [pscustomobject]@{ directory = $Directory + '/' + $Matches.sub; name = $name }
+    }
 }
 
 function Get-LocalizationExecutionLoadedSideloads($Run, [object[]] $Sideloads) {

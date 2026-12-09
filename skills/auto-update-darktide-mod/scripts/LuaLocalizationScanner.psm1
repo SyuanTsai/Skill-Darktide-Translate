@@ -565,6 +565,26 @@ function Get-IoDofileLoaderCallCount {
     $count
 }
 
+function Get-IoDofileLiteralTargets {
+    # Decoded paths of `mod:io_dofile("<literal>")` calls whose only argument is one
+    # string literal. Other call shapes give no path; the driver still loads only
+    # bound paths, so an unlisted request fails as execution_unbound_sideload.
+    param([object[]] $Tokens)
+    $targets = [Collections.Generic.SortedSet[string]]::new([StringComparer]::Ordinal)
+    for ($index = 0; $index -le ($Tokens.Count - 6); $index++) {
+        Invoke-LuaScannerProgressHeartbeat
+        if ($Tokens[$index].type -ceq 'identifier' -and [string]::Equals($Tokens[$index].text, 'mod') -and
+            [string]::Equals($Tokens[$index + 1].text, ':') -and
+            $Tokens[$index + 2].type -ceq 'identifier' -and [string]::Equals($Tokens[$index + 2].text, 'io_dofile') -and
+            [string]::Equals($Tokens[$index + 3].text, '(') -and
+            $Tokens[$index + 4].type -ceq 'string' -and
+            [string]::Equals($Tokens[$index + 5].text, ')')) {
+            try { $null = $targets.Add((ConvertFrom-LuaKeyString $Tokens[$index + 4].text -RequireUtf8)) } catch { }
+        }
+    }
+    @($targets)
+}
+
 function Test-IoDofileOnlyLoaderTokens {
     param([object[]] $Tokens)
     if ($Tokens.Count -eq 0) { return $false }
@@ -3988,6 +4008,11 @@ function Get-LuaLocalizationDocument {
         }
         if ($context.gameLocalizedPassthroughPrefixes.Count -gt 0) {
             $document.gameLocalizedPassthroughPrefixes = @($context.gameLocalizedPassthroughPrefixes)
+        }
+        if ($document.ioDofileLoaderCallCount -gt 0) {
+            # Literal io_dofile paths select nested side loads for controlled execution only.
+            $literalTargets = @(Get-IoDofileLiteralTargets -Tokens $tokens)
+            if ($literalTargets.Count -gt 0) { $document.ioDofileLiteralTargets = $literalTargets }
         }
         # Inventory language fields independently of emitted units. A partial parse
         # must not conceal an unconsumed language table (including helper inputs).
