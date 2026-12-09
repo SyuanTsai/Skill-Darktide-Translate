@@ -780,6 +780,22 @@ are available.
 Apply and receipt validation also preserve lookup arguments to `Localize`,
 `mod:localize`, and `<identifier>.localize_to_upper`, while allowing literal
 translation text outside those calls to change.
+In game-source mode a static unit whose row is also a generated write normally
+raises `execution_unit_without_static_location:<key>`. The one exception is a
+unit the scanner located through a proven literal pairs loop (Markers
+`category_toggle_localizations` and the proximity tables). All of these must hold:
+- The unit carries a `generatedBinding` of kind `literal-pairs-loop`, or the
+  `game-pickup-fallback` binding of the proven pickup loop.
+- Its container is the root (`$`), it is not blocked, and its key is exactly
+  the binding's string `prefix` followed by its non-empty `sourceKey`.
+- The key is one static unit, not a duplicate group.
+
+The loop write is then the unit's own write. The observed row is still
+compared with the static source row under the existing `en` and `zh-tw`
+checks, so a row the loop did not copy unchanged (a game name, a replaced
+table) raises `execution_static_mismatch:<key>`. Shared source tables keep the
+existing workset decision `generated_shared_translation_span_requires_review`.
+
 Every remaining runtime unit must be a generated write observed by the audit
 recorder, with no collision against a static unit. Raw NEW and OUTPUT use the
 same generated-row validator. OLD and NEW must both contain each generated

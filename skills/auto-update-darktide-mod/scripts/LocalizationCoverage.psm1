@@ -77,6 +77,21 @@ function Test-ExecutionGamePickupPassthroughRow([string] $Key, $Row, $Constructi
         [string]::Equals($arguments[0], [string]$map[$name], [StringComparison]::Ordinal)
 }
 
+# A static unit the scanner located through a proven literal pairs loop
+# (`for K, V in pairs(<literal table>) do ACC["<prefix>" .. K] = V end`, or the
+# game-pickup fallback of that loop) is written by that loop at run time. In
+# game-source mode its generated write is accepted only for such a root unit
+# whose key is exactly prefix .. sourceKey and that is not a duplicate group;
+# the observed row is still compared with the static row.
+function Test-ExecutionLiteralPairsLoopUnit($Unit, $Group) {
+    if ($null -ne $Group -or $Unit -isnot [Collections.IDictionary] -or -not $Unit.Contains('generatedBinding') -or
+        [string]$Unit.containerPath -cne '$' -or $Unit['blockedReason']) { return $false }
+    $binding = $Unit.generatedBinding
+    if ($binding -isnot [Collections.IDictionary] -or [string]$binding['kind'] -cnotin @('literal-pairs-loop', 'game-pickup-fallback') -or
+        $binding['prefix'] -isnot [string] -or $binding['sourceKey'] -isnot [string] -or [string]::IsNullOrEmpty($binding['sourceKey'])) { return $false }
+    [string]::Equals([string]$Unit.key, $binding['prefix'] + $binding['sourceKey'], [StringComparison]::Ordinal)
+}
+
 # Literal text runs of a supported value, in order; a call node ends a run.
 function Get-ExecutionLiteralRuns($Node) {
     $runs = [Collections.Generic.List[string]]::new()
@@ -258,7 +273,9 @@ function Get-ExecutionRows($Document, $Run, [string] $Locale) {
         $symbolicZhTw = ($row.ContainsKey('zh-tw') -and $row['zh-tw'] -is [Collections.IDictionary]) -or
             ($null -ne $constructionRow -and $constructionRow.ContainsKey('zh-tw') -and $constructionRow['zh-tw'] -is [Collections.IDictionary])
         $comparisonRow = if ($gameSourceMode -or $symbolicZhTw) { $constructionRow } else { $row }
-        if ($gameSourceMode -and $generatedWrites.Contains($key)) { throw "execution_unit_without_static_location:$key" }
+        if ($gameSourceMode -and $generatedWrites.Contains($key) -and -not (Test-ExecutionLiteralPairsLoopUnit $unit $group)) {
+            throw "execution_unit_without_static_location:$key"
+        }
         # A duplicate occurrence that does not match the observed row is a
         # replaced (dead) constructor entry, not a mismatch by itself.
         try {
