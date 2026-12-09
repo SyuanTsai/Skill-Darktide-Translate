@@ -164,6 +164,69 @@ Describe 'Constant string tables and setting-derived calls (Markers mod_name)' {
         ($rows.byId[$pizazzUnit.unitId] | ConvertTo-Json -Compress) | Should -BeExactly $Pizazz
     }
 
+    # Scenario: Given `mod.<field> = "<literal>"` once at chunk level, When the document is scanned, Then `mod` joins the constant tables with that field.
+    # Purpose: the Markers OLD mod_description reads `mod.version`; every condition of the mod string field rule is required on its own.
+    It 'UnitT7482_mod string fields <Name>' -ForEach @(
+        @{Name='Markers shape'; Body='mod.version = "2.1"; mod:info("v" .. tostring(mod.version)); mod.f = function() return 1 end'; Expected='[{"position":35,"values":{"version":"2.1"}}]'}
+        @{Name='two fields accumulate'; Body='mod.a = "A"; mod.b = "B"'; Expected='[{"position":35,"values":{"a":"A"}},{"position":48,"values":{"a":"A","b":"B"}}]'}
+        @{Name='assigned twice'; Body='mod.version = "2.1"; mod.version = "2.2"'; Expected=$null}
+        @{Name='written in a function'; Body='mod.version = "2.1"; local function f() mod.version = "x" end'; Expected=$null}
+        @{Name='function statement'; Body='mod.version = "2.1"; function mod.version() end'; Expected=$null}
+        @{Name='multiple assignment target'; Body='mod.version = "2.1"; x, mod.version = 1, "2"'; Expected=$null}
+        @{Name='first of multiple assignment'; Body='mod.version = "2.1"; mod.version, x = "3", 1'; Expected=$null}
+        @{Name='multiple assignment with one value'; Body='x, mod.version = "2.1"'; Expected=$null}
+        @{Name='not chunk level'; Body='do mod.version = "2.1" end'; Expected=$null}
+        @{Name='concatenated value'; Body='mod.version = "2" .. ".1"'; Expected=$null}
+        @{Name='non-string value'; Body='mod.version = 2'; Expected=$null}
+        @{Name='computed mod access'; Body='mod.version = "2.1"; mod["x"] = 1'; Expected=$null}
+        @{Name='mod passed as a value'; Body='mod.version = "2.1"; f(mod)'; Expected=$null}
+        @{Name='mod aliased'; Body='mod.version = "2.1"; local m = mod'; Expected=$null}
+        @{Name='parameter named mod'; Body='mod.version = "2.1"; local function f(mod) end'; Expected=$null}
+        @{Name='io_dofile'; Body='mod.version = "2.1"; mod:io_dofile("x")'; Expected=$null}
+        @{Name='dofile'; Body='mod.version = "2.1"; dofile("x")'; Expected=$null}
+        @{Name='rawset'; Body='mod.version = "2.1"; rawset(t, "a", 1)'; Expected=$null}
+        @{Name='_G'; Body='mod.version = "2.1"; local g = _G'; Expected=$null}
+        @{Name='goto'; Body='mod.version = "2.1"; goto done; ::done::'; Expected=$null}
+        @{Name='second get_mod'; Body='mod.version = "2.1"; local other = get_mod("o")'; Expected=$null}
+    ) {
+        $document = Read-Document ("local mod = get_mod(`"markers_aio`")`n" + $Body + "`nreturn { k = { en = `"E`" } }`n")
+        $actual = if ($document.Contains('staticConstantTables') -and $document.staticConstantTables.Contains('mod')) {
+            ConvertTo-Json -InputObject @($document.staticConstantTables['mod']) -Depth 4 -Compress } else { $null }
+        $actual | Should -Be $Expected
+    }
+
+    # Scenario: Given a mod declaration that is not the first statement or not get_mod, When scanned, Then no mod string field is proven.
+    # Purpose: `mod` must be the chunk's own get_mod result, declared before every use.
+    It 'UnitT7482_mod declaration <Name>' -ForEach @(
+        @{Name='declared later'; Source="local x = 1`nlocal mod = get_mod(`"m`")`nmod.version = `"2`"`nreturn { k = { en = `"E`" } }"}
+        @{Name='not get_mod'; Source="local mod = make(`"m`")`nmod.version = `"2`"`nreturn { k = { en = `"E`" } }"}
+        @{Name='computed name'; Source="local mod = get_mod(name)`nmod.version = `"2`"`nreturn { k = { en = `"E`" } }"}
+        @{Name='redeclared'; Source="local mod = get_mod(`"m`")`nmod.version = `"2`"`nlocal mod = get_mod(`"m`")`nreturn { k = { en = `"E`" } }"}
+    ) {
+        $document = Read-Document $Source
+        ($document.Contains('staticConstantTables') -and $document.staticConstantTables.Contains('mod')) | Should -BeFalse
+    }
+
+    # Scenario: Given an OLD-shaped mod_description that concatenates constant colours and `mod.version`, When matched to execution rows, Then the static value is proven and cross-checked.
+    # Purpose: the resolved text must equal the observed value; a read before the assignment or a different observed value blocks.
+    It 'UnitT7483_mod_description execution rows <Name>' -ForEach @(
+        @{Name='proven'; Body="mod.version = `"2.1`""; Observed='(c) v2.1'; Failure=$null}
+        @{Name='observed value differs'; Body="mod.version = `"2.1`""; Observed='(c) v2.2'; Failure='execution_static_mismatch:return/mod_description'}
+        @{Name='field not proven'; Body="mod.version = `"2.1`"`nmod.version = `"2.1`""; Observed='(c) v2.1'; Failure='execution_static_mismatch:return/mod_description'}
+    ) {
+        $source = "local mod = get_mod(`"markers_aio`")`n$Body`nlocal colours = { text = `"c`" }`nlocal loc = {`n`tmod_description = {`n`t`ten = `"(`" .. colours.text .. `") v`" .. mod.version,`n`t`t[`"zh-tw`"] = `"說明`",`n`t},`n}`nreturn loc`n"
+        $document = Read-Document $source
+        $document.units = @($document.units | Where-Object { -not $_.blockedReason })
+        $construction = @{ 'return/mod_description' = @{ en = $Observed; 'zh-tw' = '說明' } }
+        $run = @{ output = [ordered]@{ units = $construction; globalStrings = @{}; constructionUnits = $construction; constructionGlobalStrings = @{}
+            generatedKeyWrites = @(); gameSource = @{ files = @(@{ path = 'scripts/x.lua' }) }; constructorDuplicates = @() } }
+        $call = { & (Get-Module LocalizationCoverage) { param($d, $r) Get-ExecutionRows $d $r 'zh-tw' } $document $run }
+        if ($Failure) { $call | Should -Throw $Failure; return }
+        $rows = & $call
+        $unit = @($document.units | Where-Object key -CEQ 'mod_description')[0]
+        $rows.byId[$unit.unitId].en | Should -BeExactly $Observed
+    }
+
     # Scenario: Given a setting-derived call unit, When a workset action would write its zh-tw, Then the apply plan rejects it.
     # Purpose: write-back never edits the call expression of a setting/function-derived row.
     It 'UnitT7480_apply plan rejects editing a setting-derived call' {

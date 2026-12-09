@@ -1540,6 +1540,60 @@ function Get-LuaModLocalFunctions {
     @($definitions.Keys | Where-Object { $definitions[$_] -eq 1 -and $writes[$_] -eq 1 } | Sort-Object -CaseSensitive)
 }
 
+# Mod string fields: `mod.<field> = "<literal>"` assigned once at chunk level,
+# where `mod` is the single chunk-level `local mod = get_mod("<literal>")` and is
+# otherwise used only as `mod.<ident>` / `mod:<ident>`. Nothing in the file can
+# load other code, reach `mod` indirectly or jump. Returned in the constant
+# table form: one declaration per assignment, each holding every field
+# assigned up to and including it.
+function Get-LuaModStringFields {
+    param([object[]] $Tokens)
+    $layout = Get-LuaStatementLayout $Tokens
+    $forbidden = @('io_dofile', 'dofile', 'loadstring', 'loadfile', 'load', 'require_mod', 'rawset', 'rawget', 'setmetatable', 'getmetatable',
+        'setfenv', 'getfenv', '_G', '_ENV', 'debug', 'goto')
+    $declaration = -1
+    $writes = [Collections.Generic.Dictionary[string,int]]::new([StringComparer]::Ordinal)
+    $assignments = [Collections.Generic.List[object]]::new()
+    for ($i = 0; $i -lt $Tokens.Count; $i++) {
+        $token = $Tokens[$i]
+        if ($token.type -ceq 'string') { continue }
+        $member = $i -gt 0 -and $Tokens[$i - 1].type -cne 'string' -and $Tokens[$i - 1].text -cin @('.', ':')
+        if ($token.type -ceq 'identifier' -and $forbidden -ccontains [string]$token.text -and ($token.text -ceq 'io_dofile' -or -not $member)) { return @() }
+        if ($token.type -cne 'identifier' -or $member) { continue }
+        if ($token.text -ceq 'get_mod' -and $i -ne 3) { return @() }
+        if ($token.text -cne 'mod') { continue }
+        if ($i -gt 0 -and $Tokens[$i - 1].text -ceq 'local') {
+            if (($i + 4) -ge $Tokens.Count -or $Tokens[$i + 1].text -cne '=' -or $Tokens[$i + 2].text -cne 'get_mod' -or
+                $Tokens[$i + 3].text -cne '(' -or $Tokens[$i + 4].type -cne 'string' -or ($i + 5) -ge $Tokens.Count -or $Tokens[$i + 5].text -cne ')') { return @() }
+            $declaration = $i
+            continue
+        }
+        if ($declaration -lt 0 -or ($i + 2) -ge $Tokens.Count -or $Tokens[$i + 1].text -cnotin @('.', ':') -or $Tokens[$i + 1].type -ceq 'string' -or
+            $Tokens[$i + 2].type -cne 'identifier') { return @() }
+        if ($Tokens[$i + 1].text -ceq ':') { continue }
+        $name = [string]$Tokens[$i + 2].text
+        $next = if (($i + 3) -lt $Tokens.Count) { $Tokens[$i + 3] } else { $null }
+        $isWrite = ($i -gt 0 -and $Tokens[$i - 1].text -ceq 'function') -or
+            ($null -ne $next -and $next.type -cne 'string' -and ($next.text -ceq '=' -or ($next.text -ceq ',' -and $layout.depths.ContainsKey($i))))
+        if (-not $isWrite) { continue }
+        $writes[$name] = 1 + $(if ($writes.ContainsKey($name)) { $writes[$name] } else { 0 })
+        if ($next.text -ceq '=' -and $layout.depths.ContainsKey($i) -and $layout.depths[$i] -eq 0 -and
+            -not ($i -gt 0 -and $Tokens[$i - 1].type -cne 'string' -and $Tokens[$i - 1].text -ceq ',') -and
+            ($i + 4) -lt $Tokens.Count -and $Tokens[$i + 4].type -ceq 'string' -and (Test-LuaTableStatementBoundary $Tokens ($i + 4))) {
+            try { $assignments.Add([pscustomobject]@{ index = $i; name = $name; value = (ConvertFrom-LuaKeyString $Tokens[$i + 4].text -RequireUtf8) }) } catch { }
+        }
+    }
+    if ($declaration -lt 0) { return @() }
+    $values = [ordered]@{}
+    @(foreach ($assignment in $assignments) {
+        if ($writes[$assignment.name] -ne 1) { continue }
+        $values[$assignment.name] = $assignment.value
+        $snapshot = [ordered]@{}
+        foreach ($entry in $values.GetEnumerator()) { $snapshot[$entry.Key] = $entry.Value }
+        [pscustomobject]@{ declaration = $assignment.index; values = $snapshot }
+    })
+}
+
 # Rule (c), narrowed: under a proven toggle template, a mod_name_pizazz language
 # value `mod.f(<constant member>, <numeric constructors | numbers | booleans>...)`
 # is setting/function-derived. f must be a mod-local function and the text
@@ -4643,6 +4697,15 @@ function Get-LuaLocalizationDocument {
                         values = $declaration.values }
                 })
             }
+        }
+        # Mod string fields (`mod.version = "..."`), in the same table form.
+        $modFields = @(Get-LuaModStringFields $tokens)
+        if ($modFields.Count -gt 0 -and -not $constantTables.ContainsKey('mod')) {
+            if (-not $document.Contains('staticConstantTables')) { $document.staticConstantTables = [ordered]@{} }
+            $document.staticConstantTables['mod'] = @(foreach ($declaration in $modFields) {
+                [ordered]@{ position = ConvertTo-Utf8ByteOffset -Text $context.text -CharacterIndex ([int]$tokens[$declaration.declaration].start) -BomLength $context.bomLength
+                    values = $declaration.values }
+            })
         }
         # Rule (c), narrowed: only the toggle-bound mod_name_pizazz row.
         if (@($settingTemplates | Where-Object { $_ -cin @('toggle_pizazz_v1', 'toggle_pizazz_v2') }).Count -gt 0 -and $document.Contains('staticConstantTables')) {

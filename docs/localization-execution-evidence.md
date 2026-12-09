@@ -38,6 +38,28 @@ resolved only when all of these hold:
   So an alias, a passed table, a shadowing parameter or local, a member write,
   a computed index or a use before the declaration leaves the table unproven.
 
+The same references may also read a mod string field `mod.<field>` (Markers
+OLD `mod_description` ends with `mod.version`). The scanner records `mod` with
+the fields it proves, and a read binds to the fields assigned before it. A
+field is proven only when all of these hold:
+- The file starts with `local mod = get_mod("<literal>")`; there is no other
+  `get_mod` and no other `mod` declaration, parameter or loop variable.
+- The field is assigned exactly once, as a chunk-level statement
+  `mod.<field> = "<literal>"` that is not part of a multiple assignment, with
+  only that one string literal as its value. Any other write to the field
+  (`mod.<field> =` anywhere, a multiple-assignment target, or
+  `function mod.<field>`) leaves it unproven.
+- Every other use of `mod` is `mod.<identifier>` or `mod:<identifier>`. A
+  computed `mod[...]` access, or `mod` passed, aliased or returned as a value,
+  leaves every field unproven.
+- The file never names `mod:io_dofile`, `dofile`, `loadstring`, `loadfile`,
+  `load`, `require_mod`, `rawset`, `rawget`, `setmetatable`, `getmetatable`,
+  `setfenv`, `getfenv`, `_G`, `_ENV` or `debug`, and has no `goto`. So no
+  other code can reach `mod` while the chunk runs, and control cannot jump
+  back before the assignment.
+- The read is exactly `mod.<field>` inside the resolved expression, at a byte
+  position after the assignment.
+
 Any other expression keeps the existing comparison. In game-source mode, an
 expression without a proven value still raises `execution_static_mismatch`.
 The resolved constant must equal the observed value (the construction row in
