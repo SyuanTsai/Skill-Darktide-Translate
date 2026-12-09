@@ -187,6 +187,70 @@ return {
             (@($run.blockers | ForEach-Object { "$($_.code):$($_.key)" }) -join "`n") | Should -BeExactly $Failure
         }
     }
+    # Scenario：Given 符號執行中的等值比較與計算鍵，When 受管 LuaJIT 以 audit 守衛執行，Then 只在符號值未進入比較或鍵時成功。
+    # Purpose：Loadout 形狀（字串計算鍵、type／長度／nil 比較）可通過；符號值作為比較運算元、讀取鍵、建構鍵、指派鍵，或出現未守衛的鏈式比較，都以原始字元位置 fail-closed。
+    It 'RuntimeT14_符號觀察執行期守衛 <Name>' -ForEach @(
+        @{Name='原生觀察'; Body=''; Token=$null; Failure=$null}
+        @{Name='符號在等值左側'; Body='local s = Localize("loc_x") == "x"'; Token='=='; Failure=$null}
+        @{Name='符號在不等右側'; Body='local s = "x" ~= Localize("loc_x")'; Token='~='; Failure=$null}
+        @{Name='符號對符號'; Body='local s = Localize("loc_x") == Localize("loc_x")'; Token='=='; Failure=$null}
+        @{Name='符號為讀取鍵'; Body='local s = ({})[Localize("loc_x")]'; Token='['; Failure=$null}
+        @{Name='符號為建構鍵'; Body='local s = { [Localize("loc_x")] = 1 }'; Token='['; Failure=$null}
+        @{Name='符號為指派鍵'; Body='local s = {}; s[Localize("loc_x")] = 1'; Token='['; Failure=$null}
+        @{Name='未守衛鏈式比較'; Body='local s = Localize("loc_x") and 1 == 1 == true'; Token='=='; Failure=$null}
+        @{Name='保留識別字'; Body='local __localization_key = 1'; Token=$null; Failure='execution_unsupported_value:reserved_identifier'}
+    ) {
+        $base = "local lid = `"en`"`nlocal keys = {`"a`"}`nlocal t = {a = `"A`"}`nlocal v = t[keys[1]]`nif type(v) == `"string`" and #keys == 1 and lid ~= `"zh-cn`" and v ~= nil then v = v .. `"!`" end`n"
+        $source = "local mod = get_mod(`"LoadoutMonitor`")`n$Body`n${base}return {`n`ttitle = {`n`t`ten = Localize(`"loc_title`"),`n`t},`n`tother = { [lid] = v },`n}`n"
+        $run = Invoke-LuaLocalizationExecution -Bytes ([Text.Encoding]::UTF8.GetBytes($source)) -LuaJitPath $LuaJitPath -LuaJitReceiptPath $LuaJitReceiptPath
+        if ($Failure) {
+            $run.succeeded | Should -BeFalse
+            (@($run.blockers | ForEach-Object { "$($_.code):$($_.key)" }) -join "`n") | Should -BeExactly $Failure
+        } elseif ($Token) {
+            $position = $source.IndexOf($Body, [StringComparison]::Ordinal) + $Body.IndexOf($Token, [StringComparison]::Ordinal)
+            $run.symbolObservation | Should -BeExactly "$Token at main character $position"
+        } else {
+            @($run.blockers).Count | Should -Be 0
+            $run.succeeded | Should -BeTrue
+            $run.symbolObservation | Should -BeNullOrEmpty
+            $run.output.symbolCount | Should -Be 1
+            $run.output.units['return/other'].en | Should -BeExactly 'A!'
+            [string]$run.output.units['return/title'].en['$sym'] | Should -Not -BeNullOrEmpty
+        }
+    }
+    # Scenario：Given Loadout 職業名稱迴圈在 zh-tw locale 下執行，When 對照有靜態透傳前綴證明的文件，Then 真實 driver 輸出的列成為免翻譯透傳列。
+    # Purpose：確認 driver 的符號編碼與透傳規則一致；值多一層串接或另寫 en 欄位時仍是 execution_unit_without_static_location。
+    It 'RuntimeT15_職業名稱透傳列 <Name>' -ForEach @(
+        @{Name='Loadout形狀'; Write='locr["game_class_name_"..class][lid] = Localize("loc_class_"..class.."_name")'; Pass=$true}
+        @{Name='值再串接'; Write='locr["game_class_name_"..class][lid] = Localize("loc_class_"..class.."_name").."!"'; Pass=$false}
+        @{Name='另寫en'; Write='locr["game_class_name_"..class][lid] = Localize("loc_class_"..class.."_name"); locr["game_class_name_"..class].en = "Class"'; Pass=$false}
+    ) {
+        $source = "local mod = get_mod(`"LoadoutMonitor`")`nlocal lid = Managers.localization:language()`nlocal locr = {`n`ttitle = {`n`t`ten = `"Title`",`n`t},`n}`nfor _,class in pairs({`"veteran`",`"zealot`"}) do`n`tlocr[`"game_class_name_`"..class] = locr[`"game_class_name_`"..class] or {}`n`t$Write`nend`nreturn locr`n"
+        $run = Invoke-LuaLocalizationExecution -Bytes ([Text.Encoding]::UTF8.GetBytes($source)) -LuaJitPath $LuaJitPath -LuaJitReceiptPath $LuaJitReceiptPath -Locale 'zh-tw'
+        @($run.blockers).Count | Should -Be 0
+        $run.succeeded | Should -BeTrue
+        if ($Pass) {
+            # 真實 driver 編碼：生成寫入路徑、僅 locale 欄位的符號值、空建構值。
+            (@($run.output.generatedKeyWrites) -join ',') | Should -BeExactly 'return/game_class_name_veteran,return/game_class_name_zealot'
+            (@($run.output.units['return/game_class_name_veteran'].Keys) -join ',') | Should -BeExactly 'zh-tw'
+            $run.output.units['return/game_class_name_veteran']['zh-tw']['$sym'] |
+                Should -BeExactly '{"kind":"call","name":"Localize","args":["loc_class_veteran_name"]}'
+            ($run.output.constructionUnits['return/game_class_name_veteran'] | ConvertTo-Json -Depth 10 -Compress) | Should -BeExactly '{}'
+        }
+        InModuleScope LocalizationCoverage -Parameters @{ Run = $run; Pass = $Pass } {
+            $document = [ordered]@{
+                units = @([ordered]@{ unitId = 'u1'; containerPath = '$'; key = 'title'; blockedReason = $null
+                    sourceExpression = [ordered]@{ raw = '"Title"' }; zhTwExpression = $null })
+                gameLocalizedPassthroughPrefixes = @('game_class_name_')
+            }
+            if ($Pass) {
+                $rows = Get-ExecutionRows $document $Run 'zh-tw'
+                (@($rows.passthrough.Keys) -join ',') | Should -BeExactly 'return/game_class_name_veteran,return/game_class_name_zealot'
+            } else {
+                { Get-ExecutionRows $document $Run 'zh-tw' } | Should -Throw 'execution_unit_without_static_location:return/game_class_name_*'
+            }
+        }
+    }
     # Scenario：Given NEW myl_nt 及四種兩側 sidecar 狀態，When 真工作集執行，Then 僅雙缺可排除條件鍵。
     # Purpose：保留 runtime 版本的同一入口驗收預期；本機缺 runtime 時明列未執行。
     It 'InterT80_NEW受管runtime雙側缺檔決策 <Name>' -ForEach @(

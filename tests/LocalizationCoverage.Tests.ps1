@@ -4086,7 +4086,7 @@ return loc
         @{ Case='equality'; Prelude='local label=Localize("loc_dynamic"); local v=label == "RUNTIME" and "matched" or "fallback"; '; Token='==' }
         @{ Case='inequality'; Prelude='local label=Localize("loc_dynamic"); local v=label ~= "RUNTIME" and "fallback" or "matched"; '; Token='~=' }
         @{ Case='index'; Prelude='local t={x="RUNTIME"}; local v=t[Localize("a")] or "fallback"; '; Token='[' }
-        @{ Case='constructor'; Prelude='local key="x"; local t={[key]="RUNTIME"}; local ignored=Localize("a"); local v=t.x and "fallback"; '; Token='[' }
+        @{ Case='constructor'; Prelude='local t={[Localize("a")]="RUNTIME"}; local v=t.x or "fallback"; '; Token='[' }
     )) {
         $testCaseNumber++
         It "InterT${testCaseNumber}_Refuses unsupported symbol observations through $($testCase.Case)" -ForEach @($testCase) {

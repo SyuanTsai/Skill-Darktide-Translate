@@ -239,6 +239,7 @@ function New-LuaExecutionPacket([string] $Mode, [string] $SelfMod, [Collections.
         $data = $Sources[$key]
         $sourceText = [Text.UTF8Encoding]::new($false, $true).GetString($data)
         if ($sourceText.StartsWith([char]0xfeff)) { $sourceText = $sourceText.Substring(1) }
+        if ($Mode -ceq 'audit') { $sourceText = ConvertTo-LuaExecutionObservationSource $sourceText 'main' }
         $sourceText = ConvertTo-LuaExecutionLengthSource $sourceText
         if ($Mode -ceq 'audit') { $sourceText = ConvertTo-LuaExecutionAuditSource $sourceText }
         Add-LuaExecutionPacketHexLine $packet $sourceText
@@ -281,10 +282,10 @@ function New-LuaExecutionPacket([string] $Mode, [string] $SelfMod, [Collections.
     foreach ($path in @($Sources.Keys | Where-Object { $_ } | Sort-Object -CaseSensitive)) {
         $sourceText = [Text.UTF8Encoding]::new($false, $true).GetString($Sources[$path])
         if ($sourceText.StartsWith([char]0xfeff)) { $sourceText = $sourceText.Substring(1) }
-        $sourceText = ConvertTo-LuaExecutionLengthSource $sourceText
-        try { $auditText = ConvertTo-LuaExecutionAuditSource $sourceText }
+        $rawText = ConvertTo-LuaExecutionLengthSource $sourceText
+        try { $auditText = ConvertTo-LuaExecutionAuditSource (ConvertTo-LuaExecutionLengthSource (ConvertTo-LuaExecutionObservationSource $sourceText $path)) }
         catch { if ([string]$_.Exception.Message -clike 'execution_unsupported_value:*') { continue }; throw }
-        $sideTexts[$path] = if ($Mode -ceq 'audit') { $auditText } else { $sourceText }
+        $sideTexts[$path] = if ($Mode -ceq 'audit') { $auditText } else { $rawText }
     }
     Add-LuaExecutionPacketLine $packet ([string]$sideTexts.Count)
     foreach ($path in $sideTexts.Keys) {
@@ -539,6 +540,10 @@ function Invoke-LuaLocalizationExecution {
         }
         $reason = $_.Exception.Message
         if ($reason -cnotmatch '^execution_[a-z_]+(:|$)') { $reason = 'execution_unsupported_value' }
+        # The audit run's guards stop at the first symbolic equality or computed key.
+        if ($reason.StartsWith('execution_symbol_observation_unsupported:', [StringComparison]::Ordinal)) {
+            $result.symbolObservation = $reason.Substring('execution_symbol_observation_unsupported:'.Length)
+        }
         $result.blockers = @(ConvertTo-LocalizationBlockers -Scope document -Reason $reason)
     }
     $result

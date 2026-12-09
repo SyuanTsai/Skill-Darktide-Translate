@@ -40,7 +40,7 @@ Describe 'Nested io_dofile side loads (Markers utils/gradient_text shape)' {
 
     # Scenario: Given mod:io_dofile calls with one exact string literal argument, When the scanner reads the file, Then only those literal paths are recorded.
     # Purpose: Nested side loads are bound only for paths the chunk names literally; other call shapes give no binding.
-    It 'UnitT53_io_dofile literal targets <Name>' -ForEach @(
+    It 'UnitT7431_io_dofile literal targets <Name>' -ForEach @(
         @{Name='single literal'; Source="local mod = get_mod(`"M`")`nlocal g = mod:io_dofile(`"M/scripts/mods/M/utils/gradient_text`")`nreturn {}"; Expected='M/scripts/mods/M/utils/gradient_text'}
         @{Name='two literals sorted and unique'; Source="local mod = get_mod(`"M`")`nmod:io_dofile(`"M/b`")`nmod:io_dofile(`"M/a`")`nmod:io_dofile(`"M/b`")`nreturn {}"; Expected='M/a,M/b'}
         @{Name='variable argument'; Source="local mod = get_mod(`"M`")`nlocal p = `"M/x`"`nmod:io_dofile(p)`nreturn {}"; Expected=''}
@@ -55,7 +55,7 @@ Describe 'Nested io_dofile side loads (Markers utils/gradient_text shape)' {
 
     # Scenario: Given a literal io_dofile target in a subdirectory of the localization directory, When side loads are bound, Then the exact file is bound from the tree (OLD) or the staged snapshot (NEW).
     # Purpose: Markers loads utils/gradient_text; the binding must use the immutable bytes for OLD and the staged bytes for NEW.
-    It 'UnitT54_nested literal side load is bound <Kind>' -ForEach @(@{Kind='tree'}, @{Kind='staged'}) {
+    It 'UnitT7432_nested literal side load is bound <Kind>' -ForEach @(@{Kind='tree'}, @{Kind='staged'}) {
         $root = Join-Path $TestDrive ([guid]::NewGuid().ToString('N'))
         $fixture = New-NestedSideloadFixture $root
         $source = Get-NestedSideloadSource $Kind $root $fixture
@@ -70,7 +70,7 @@ Describe 'Nested io_dofile side loads (Markers utils/gradient_text shape)' {
 
     # Scenario: Given exactly one violated condition per case, When side loads are bound, Then no nested file is bound.
     # Purpose: Only an exact, existing, regular .lua below the localization directory of the same MOD may be bound.
-    It 'UnitT55_nested side load stays unbound <Name> <Kind>' -ForEach @(
+    It 'UnitT7433_nested side load stays unbound <Name> <Kind>' -ForEach @(
         foreach ($kind in @('tree', 'staged')) {
             @{Kind=$kind; Name='not named literally'; Targets=@(); Calls=1}
             @{Kind=$kind; Name='no io_dofile call'; Targets=@('M/scripts/mods/M/utils/gradient_text'); Calls=0}
@@ -94,7 +94,7 @@ Describe 'Nested io_dofile side loads (Markers utils/gradient_text shape)' {
 
     # Scenario: Given a deeper literal target, When side loads are bound, Then any depth below the localization directory is accepted.
     # Purpose: DMF resolves <mod>/<path> relative to the MOD root; depth alone is not a reason to refuse.
-    It 'UnitT56_deeper nested literal side load <Kind>' -ForEach @(@{Kind='tree'}, @{Kind='staged'}) {
+    It 'UnitT7434_deeper nested literal side load <Kind>' -ForEach @(@{Kind='tree'}, @{Kind='staged'}) {
         $root = Join-Path $TestDrive ([guid]::NewGuid().ToString('N'))
         $fixture = New-NestedSideloadFixture $root
         $source = Get-NestedSideloadSource $Kind $root $fixture
@@ -106,7 +106,7 @@ Describe 'Nested io_dofile side loads (Markers utils/gradient_text shape)' {
 
     # Scenario: Given a staged nested directory that is a junction, When side loads are bound, Then binding fails closed.
     # Purpose: A reparse point could redirect the bound bytes outside the staged snapshot.
-    It 'UnitT57_staged nested reparse point fails closed' -Skip:(-not $IsWindows) {
+    It 'UnitT7435_staged nested reparse point fails closed' -Skip:(-not $IsWindows) {
         $root = Join-Path $TestDrive ([guid]::NewGuid().ToString('N'))
         $fixture = New-NestedSideloadFixture $root
         $outside = Join-Path $TestDrive ([guid]::NewGuid().ToString('N'))
@@ -122,7 +122,7 @@ Describe 'Nested io_dofile side loads (Markers utils/gradient_text shape)' {
 
     # Scenario: Given a same-directory sibling and a nested literal target, When side loads are bound, Then both are bound once.
     # Purpose: The nested rule extends the existing same-directory binding without changing it.
-    It 'UnitT58_same-directory and nested side loads together' {
+    It 'UnitT7436_same-directory and nested side loads together' {
         $root = Join-Path $TestDrive ([guid]::NewGuid().ToString('N'))
         $fixture = New-NestedSideloadFixture $root
         [IO.File]::WriteAllText((Join-Path $fixture.mod 'scripts/mods/M/M_lookup.lua'), 'return 5')

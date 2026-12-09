@@ -13,7 +13,7 @@ Describe 'Audit rewrite of assignments to plain names (Markers utils/gradient_te
     # Scenario: Given an assignment whose targets are only plain names, When the audit rewrite runs, Then the statement is kept unchanged.
     # Purpose: Plain names are locals or globals, never table fields, so the write recorder has nothing to observe;
     # gradient_text declares `local start_r, start_g, start_b = ...`.
-    It 'UnitT59_plain-name assignment kept <Name>' -ForEach @(
+    It 'UnitT7437_plain-name assignment kept <Name>' -ForEach @(
         @{Name='local declaration list'; Source='local a, b, c = 1, 2, 3'}
         @{Name='swap of existing names'; Source='local a, b = 1, 2 a, b = b, a'}
         @{Name='after a call statement'; Source='local a, b f() a, b = 1, 2'}
@@ -27,7 +27,7 @@ Describe 'Audit rewrite of assignments to plain names (Markers utils/gradient_te
 
     # Scenario: Given exactly one target that is not a plain name, When the audit rewrite runs, Then it stays unsupported.
     # Purpose: A table field in a multiple assignment would bypass the write recorder.
-    It 'UnitT60_non-plain target in a list rejected <Name>' -ForEach @(
+    It 'UnitT7438_non-plain target in a list rejected <Name>' -ForEach @(
         @{Name='field first'; Source='local t, a = {} t.x, a = 1, 2'; Reason='assignment_target'}
         @{Name='index first'; Source='local t, a = {} t[1], a = 1, 2'; Reason='assignment_target'}
         @{Name='call field first'; Source='local a f().x, a = 1, 2'; Reason='assignment_target'}
@@ -41,7 +41,7 @@ Describe 'Audit rewrite of assignments to plain names (Markers utils/gradient_te
 
     # Scenario: Given a single field assignment, When the audit rewrite runs, Then it still goes through the writer.
     # Purpose: The plain-name rule must not change the existing field-write rewrite.
-    It 'UnitT61_single field write still recorded' {
+    It 'UnitT7439_single field write still recorded' {
         $rewritten = ConvertTo-LuaExecutionAuditSource 'local t = {} t[1] = 2' # When
         $rewritten | Should -BeExactly 'local t = (__localization_constructor{}) __localization_writer(t)[ 1 ] = 2' # Then
     }

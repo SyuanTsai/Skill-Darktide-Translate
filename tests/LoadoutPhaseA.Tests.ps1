@@ -243,6 +243,102 @@ Describe 'Loadout Phase A：靜態單元層（無 runtime 證明）' {
             { New-LuaExecutionPacket $Mode '-' $sources $bindings } | Should -Throw '*execution_budget_exceeded*'
         }
     }
+    # Scenario：Given 主檔的等值比較與計算鍵，When 建立 audit 觀察守衛，Then 只有運算元邊界依 Lua 5.1 文法確定者被改寫，其餘留給 host 拒絕。
+    # Purpose：守衛保留原始字元位置；鏈式比較、函式運算元、不平衡括號不得被視為已守衛。
+    It 'UnitT53_符號觀察守衛改寫 <Name>' -ForEach @(
+        @{Name='Loadout計算鍵讀寫'; Source='locr[full_id] = locr[full_id] or {}'; Expected='locr[__localization_key(full_id, "[ at main character 4")] = locr[__localization_key(full_id, "[ at main character 20")] or {}'; Unguarded=$null}
+        @{Name='Loadout生成鍵'; Source='locr["g_"..class][lid] = Localize("x")'; Expected='locr[__localization_key("g_"..class, "[ at main character 4")][__localization_key(lid, "[ at main character 17")] = Localize("x")'; Unguarded=$null}
+        @{Name='type與長度比較'; Source='if type(t) == "table" and #a ~= #b then end'; Expected='if __localization_eq((type(t) ),( "table"), "== at main character 11") and __localization_ne((#a ),( #b), "~= at main character 29") then end'; Unguarded=$null}
+        @{Name='not為左運算元'; Source='return not a == b.c:d(e)[f] .. "s"'; Expected='return __localization_eq((not a ),( b.c:d(e)[__localization_key(f, "[ at main character 24")] .. "s"), "== at main character 13")'; Unguarded=$null}
+        @{Name='計算鍵內恰為比較'; Source='local t = {[a == b] = 1}'; Expected='local t = {[__localization_key(__localization_eq((a ),( b), "== at main character 14"), "[ at main character 11")] = 1}'; Unguarded=$null}
+        @{Name='括號內巢狀比較'; Source='local w = (a == b) ~= c'; Expected='local w = __localization_ne(((__localization_eq((a ),( b), "== at main character 13")) ),( c), "~= at main character 19")'; Unguarded=$null}
+        @{Name='跨行結束運算元'; Source="local x = a == b`nfoo()"; Expected="local x = __localization_eq((a ),( b), `"== at main character 12`")`nfoo()"; Unguarded=$null}
+        @{Name='單一字面鍵不改寫'; Source='local v = t[1] .. t["a"]'; Expected='local v = t[1] .. t["a"]'; Unguarded=$null}
+        @{Name='鏈式比較'; Source='local x = a == b == c'; Expected='local x = a == b == c'; Unguarded='==@12'}
+        @{Name='小於後接等值'; Source='local x = a < b == c'; Expected='local x = a < b == c'; Unguarded='==@16'}
+        @{Name='函式串接左運算元'; Source='local z = function() return 1 end .. "x" == y'; Expected='local z = function() return 1 end .. "x" == y'; Unguarded='==@41'}
+        @{Name='函式運算元';Source='local q = function() end == f'; Expected='local q = function() end == f'; Unguarded='==@25'}
+        @{Name='不平衡括號'; Source='local q = t[a == b'; Expected='local q = t[a == b'; Unguarded='[@11'}
+    ) {
+        $text = ConvertTo-LuaExecutionObservationSource $Source 'main' # When
+        $text | Should -BeExactly $Expected # Then
+        $token = Find-LuaSymbolObservationToken $Source
+        $actual = if ($null -ne $token) { "$($token.text)@$($token.start)" }
+        $actual | Should -Be $Unguarded
+        if ($null -eq $Unguarded) { { ConvertTo-LuaExecutionAuditSource (ConvertTo-LuaExecutionLengthSource $text) } | Should -Not -Throw }
+    }
+    # Scenario：Given 保留識別字或不安全的位置標籤，When 建立觀察守衛，Then fail-closed。
+    It 'UnitT53b_觀察守衛fail-closed <Name>' -ForEach @(
+        @{Name='保留識別字eq'; Source='local __localization_eq = 1'; Label='main'; Failure='execution_unsupported_value:reserved_identifier'}
+        @{Name='保留識別字key'; Source='return __localization_key'; Label='main'; Failure='execution_unsupported_value:reserved_identifier'}
+        @{Name='標籤含引號'; Source='return a == b'; Label='a"b'; Failure='execution_invalid_binding'}
+    ) {
+        { ConvertTo-LuaExecutionObservationSource $Source $Label } | Should -Throw $Failure
+    }
+    # Scenario：Given 含計算鍵的側載，When 建立 raw 與 audit 封包，Then 只有 audit 側載帶守衛且以 DMF 路徑標示位置。
+    It 'UnitT53c_側載觀察守衛以路徑標示' {
+        $pin = Get-Content -LiteralPath (Join-Path $PSScriptRoot 'fixtures/game-source-pin.json') -Raw | ConvertFrom-Json -AsHashtable
+        InModuleScope LuaLocalizationExecution -Parameters @{ Pin = $pin } {
+            $bindings = [ordered]@{ enabled = $false; pin = $Pin; sources = @(); verifyPureCalls = $false; pureFunctions = @() }
+            $sources = [Collections.Generic.Dictionary[string,byte[]]]::new([StringComparer]::Ordinal)
+            $sources.Add('', [Text.Encoding]::UTF8.GetBytes('return {}'))
+            $sources.Add('M/scripts/mods/M/data', [Text.Encoding]::UTF8.GetBytes('return t[k]'))
+            $audit = [Text.Encoding]::ASCII.GetString((New-LuaExecutionPacket 'audit' '-' $sources $bindings))
+            $raw = [Text.Encoding]::ASCII.GetString((New-LuaExecutionPacket 'raw' '-' $sources $bindings))
+            $hex = { param($value) [Convert]::ToHexString([Text.Encoding]::UTF8.GetBytes($value)) }
+            $audit.Contains((& $hex '"[ at M/scripts/mods/M/data character 8"')) | Should -BeTrue
+            $raw.Contains((& $hex '__localization_key')) | Should -BeFalse
+        }
+    }
+    # Scenario：Given 執行輸出含靜態證明的 game_class_name_ 生成列，When 對照靜態單元，Then 只有「綁定 locale 下唯一值為對應 Localize」的列成為免翻譯透傳列。
+    # Purpose：透傳列不進工作集；前綴未經靜態證明、非生成寫入、多欄、非 locale 鍵、建構值、非 Localize、參數不符、字串值、巢狀鍵、未綁定或 en locale 都維持 execution_unit_without_static_location。
+    It 'UnitT54_遊戲在地化透傳生成列 <Name>' -ForEach @(
+        @{Name='透傳'; Change=$null; Locale='zh-tw'; Pass=$true}
+        @{Name='未綁定locale'; Change=$null; Locale=''; Pass=$false}
+        @{Name='en locale'; Change='en-locale'; Locale='en'; Pass=$false}
+        @{Name='前綴未經靜態證明'; Change='no-prefix'; Locale='zh-tw'; Pass=$false}
+        @{Name='非生成寫入'; Change='not-generated'; Locale='zh-tw'; Pass=$false}
+        @{Name='另有en'; Change='extra-en'; Locale='zh-tw'; Pass=$false}
+        @{Name='非locale鍵'; Change='zh-cn'; Locale='zh-tw'; Pass=$false}
+        @{Name='建構值'; Change='construction'; Locale='zh-tw'; Pass=$false}
+        @{Name='mod:localize'; Change='mod-localize'; Locale='zh-tw'; Pass=$false}
+        @{Name='參數不符'; Change='argument'; Locale='zh-tw'; Pass=$false}
+        @{Name='字串值'; Change='string'; Locale='zh-tw'; Pass=$false}
+        @{Name='巢狀鍵'; Change='nested'; Locale='zh-tw'; Pass=$false}
+    ) {
+        InModuleScope LocalizationCoverage -Parameters @{ Change = $Change; Locale = $Locale; Pass = $Pass } {
+            $path = if ($Change -ceq 'nested') { 'return/group.game_class_name_veteran' } else { 'return/game_class_name_veteran' }
+            $language = if ($Change -ceq 'zh-cn') { 'zh-cn' } elseif ($Change -ceq 'en-locale') { 'en' } else { 'zh-tw' }
+            $symbol = @{ kind = 'call'; name = 'Localize'; args = @('loc_class_veteran_name') }
+            if ($Change -ceq 'mod-localize') { $symbol.name = 'mod:localize' }
+            if ($Change -ceq 'argument') { $symbol.args = @('loc_class_zealot_name') }
+            $value = if ($Change -ceq 'string') { 'Veteran' } else { @{ '$sym' = ($symbol | ConvertTo-Json -Compress) } }
+            $row = @{ $language = $value }
+            if ($Change -ceq 'extra-en') { $row.en = 'Veteran' }
+            $construction = if ($Change -ceq 'construction') { @{ en = 'x' } } else { @{} }
+            $document = [ordered]@{
+                units = @([ordered]@{ unitId = 'u1'; containerPath = '$'; key = 'title'; blockedReason = $null
+                    sourceExpression = [ordered]@{ raw = '"Title"' }; zhTwExpression = $null })
+            }
+            if ($Change -cne 'no-prefix') { $document.gameLocalizedPassthroughPrefixes = @('game_class_name_') }
+            $run = [ordered]@{ output = [ordered]@{
+                units = @{ 'return/title' = @{ en = 'Title' }; $path = $row }
+                globalStrings = @{}
+                constructionUnits = @{ 'return/title' = @{ en = 'Title' }; $path = $construction }
+                constructionGlobalStrings = @{}
+                generatedKeyWrites = @(if ($Change -cne 'not-generated') { $path })
+                gameSource = [ordered]@{ files = @() } } }
+            # 與 host 相同：符號值是 driver 的 JSON 文字。
+            if ($Pass) {
+                $rows = Get-ExecutionRows $document $run $Locale # When
+                @($rows.passthrough.Keys) | Should -Be @($path) # Then
+                $rows.byId.Keys | Should -Be @('u1')
+                $rows.generated.Count | Should -Be 0
+            } else {
+                { Get-ExecutionRows $document $run $Locale } | Should -Throw "execution_unit_without_static_location:$path"
+            }
+        }
+    }
     # Scenario：Given 三類純字串 sidecar，When 經既有 sidecar parser，Then 僅有精確三鍵。
     # Purpose：以現有入口驗證封閉 lookup 映射，不宣稱已解析原包 datalookup 相依檔。
     It 'UnitT50_純資料sidecar僅映射精確三生成點' {
