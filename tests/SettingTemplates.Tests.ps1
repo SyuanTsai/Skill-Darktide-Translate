@@ -156,4 +156,34 @@ Describe 'Markers settings templates (rule 4, static and host)' {
         $call = { & (Get-Module LocalizationCoverage) { param($d, $r, $c) Assert-ExecutionSettingRows $d $r $c } $document $finalRows $initialRows }
         if ($Ok) { $call | Should -Not -Throw } else { $call | Should -Throw 'execution_setting_row_unproven:*' }
     }
+
+    # Scenario: Given a toggle that copies mod_name_pizazz into mod_name, When execution rows are matched to static units, Then the mod_name unit is compared with its construction row.
+    # Purpose: rule 4 keeps the static mod_name unit at its construction value; the final row is setting-derived and proven by the toggle row rule.
+    It 'UnitT7474_setting-derived mod_name unit <Name>' -ForEach @(
+        @{Name='construction equals static'; Templates=$true; Construction='{"en":"M","zh-tw":"甲"}'; Failure=$null}
+        @{Name='templates not proven'; Templates=$false; Construction='{"en":"M","zh-tw":"甲"}'; Failure='execution_static_mismatch:return/mod_name'}
+        @{Name='construction differs'; Templates=$true; Construction='{"en":"X","zh-tw":"甲"}'; Failure='execution_static_mismatch:return/mod_name'}
+        @{Name='no construction row'; Templates=$true; Construction=$null; Failure='execution_static_mismatch:return/mod_name'}
+    ) {
+        $document = Read-SettingDocument (New-SettingSource)
+        # Template-generated rows are out of scope here (game-source mode handles them).
+        $document.units = @($document.units | Where-Object { -not $_.blockedReason })
+        if (-not $Templates) { $document.settingTemplates = @() }
+        $units = [ordered]@{
+            'return/mod_name' = @{ en = 'P'; 'zh-tw' = '乙' }
+            'return/mod_name_boring' = @{ en = 'M'; 'zh-tw' = '甲' }
+            'return/mod_name_pizazz' = @{ en = 'P'; 'zh-tw' = '乙' }
+            'return/marker_colour' = @{ en = 'Colour'; 'zh-tw' = '顏色' }
+        }
+        $initial = [ordered]@{}
+        foreach ($key in $units.Keys) { if ($key -cne 'return/mod_name') { $initial[$key] = $units[$key] } }
+        if ($Construction) { $initial['return/mod_name'] = ConvertFrom-Json -AsHashtable $Construction }
+        $run = @{ output = [ordered]@{ units = $units; globalStrings = [ordered]@{}; constructionUnits = $initial
+            constructionGlobalStrings = [ordered]@{}; generatedKeyWrites = @(); gameSource = @{ files = @() }; constructorDuplicates = @() } }
+        $call = { & (Get-Module LocalizationCoverage) { param($d, $r) Get-ExecutionRows $d $r 'zh-tw' } $document $run }
+        if ($Failure) { $call | Should -Throw $Failure; return }
+        $rows = & $call
+        $unit = @($document.units | Where-Object key -CEQ 'mod_name')[0]
+        ($rows.byId[$unit.unitId] | ConvertTo-Json -Compress) | Should -BeExactly '{"en":"M","zh-tw":"甲"}'
+    }
 }

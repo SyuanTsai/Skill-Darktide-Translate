@@ -588,7 +588,11 @@ languages. Otherwise the run raises `execution_setting_row_unproven:<key>`.
 These rows are runtime setting-derived. Their final values are never translation
 units and are never written back. The static `mod_name` and colour units keep
 their construction values, and the existing decisions still block any overwrite
-or drop of an OLD `zh-tw`.
+or drop of an OLD `zh-tw`. When a toggle template is proven, the static
+`mod_name` unit is therefore matched against its construction row, and that
+row is its observed value; a missing construction row raises
+`execution_static_mismatch:return/mod_name`. Without a proven toggle the final
+row is compared as for any unit.
 
 #### Duplicate constructor keys
 

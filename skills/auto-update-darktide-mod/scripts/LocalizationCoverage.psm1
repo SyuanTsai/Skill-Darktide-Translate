@@ -222,6 +222,13 @@ function Get-ExecutionRows($Document, $Run, [string] $Locale) {
         foreach ($key in $section.Keys) { $construction.Add($key, $section[$key]) }
     }
     $gameSourceMode = @($Run.output.gameSource.files).Count -gt 0
+    # Rule 4: under a proven toggle template the final mod_name row is runtime
+    # setting-derived; its static unit keeps (and is compared with) the
+    # construction row. Assert-ExecutionSettingRows proves the final rows.
+    $settingDerived = [Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
+    if (@($Document['settingTemplates'] | Where-Object { $_ -cin @('toggle_pizazz_v1', 'toggle_pizazz_v2') }).Count -gt 0) {
+        $null = $settingDerived.Add('return/mod_name')
+    }
     $generatedWrites = [Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
     foreach ($path in @($Run.output.generatedKeyWrites)) { $null = $generatedWrites.Add([string]$path) }
     $byId = [Collections.Generic.Dictionary[string,object]]::new([StringComparer]::Ordinal)
@@ -242,8 +249,12 @@ function Get-ExecutionRows($Document, $Run, [string] $Locale) {
         }
         if (-not $located.Add($key) -and $null -eq $group) { throw "execution_key_collision:$key" }
         $row = $rows[$key]
-        if (-not $row.ContainsKey('en')) { throw "execution_missing_static_unit:$key" }
         $constructionRow = if ($construction.ContainsKey($key)) { $construction[$key] } else { $null }
+        if ($settingDerived.Contains($key)) {
+            if ($constructionRow -isnot [Collections.IDictionary]) { throw "execution_static_mismatch:$key" }
+            $row = $constructionRow
+        }
+        if (-not $row.ContainsKey('en')) { throw "execution_missing_static_unit:$key" }
         $symbolicZhTw = ($row.ContainsKey('zh-tw') -and $row['zh-tw'] -is [Collections.IDictionary]) -or
             ($null -ne $constructionRow -and $constructionRow.ContainsKey('zh-tw') -and $constructionRow['zh-tw'] -is [Collections.IDictionary])
         $comparisonRow = if ($gameSourceMode -or $symbolicZhTw) { $constructionRow } else { $row }
