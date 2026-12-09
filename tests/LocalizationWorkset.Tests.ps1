@@ -1099,7 +1099,7 @@ return output
     It 'UnitT7491_SharedLiteralRestoreGroup: <Case>' -ForEach @(
         @{ Case = 'positive'; Mutate = ''; Ok = $true }
         @{ Case = 'sibling not restored'; Mutate = 'action'; Ok = $false }
-        @{ Case = 'sibling restores another literal'; Mutate = 'raw'; Ok = $false }
+        @{ Case = 'sibling has a different OLD zh-tw'; Mutate = 'raw'; Ok = $false }
         @{ Case = 'sibling reads another field'; Mutate = 'field'; Ok = $false }
         @{ Case = 'sibling missing from review'; Mutate = 'missing'; Ok = $false }
         @{ Case = 'sibling fails the unit proof'; Mutate = 'proof'; Ok = $false }
@@ -1140,6 +1140,10 @@ return output
             { Assert-LocalizationWorksetSharedRestorationCoverage -ParsedUnits $parsed -ReviewedUnits $reviewed } | Should -Not -Throw
         }
         else {
+            # Every restoring member of the inconsistent group is blocked.
+            foreach ($entry in @($reviewed | Where-Object { [string]$_.action -ceq 'RESTORE_OLD_ZH_TW' -and (Test-LocalizationWorksetSharedLiteralRestore $_.old $_.new) })) {
+                $violations.Contains([string]$entry.unitId) | Should -BeTrue
+            }
             $violations.Contains('a') | Should -BeTrue
             { Assert-LocalizationWorksetSharedRestorationCoverage -ParsedUnits $parsed -ReviewedUnits $reviewed } | Should -Throw '*Shared literal*'
         }

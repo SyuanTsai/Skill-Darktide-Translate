@@ -252,6 +252,18 @@ Describe 'Markers runtime rules' -Tag 'RuntimeWorkset' {
         @($hashes | Select-Object -Unique).Count | Should -Be 1
     }
 
+    # Scenario: Given apply_colours whose added border rows depend on the visit order, When the pinned LuaJIT runs the ascending and descending snapshots, Then the run blocks.
+    # Purpose: the snapshot proves nothing about other traversal orders unless both orders give the same output.
+    It 'RuntimeT7494_apply_colours order-dependent traversal blocks' {
+        $templates = & (Get-Module LuaLocalizationScanner) { $script:LuaSettingTemplates }
+        $source = "local mod = get_mod(`"markers_aio`")`nlocal visits = 0`nmod.lookup_border_color = function(key) visits = visits + 1; return { 255, visits, 0, 0 } end`n" +
+            "local loc = {`n`tGold = { en = `"Gold`" },`n`tSilver = { en = `"Silver`" },`n`tSteel = { en = `"Steel`" },`n`tTarnished = { en = `"Tarnished`" },`n}`n" +
+            $templates.apply_color_to_text.text + "`n" + $templates.apply_colours.text + "`napply_colours()`nreturn loc`n"
+        $run = Invoke-LuaLocalizationExecution -Bytes ([Text.Encoding]::UTF8.GetBytes($source)) -LuaJitPath $LuaJitPath -LuaJitReceiptPath $LuaJitReceiptPath -SettingTemplates @('apply_colours')
+        $run.succeeded | Should -BeFalse
+        Get-RunFailure $run | Should -BeExactly 'execution_nondeterministic:raw.units.return/{#color(1,0,0)}Gold{#reset()}'
+    }
+
     # Scenario: Given calls recorded inside a pairs() loop over many string keys, When the pinned LuaJIT runs it in separate processes, Then the run is deterministic and the calls are a sorted multiset.
     # Purpose: hash-seeded pairs() order changes only the record order (Markers NEW proximity_subtype_names); every call and row must still match.
     It 'RuntimeT7475_call records in pairs order' {

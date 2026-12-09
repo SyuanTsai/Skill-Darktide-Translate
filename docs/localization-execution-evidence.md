@@ -667,9 +667,22 @@ per-state string hash seed resolves it differently in each process: a key can
 be skipped (a tooltip keeps its undecorated text, or a border row is missing)
 or visited again. That made two raw runs of the same NEW file differ
 (`execution_nondeterministic:raw.units.return/ammo_status_marker_text_enable_tooltip`).
-The snapshot visits every key present at the start exactly once, so every run
-produces the same rows. Only this template loop is rewritten; every other
-`pairs` keeps the engine order and the existing determinism checks.
+The snapshot visits every key present at the start exactly once. A single
+sorted order would prove nothing about the orders the game can take, so the
+snapshot is accepted only when the output does not depend on the order:
+- When `apply_colours` is a proven template, the two raw runs are `raw`
+  (snapshot ascending) and `raw-desc` (snapshot descending) under the same
+  pinned LuaJIT; the audit run iterates ascending. Without that template both
+  raw runs stay `raw`.
+- The raw output hashes must be equal, so every emitted row, every call record,
+  the setting reads and every other output field must be identical across the
+  two orders. Any difference raises
+  `execution_nondeterministic:raw.<first differing path>`, for example
+  `raw.units.return/<row>` or `raw.calls[<index>]`.
+- The audit run must then match as before.
+
+Only this template loop is rewritten; every other `pairs` keeps the engine
+order and the existing determinism checks.
 
 Setting reads are not call records, because `apply_colours` reads them in
 `pairs(loc)` order and LuaJIT's string hash seed varies between runs. The

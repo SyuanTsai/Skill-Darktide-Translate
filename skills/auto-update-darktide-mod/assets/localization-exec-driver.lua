@@ -78,7 +78,11 @@ local function evidenceJson()
         ',"pureTaintedTouches":' .. tostring(verificationEvidence.pureTaintedTouches) .. '}'
 end; registerInternalFunction(evidenceJson)
 local function run()
-    local audit = io.read("*l") == "audit"
+    -- raw-desc is a raw run whose apply_colours snapshot iterates descending.
+    local mode = io.read("*l")
+    if mode ~= "raw" and mode ~= "raw-desc" and mode ~= "audit" then fail("execution_invalid_binding") end
+    local audit = mode == "audit"
+    local snapshotDescending = mode == "raw-desc"
     local selfModIdentity = assert(io.read("*l"))
     local selfMod = selfModIdentity ~= "-" and unhex(selfModIdentity) or nil
     local source = unhex(assert(io.read("*l")))
@@ -875,7 +879,9 @@ local function run()
     -- and LuaJIT's per-state string hash seed resolves differently between runs
     -- (a key may be skipped or visited again). The host runs it over a sorted
     -- snapshot of the string keys present when the loop starts; a key whose
-    -- value became nil is skipped and an added key is not visited.
+    -- value became nil is skipped and an added key is not visited. One raw run
+    -- sorts descending and the other ascending; their outputs must be equal, so
+    -- the rows cannot depend on the traversal order.
     bindings.__localization_setting_pairs = registerInternalFunction(function(t, ...)
         if select("#", ...) > 0 or type(t) ~= "table" or gameProxyRecords[t] or protected[t] or nodes[t] or
             hiddenStubViews[t] or getmetatable(t) ~= nil then
@@ -886,7 +892,11 @@ local function run()
             if type(k) ~= "string" or nodes[k] then fail("execution_unsupported_call", "setting_pairs") end
             keys[#keys + 1] = k
         end
-        table.sort(keys)
+        if snapshotDescending then
+            table.sort(keys, function(a, b) return a > b end)
+        else
+            table.sort(keys)
+        end
         local index = 0
         return registerInternalFunction(function()
             while true do

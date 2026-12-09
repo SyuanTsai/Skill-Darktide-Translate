@@ -83,6 +83,46 @@ Describe 'Markers settings templates (rule 4, static and host)' {
         @($run.blockers | ForEach-Object { $_.code }) | Should -Be @('execution_unsupported_value')
     }
 
+    # Scenario: Given the proven apply_colours template, When execution runs, Then one raw run iterates the key snapshot ascending and the other descending, and any differing output blocks.
+    # Purpose: the snapshot is accepted only when the rows and calls do not depend on the traversal order.
+    It 'UnitT7493_apply_colours snapshot order runs <Name>' -ForEach @(
+        @{Name='order-independent output'; Bind=$true; Desc='A'; Modes='raw,raw-desc,audit'; Failure='execution_test_stop:'}
+        @{Name='row value depends on order'; Bind=$true; Desc='B'; Modes='raw,raw-desc'; Failure='execution_nondeterministic:raw.units.return/x'}
+        @{Name='row key depends on order'; Bind=$true; Desc='key'; Modes='raw,raw-desc'; Failure='execution_nondeterministic:raw.units.return/x'}
+        @{Name='call depends on order'; Bind=$true; Desc='call'; Modes='raw,raw-desc'; Failure='execution_nondeterministic:raw.calls[0]'}
+        @{Name='template not bound'; Bind=$false; Desc='A'; Modes='raw,raw,audit'; Failure='execution_test_stop:'}
+    ) {
+        . (Join-Path $PSScriptRoot 'LocalizationExecutionFixtureSupport.ps1')
+        $seen = [Collections.Generic.List[string]]::new()
+        $descending = $Desc
+        $engine = {
+            param($Driver, $InputSha256, [byte[]] $Packet, $RunProcess)
+            $mode = [Text.Encoding]::ASCII.GetString($Packet).Split([char]10)[0]
+            $seen.Add($mode)
+            if ($mode -ceq 'audit') { return @{ failure = 'execution_test_stop' } }
+            $units = [ordered]@{ 'return/x' = [ordered]@{ en = 'A' } }
+            $calls = @('mod:localize(a)')
+            if ($mode -ceq 'raw-desc') {
+                switch ($descending) {
+                    'B' { $units = [ordered]@{ 'return/x' = [ordered]@{ en = 'B' } } }
+                    'key' { $units = [ordered]@{ 'return/y' = [ordered]@{ en = 'A' } } }
+                    'call' { $calls = @('mod:localize(b)') }
+                }
+            }
+            $data = [ordered]@{ calls = $calls; units = $units }
+            $json = $data | ConvertTo-Json -Depth 8 -Compress
+            @{ data = $data; sha256 = [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData([Text.Encoding]::UTF8.GetBytes($json))).ToLowerInvariant() }
+        }.GetNewClosure()
+        Set-LocalizationExecutionTestContext -Engine $engine
+        try {
+            $arguments = @{ Bytes = [Text.Encoding]::UTF8.GetBytes((New-SettingSource)) }
+            if ($Bind) { $arguments.SettingTemplates = @('apply_colours', 'toggle_pizazz_v2') }
+            $run = Invoke-LuaLocalizationExecution @arguments
+        } finally { Set-LocalizationExecutionTestContext -Engine $null }
+        ($seen -join ',') | Should -BeExactly $Modes
+        (@($run.blockers | ForEach-Object { "$($_.code):$($_.key)" }) -join "`n") | Should -BeExactly $Failure
+    }
+
     # Scenario: Given executed toggle rows, When the settings row rule runs, Then only rows whose other-world key set is provably equal pass.
     # Purpose: a setting may change values but never the key set, and a branch may never drop a language (OLD zh-tw included).
     It 'UnitT7461_toggle rows <Name>' -ForEach @(

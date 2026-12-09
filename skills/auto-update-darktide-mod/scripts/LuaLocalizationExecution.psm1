@@ -549,8 +549,12 @@ function Invoke-LuaLocalizationExecution {
         }
         $selfMod = Get-LuaExecutionSelfModIdentity $main
         if ($null -eq $selfMod) { $selfMod = '-' }
+        # Rule 4: with the apply_colours snapshot, the second raw run iterates
+        # it in descending order; the raw comparison then proves the rows do
+        # not depend on the traversal order.
+        $runModes = if (@($SettingTemplates) -ccontains 'apply_colours') { @('raw','raw-desc','audit') } else { @('raw','raw','audit') }
         $packets = @{}
-        foreach ($mode in @('raw','audit')) {
+        foreach ($mode in @($runModes | Select-Object -Unique)) {
             foreach ($path in $sources.Keys) {
                 $data = $sources[$path]
                 if ($data.Length -and $data[0] -eq 27) { throw 'execution_bytecode' }
@@ -560,7 +564,7 @@ function Invoke-LuaLocalizationExecution {
         $inputSha = if ($null -ne $testEngine) { Get-ExecutionHash $Bytes }
         $first = $null
         $auditData = $null
-        foreach ($mode in @('raw','raw','audit')) {
+        foreach ($mode in $runModes) {
             if ($null -eq $testEngine) {
                 $run = Invoke-ExecutionProcess $integrity.executable $driver $packets[$mode]
             } else {
@@ -577,7 +581,7 @@ function Invoke-LuaLocalizationExecution {
                 $run.data.settingReads = @(@($run.data.settingReads) | Where-Object { $null -ne $_ } | Sort-Object -Unique -CaseSensitive)
             }
             if ($null -eq $first) { $first = $run }
-            elseif ($mode -ceq 'raw' -and $first.sha256 -cne $run.sha256) {
+            elseif ($mode -cne 'audit' -and $first.sha256 -cne $run.sha256) {
                 $fields = @(@($first.data.Keys) + @($run.data.Keys) | ForEach-Object { [string]$_ } | Sort-Object -Unique -CaseSensitive)
                 $difference = Get-ExecutionOutputDifference $first.data $run.data $fields
                 throw ('execution_nondeterministic:raw' + $(if ($difference) { '.' + $difference }))
