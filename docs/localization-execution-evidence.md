@@ -474,7 +474,13 @@ the proof additionally resolve `unsupported_generated_localization_key`,
 and `accumulator_statement_unproven` when the first unproven statement is a
 pinned-module `require`. The same detail codes may be resolved from
 `unproven_localization_units` only when every detail meets those conditions.
-`unproven_source_fields`, `mixed_io_dofile_loader`, `ambiguous_key_path`, and
+`ambiguous_key_path` is resolved only for a key listed in
+`zhTwSidecarConditionalKeys`: a generated call the scanner proved to sit inside
+the zh-tw sidecar branch. The side's host environment must bind that sidecar
+path as absent, and no `*_localization_*` side load may have been loaded; the
+driver's probe then returns nil, so the branch never runs. Literal keys with
+path punctuation keep the blocker.
+`unproven_source_fields`, `mixed_io_dofile_loader`, and
 `duplicate_static_key` are never resolved by execution evidence. The workset
 records each side's driver SHA-256, output SHA-256, integrity evidence,
 `gameSource` dependency record, and resolved reasons under

@@ -10,7 +10,8 @@ Import-Module (Join-Path $PSScriptRoot 'LocalizationWorksetContract.psm1') -Scop
 Import-Module (Join-Path $PSScriptRoot 'LuaLocalizationExecution.psm1') -Scope Local
 $script:executionReasons = @('opaque_call_sequence_changed','opaque_expression_prelude_changed','document_prelude_unproven',
     'uncovered_language_fields','generated_prerequisite_opaque_expression','unsupported_generated_localization_key',
-    'localization_accumulator_reference_unproven','accumulator_statement_unproven','unproven_localization_units')
+    'localization_accumulator_reference_unproven','accumulator_statement_unproven','unproven_localization_units',
+    'ambiguous_key_path')
 
 # A generated row under a game-localized passthrough prefix that the scanner
 # proved statically (the exact Loadout class-name loop), written only under the
@@ -369,7 +370,17 @@ function Test-ExecutionFirstPinnedRequire($Document, [byte[]] $Bytes, $Run) {
     @($Run.output.gameSource.files | Where-Object { [string]::Equals([string]$_.path, $expected, [StringComparison]::Ordinal) }).Count -eq 1
 }
 
-function Get-ExecutionResolvedReasons($Document, $Coverage, [byte[]] $Bytes, $Run, [bool] $GeneratedPairVerified) {
+# A generated call that the scanner proved to sit inside the zh-tw sidecar
+# branch never runs when the host bound that sidecar as absent: the driver's
+# probe returns nil, and a sidecar side load is never bound (loading it fails).
+function Test-ExecutionSidecarConditionalKey($Document, $Environment, $Run, [string] $Key) {
+    if ($null -eq $Environment -or $null -eq $Document -or [string]::IsNullOrEmpty([string]$Document['zhTwSidecarPath'])) { return $false }
+    if (('./../mods/' + [string]$Document.zhTwSidecarPath) -cnotin @($Environment.absentFiles)) { return $false }
+    if ($Key -cnotin @($Document['zhTwSidecarConditionalKeys'] | Where-Object { $_ })) { return $false }
+    @($Run.output.loadedSideloads | Where-Object { [string]$_ -cmatch '_localization_[^/]*\z' }).Count -eq 0
+}
+
+function Get-ExecutionResolvedReasons($Document, $Coverage, [byte[]] $Bytes, $Run, [bool] $GeneratedPairVerified, $Environment) {
     $resolved = [Collections.Generic.List[string]]::new()
     $gameSourceMode = @($Run.output.gameSource.files).Count -gt 0
     $generatedDetails = @('unsupported_generated_localization_key','localization_accumulator_reference_unproven','accumulator_statement_unproven')
@@ -378,6 +389,14 @@ function Get-ExecutionResolvedReasons($Document, $Coverage, [byte[]] $Bytes, $Ru
         if ($code -cin @('opaque_call_sequence_changed','opaque_expression_prelude_changed','document_prelude_unproven',
                 'uncovered_language_fields','generated_prerequisite_opaque_expression')) {
             $resolved.Add([string]$reason)
+            continue
+        }
+        if ($code -ceq 'ambiguous_key_path') {
+            $prefix = 'ambiguous_key_path: '
+            if (([string]$reason).StartsWith($prefix, [StringComparison]::Ordinal) -and
+                (Test-ExecutionSidecarConditionalKey $Document $Environment $Run ([string]$reason).Substring($prefix.Length))) {
+                $resolved.Add([string]$reason)
+            }
             continue
         }
         if (-not $gameSourceMode -or -not $GeneratedPairVerified) { continue }
@@ -542,7 +561,7 @@ function Set-LocalizationExecutionPair {
     # Dynamic registration has no authorized writeback span, even for an empty table.
     if ($Old['unlocatedGlobalRegistration'] -or $New['unlocatedGlobalRegistration']) { return }
     foreach ($item in $evidence) {
-        $resolved = Get-ExecutionResolvedReasons $item.document $item.coverage $item.bytes $item.run $generatedPairVerified
+        $resolved = Get-ExecutionResolvedReasons $item.document $item.coverage $item.bytes $item.run $generatedPairVerified $item.environment
         $item.document.executionProof = [ordered]@{
             driverSha256=$item.run.driverSha256; outputSha256=$item.run.outputSha256; luajitIntegrity=$item.run.luajitIntegrity
             gameSource=$item.rows.gameSource; resolvedReasons=$resolved
@@ -717,7 +736,7 @@ function Assert-LocalizationExecutionOutput {
     catch { throw ('execution_survival_failed:' + $_.Exception.Message) }
     $actual = Get-LocalizationSourceCoverage $Output $DynamicList $New
     if ($Output['unlocatedGlobalRegistration']) { throw 'execution_survival_failed:unlocated_field' }
-    $resolved = Get-ExecutionResolvedReasons $Output $actual $Bytes $run $true
+    $resolved = Get-ExecutionResolvedReasons $Output $actual $Bytes $run $true $environment
     if (@($run.gameSource.files).Count -gt 0 -and
         @($resolved | Where-Object { $_.StartsWith('unproven_localization_units:', [StringComparison]::Ordinal) }).Count -gt 0) {
         $Output.units = @($Output.units | Where-Object {

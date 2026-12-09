@@ -406,6 +406,37 @@ Describe 'Loadout Phase A：靜態單元層（無 runtime 證明）' {
             }
         }
     }
+    # Scenario：Given sidecar 條件分支的生成鍵與受控執行，When 計算執行可解除原因，Then 只在缺檔已綁定且 sidecar 未載入時解除。
+    # Purpose：ambiguous_key_path 只對 scanner 證明的條件分支鍵解除；字面鍵與其他前提缺一不可。
+    It 'UnitT83_sidecar條件分支鍵 <Name>' -ForEach @(
+        @{Name='解除'; Change=$null; Pass=$true}
+        @{Name='未綁定環境'; Change='no-environment'; Pass=$false}
+        @{Name='缺檔路徑不符'; Change='other-absent'; Pass=$false}
+        @{Name='非條件分支鍵'; Change='literal-key'; Pass=$false}
+        @{Name='sidecar已載入'; Change='sidecar-loaded'; Pass=$false}
+    ) {
+        InModuleScope LocalizationCoverage -Parameters @{ Change = $Change; Pass = $Pass } {
+            $key = 'generate_translation(my_lid.common,nil,nil,lid)'
+            $reason = 'ambiguous_key_path: ' + $(if ($Change -ceq 'literal-key') { 'a.b' } else { $key })
+            $sidecar = 'Mod/scripts/mods/Mod/Mod_localization_zh-tw.lua'
+            $document = [ordered]@{ units = @(); zhTwSidecarPath = $sidecar; zhTwSidecarConditionalKeys = @($key) }
+            $coverage = [ordered]@{ blockedReasons = @($reason); blockedUnits = @() }
+            $absent = if ($Change -ceq 'other-absent') { './../mods/Mod/scripts/mods/Mod/Other_localization_zh-tw.lua' } else { './../mods/' + $sidecar }
+            $environment = if ($Change -ceq 'no-environment') { $null } else { [ordered]@{ locale = 'zh-tw'; absentFiles = @($absent) } }
+            $loaded = @('Mod/scripts/mods/Mod/Mod_lookup') + @(if ($Change -ceq 'sidecar-loaded') { 'Mod/scripts/mods/Mod/Mod_localization_zh-tw' })
+            $run = [ordered]@{ output = [ordered]@{ gameSource = [ordered]@{ files = @() }; loadedSideloads = $loaded } }
+            $resolved = @(Get-ExecutionResolvedReasons $document $coverage ([byte[]]@()) $run $false $environment) # When
+            if ($Pass) { $resolved | Should -Be @($reason) } else { $resolved.Count | Should -Be 0 } # Then
+        }
+    }
+    # Scenario：Given 實際 Loadout 形狀的 sidecar 分支，When 靜態掃描，Then 文件列出三個條件分支生成鍵。
+    # Purpose：解除規則依賴的鍵清單必須來自 scanner 的條件分支證明。
+    It 'UnitT84_條件分支生成鍵清單' {
+        $doc = Read-LoadoutStaticDocument (New-LoadoutReducedSource -Loader) # Given/When
+        @($doc['zhTwSidecarConditionalKeys'] | Sort-Object -CaseSensitive) | Should -Be @(Get-LoadoutConditionalKeys) # Then
+        $plain = Read-LoadoutStaticDocument (New-LoadoutReducedSource)
+        $plain.Contains('zhTwSidecarConditionalKeys') | Should -BeFalse
+    }
     # Scenario：Given 三類純字串 sidecar，When 經既有 sidecar parser，Then 僅有精確三鍵。
     # Purpose：以現有入口驗證封閉 lookup 映射，不宣稱已解析原包 datalookup 相依檔。
     It 'UnitT50_純資料sidecar僅映射精確三生成點' {

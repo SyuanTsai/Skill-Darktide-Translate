@@ -3793,6 +3793,10 @@ function Get-LuaLocalizationDocument {
             $document.zhTwSidecarLocaleBindingProven = $context.sidecarPath.localeBindingProven
             # Controlled execution may bind the native sidecar probe only for this exact loader shape.
             if ($context.sidecarPath.nativeLoaderProven) { $document.zhTwSidecarNativeLoaderProven = $true }
+            # Generated calls proven to sit inside the sidecar branch; with a host
+            # absence proof, execution may resolve their ambiguous key paths.
+            $conditionalKeys = @($numbered | Where-Object { $_['conditionalZhTwSidecar'] } | ForEach-Object { [string]$_.key })
+            if ($conditionalKeys.Count -gt 0) { $document.zhTwSidecarConditionalKeys = $conditionalKeys }
         }
         if ($context.gameLocalizedPassthroughPrefixes.Count -gt 0) {
             $document.gameLocalizedPassthroughPrefixes = @($context.gameLocalizedPassthroughPrefixes)
