@@ -46,6 +46,35 @@ function Test-ExecutionLocalePassthroughRow([string] $Key, $Row, $ConstructionRo
         [string]::Equals($arguments[0], $expectedArgument, [StringComparison]::Ordinal)
 }
 
+# Literal text runs of a supported value, in order; a call node ends a run.
+function Get-ExecutionLiteralRuns($Node) {
+    $runs = [Collections.Generic.List[string]]::new()
+    $current = [Text.StringBuilder]::new()
+    $stack = [Collections.Generic.Stack[object]]::new()
+    $stack.Push($Node)
+    while ($stack.Count -gt 0) {
+        $part = $stack.Pop()
+        if ($part -is [string]) { $null = $current.Append($part); continue }
+        if ($part.kind -ceq 'concat') { $stack.Push($part.parts[1]); $stack.Push($part.parts[0]); continue }
+        $runs.Add($current.ToString()); $null = $current.Clear()
+    }
+    $runs.Add($current.ToString())
+    @($runs)
+}
+
+# A language expression `<helper>("<literal>")` of a scanner-proven file-local
+# helper cannot be reconstructed statically. Its constructor-recorded value is
+# accepted only when it is a supported value and one literal run contains the
+# decoded, non-empty argument, which binds the value to that argument.
+function Test-ExecutionLocalHelperValue($Document, [string] $Expression, $Value) {
+    $helpers = @($Document['localTemplateHelpers'] | Where-Object { $_ })
+    if ($helpers.Count -eq 0 -or -not (Test-LocalizationExecutionSupportedValue $Value)) { return $false }
+    $argument = Get-LuaLocalHelperCallArgument $Expression $helpers
+    if ([string]::IsNullOrEmpty($argument)) { return $false }
+    $node = if ($Value -is [string]) { $Value } else { ConvertFrom-Json -InputObject $Value['$sym'] -AsHashtable -Depth 64 }
+    @(Get-ExecutionLiteralRuns $node | Where-Object { $_.Contains($argument, [StringComparison]::Ordinal) }).Count -gt 0
+}
+
 function Get-ExecutionRows($Document, $Run, [string] $Locale) {
     $rows = [Collections.Generic.Dictionary[string,object]]::new([StringComparer]::Ordinal)
     foreach ($section in @($Run.output.units, $Run.output.globalStrings)) {
@@ -107,6 +136,10 @@ function Get-ExecutionRows($Document, $Run, [string] $Locale) {
                 if ($gameSourceMode -or $symbolicConstruction -or $provenValue -is [Collections.IDictionary]) {
                     $literal = $provenValue
                 }
+            }
+            if (-not $gameSourceMode -and $symbolicConstruction -and $null -eq $literal -and
+                (Test-ExecutionLocalHelperValue $Document ([string]$expression.raw) $constructionRow['zh-tw'])) {
+                $literal = $constructionRow['zh-tw']
             }
             if (($gameSourceMode -or $symbolicConstruction) -and $null -eq $literal) { throw "execution_static_mismatch:$key" }
             if ($null -ne $literal -and ($null -eq $staticRow -or -not $staticRow.ContainsKey($language) -or

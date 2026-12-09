@@ -421,7 +421,17 @@ values, before module post-processing. Static units must match runtime paths
 and constructor-time English and Traditional Chinese. For either language,
 an expression containing `mod:localize` must be reconstructible as a symbolic
 value whose key and concatenation structure match the execution result; an
-unprovable or mismatched expression blocks execution evidence. English classification
+unprovable or mismatched expression blocks execution evidence. One narrow exception
+covers a call of a file-local helper with a single literal argument,
+`h("text")`. The scanner lists `h` in `localTemplateHelpers` only when it is
+declared exactly once by a top-level `local function h(p)` or
+`local h = function(p)` with one parameter, and every other occurrence is a
+direct call that is not a field, method, declaration or label. Outside pinned
+game-source mode, a symbolic constructor-recorded Traditional Chinese value of
+such a call is accepted as its static value only when it is a supported value
+(literal strings and the three localization calls) and one of its literal
+runs, delimited by call nodes, contains the decoded non-empty argument. Any
+other unprovable expression still yields `execution_static_mismatch:<key>`. English classification
 uses construction-time values. For an otherwise `NONE` unit with an OLD record,
 OLD and NEW final `zh-tw` must also match exactly (both absent counts as equal);
 a difference keeps the classification and adds the blocker

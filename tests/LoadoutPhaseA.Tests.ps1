@@ -339,6 +339,73 @@ Describe 'Loadout Phase A：靜態單元層（無 runtime 證明）' {
             }
         }
     }
+    # Scenario：Given 檔內單參數 helper 各種宣告與使用，When 靜態掃描，Then 只有唯一頂層宣告且只被直接呼叫者列入。
+    # Purpose：helper 值綁定的前提；重新賦值、遮蔽、非頂層、多參數或當值傳遞都不可列入。
+    It 'UnitT81_檔內helper證明 <Name>' -ForEach @(
+        @{Name='local函式值'; Prelude='local h = function(n) return n .. "!" end'; Expected='h'}
+        @{Name='local function'; Prelude='local function h(n) return n .. "!" end'; Expected='h'}
+        @{Name='重新賦值'; Prelude='local h = function(n) return n end h = function(n) return "x" end'; Expected=''}
+        @{Name='兩個參數'; Prelude='local h = function(n, m) return n end'; Expected=''}
+        @{Name='非頂層'; Prelude='do local h = function(n) return n end end'; Expected=''}
+        @{Name='重複宣告'; Prelude='local h = function(n) return n end local h = function(n) return "x" end'; Expected=''}
+        @{Name='當值傳遞'; Prelude='local h = function(n) return n end local g = h'; Expected=''}
+        @{Name='欄位同名'; Prelude='local h = function(n) return n end local t = {} t.h = 1'; Expected=''}
+        @{Name='欄位呼叫'; Prelude='local h = function(n) return n end local t = {} t.h("x")'; Expected=''}
+        @{Name='參數遮蔽'; Prelude='local h = function(n) return n end local f = function(h) return h end'; Expected='f'}
+    ) {
+        $source = $Prelude + "`nreturn { title = { en = h(`"Title`"), [`"zh-tw`"] = h(`"標題`") } }`n" # Given
+        $doc = Get-LuaLocalizationDocument -Bytes ([Text.Encoding]::UTF8.GetBytes($source)) -SourceId 'helper' -SyntaxCompilerForTest { 'valid' } # When
+        (@($doc['localTemplateHelpers'] | Where-Object { $_ }) -join ',') | Should -BeExactly $Expected # Then
+    }
+    # Scenario：Given helper 字面引數呼叫的符號建構值，When 比對靜態單元，Then 只在值綁定引數時接受。
+    # Purpose：靜態證不出 helper 值時，以建構記錄值綁定；每個負例只違反一個條件，仍為 mismatch。
+    It 'UnitT82_helper呼叫綁定建構值 <Name>' -ForEach @(
+        @{Name='綁定'; Change=$null; Pass=$true}
+        @{Name='helper未證明'; Change='no-helper'; Pass=$false}
+        @{Name='helper名不符'; Change='other-helper'; Pass=$false}
+        @{Name='非字面引數'; Change='identifier-arg'; Pass=$false}
+        @{Name='兩個引數'; Change='two-args'; Pass=$false}
+        @{Name='呼叫後再串接'; Change='concat-after'; Pass=$false}
+        @{Name='空引數'; Change='empty-arg'; Pass=$false}
+        @{Name='引數不在值中'; Change='other-arg'; Pass=$false}
+        @{Name='引數被呼叫切開'; Change='split-arg'; Pass=$false}
+        @{Name='不支援的呼叫'; Change='other-call'; Pass=$false}
+    ) {
+        InModuleScope LocalizationCoverage -Parameters @{ Change = $Change; Pass = $Pass } {
+            $argument = if ($Change -ceq 'empty-arg') { '' } else { '特殊天賦' }
+            $raw = switch ($Change) {
+                'other-helper' { 'g("特殊天賦")' }
+                'identifier-arg' { 'h(name)' }
+                'two-args' { 'h("特殊天賦", 1)' }
+                'concat-after' { 'h("特殊天賦") .. "x"' }
+                default { 'h("' + $argument + '")' }
+            }
+            $call = @{ kind = 'call'; name = $(if ($Change -ceq 'other-call') { 'Other' } else { 'Localize' }); args = @('loc_class_veteran_name') }
+            $text = if ($Change -ceq 'other-arg') { '其他天賦:' } else { $argument + ':' }
+            $symbol = if ($Change -ceq 'split-arg') {
+                @{ kind = 'concat'; parts = @('特殊', @{ kind = 'concat'; parts = @($call, '天賦') }) }
+            } else { @{ kind = 'concat'; parts = @($text, $call) } }
+            $zhTw = @{ '$sym' = ($symbol | ConvertTo-Json -Compress -Depth 10) }
+            $en = @{ '$sym' = (@{ kind = 'concat'; parts = @('Notable:', $call) } | ConvertTo-Json -Compress -Depth 10) }
+            $document = [ordered]@{
+                units = @([ordered]@{ unitId = 'u1'; containerPath = '$'; key = 'mod_description'; blockedReason = $null
+                    sourceExpression = [ordered]@{ raw = 'h("Notable")' }; zhTwExpression = [ordered]@{ raw = $raw } })
+            }
+            if ($Change -cne 'no-helper') { $document.localTemplateHelpers = @('h') }
+            $row = @{ en = $en; 'zh-tw' = $zhTw }
+            $run = [ordered]@{ output = [ordered]@{
+                units = @{ 'return/mod_description' = $row }; globalStrings = @{}
+                constructionUnits = @{ 'return/mod_description' = @{ en = $en; 'zh-tw' = $zhTw } }; constructionGlobalStrings = @{}
+                generatedKeyWrites = @(); gameSource = [ordered]@{ files = @() } } }
+            if ($Pass) {
+                $rows = Get-ExecutionRows $document $run 'zh-tw' # When
+                $rows.byId.Keys | Should -Be @('u1') # Then
+                $rows.constructionById['u1']['zh-tw']['$sym'] | Should -BeExactly $zhTw['$sym']
+            } else {
+                { Get-ExecutionRows $document $run 'zh-tw' } | Should -Throw 'execution_static_mismatch:return/mod_description'
+            }
+        }
+    }
     # Scenario：Given 三類純字串 sidecar，When 經既有 sidecar parser，Then 僅有精確三鍵。
     # Purpose：以現有入口驗證封閉 lookup 映射，不宣稱已解析原包 datalookup 相依檔。
     It 'UnitT50_純資料sidecar僅映射精確三生成點' {

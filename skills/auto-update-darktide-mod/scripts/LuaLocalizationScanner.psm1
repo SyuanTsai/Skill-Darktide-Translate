@@ -3797,6 +3797,8 @@ function Get-LuaLocalizationDocument {
         if ($context.gameLocalizedPassthroughPrefixes.Count -gt 0) {
             $document.gameLocalizedPassthroughPrefixes = @($context.gameLocalizedPassthroughPrefixes)
         }
+        $localHelpers = @(Get-LuaLocalTemplateHelpers $tokens)
+        if ($localHelpers.Count -gt 0) { $document.localTemplateHelpers = $localHelpers }
         # Inventory language fields independently of emitted units. A partial parse
         # must not conceal an unconsumed language table (including helper inputs).
         $uncovered = [Collections.Generic.List[object]]::new()
@@ -4210,6 +4212,56 @@ function ConvertTo-LuaExecutionAuditSource {
     ConvertTo-LuaAuditTokenRange $tokens 0 ($tokens.Count - 1) 0
 }
 
+# File-local single-parameter helpers. The name must be declared exactly once,
+# by a top-level `local function h(p)` or `local h = function(p)`, and every
+# other occurrence must be a direct call (`h(`) that is not a field, method,
+# declaration or label. Execution evidence may then bind a literal-argument call
+# of the helper to its constructor-recorded value.
+function Get-LuaLocalTemplateHelpers {
+    param([object[]] $Tokens)
+    $layout = Get-LuaStatementLayout $Tokens
+    $declarations = [Collections.Generic.Dictionary[string,int]]::new([StringComparer]::Ordinal)
+    $rejected = [Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
+    $text = { param($index) if ($index -ge 0 -and $index -lt $Tokens.Count) { [string]$Tokens[$index].text } else { '' } }
+    $isName = { param($index) $index -lt $Tokens.Count -and $Tokens[$index].type -ceq 'identifier' -and
+        -not $script:LuaObservationKeywords.Contains([string]$Tokens[$index].text) }
+    for ($i = 0; $i -lt $Tokens.Count; $i++) {
+        if ((& $text $i) -cne 'local') { continue }
+        $name = -1; $open = -1
+        if ((& $text ($i + 1)) -ceq 'function' -and (& $isName ($i + 2)) -and (& $text ($i + 3)) -ceq '(') { $name = $i + 2; $open = $i + 3 }
+        elseif ((& $isName ($i + 1)) -and (& $text ($i + 2)) -ceq '=' -and (& $text ($i + 3)) -ceq 'function' -and (& $text ($i + 4)) -ceq '(') { $name = $i + 1; $open = $i + 4 }
+        if ($name -lt 0) { continue }
+        $key = [string]$Tokens[$name].text
+        if ($declarations.ContainsKey($key) -or -not $layout.depths.ContainsKey($i) -or $layout.depths[$i] -ne 0 -or
+            -not (& $isName ($open + 1)) -or (& $text ($open + 2)) -cne ')') {
+            $null = $rejected.Add($key)
+        }
+        $declarations[$key] = $name
+    }
+    $result = [Collections.Generic.List[string]]::new()
+    foreach ($key in @($declarations.Keys | Sort-Object -CaseSensitive)) {
+        if ($rejected.Contains($key)) { continue }
+        $safe = $true
+        for ($i = 0; $i -lt $Tokens.Count -and $safe; $i++) {
+            if ($i -eq $declarations[$key] -or $Tokens[$i].type -cne 'identifier' -or [string]$Tokens[$i].text -cne $key) { continue }
+            $safe = (& $text ($i + 1)) -ceq '(' -and (& $text ($i - 1)) -cnotin @('.', ':', 'local', 'function', 'goto', '::')
+        }
+        if ($safe) { $result.Add($key) }
+    }
+    @($result)
+}
+
+# The decoded argument of `<helper>("<literal>")` for a listed helper, else null.
+function Get-LuaLocalHelperCallArgument {
+    param([string] $Expression, [string[]] $Helpers)
+    try {
+        $tokens = @(Get-LuaTokens $Expression)
+        if ($tokens.Count -ne 4 -or $tokens[0].type -cne 'identifier' -or [string]$tokens[0].text -cnotin @($Helpers) -or
+            $tokens[1].text -cne '(' -or $tokens[2].type -cne 'string' -or $tokens[3].text -cne ')') { return $null }
+        ConvertFrom-LuaKeyString -Literal ([string]$tokens[2].text) -RequireUtf8
+    } catch { $null }
+}
+
 function Get-LuaExecutionLiteral {
     param([string] $Expression)
     $tokens = @(Get-LuaTokens $Expression)
@@ -4507,4 +4559,4 @@ function Test-LuaModLocalizeCall {
     return $false
 }
 
-Export-ModuleMember -Function ConvertTo-LuaExecutionLengthSource, ConvertTo-LuaExecutionAuditSource, ConvertTo-LuaExecutionObservationSource, Get-LuaExecutionLiteral, Get-LuaExecutionProvenValue, Get-LuaExecutionSelfModIdentity, Find-LuaSymbolObservationToken, Test-LuaModLocalizeCall, Get-LuaLocalizationDocument, Test-LuaTableFieldAssignment, Test-LuaNonStringTokenSequence, ConvertFrom-LuaQuotedLiteral, Test-LuaLocalizationUnitInRootNamespace, Get-LuaMoodListKeys, Get-LuaJitInstallIntegrity, Assert-LuaJitIntegrity, Get-LuaJitScanIntegrityReason, Assert-LuaJitScanIntegrity
+Export-ModuleMember -Function ConvertTo-LuaExecutionLengthSource, Get-LuaLocalHelperCallArgument, ConvertTo-LuaExecutionAuditSource, ConvertTo-LuaExecutionObservationSource, Get-LuaExecutionLiteral, Get-LuaExecutionProvenValue, Get-LuaExecutionSelfModIdentity, Find-LuaSymbolObservationToken, Test-LuaModLocalizeCall, Get-LuaLocalizationDocument, Test-LuaTableFieldAssignment, Test-LuaNonStringTokenSequence, ConvertFrom-LuaQuotedLiteral, Test-LuaLocalizationUnitInRootNamespace, Get-LuaMoodListKeys, Get-LuaJitInstallIntegrity, Assert-LuaJitIntegrity, Get-LuaJitScanIntegrityReason, Assert-LuaJitScanIntegrity
