@@ -232,8 +232,9 @@ return {
         if ($Pass) {
             # 真實 driver 編碼：生成寫入路徑、僅 locale 欄位的符號值、空建構值。
             (@($run.output.generatedKeyWrites) -join ',') | Should -BeExactly 'return/game_class_name_veteran,return/game_class_name_zealot'
-            ($run.output.units['return/game_class_name_veteran'] | ConvertTo-Json -Depth 10 -Compress) |
-                Should -BeExactly '{"zh-tw":{"$sym":{"kind":"call","name":"Localize","args":["loc_class_veteran_name"]}}}'
+            (@($run.output.units['return/game_class_name_veteran'].Keys) -join ',') | Should -BeExactly 'zh-tw'
+            $run.output.units['return/game_class_name_veteran']['zh-tw']['$sym'] |
+                Should -BeExactly '{"kind":"call","name":"Localize","args":["loc_class_veteran_name"]}'
             ($run.output.constructionUnits['return/game_class_name_veteran'] | ConvertTo-Json -Depth 10 -Compress) | Should -BeExactly '{}'
         }
         InModuleScope LocalizationCoverage -Parameters @{ Run = $run; Pass = $Pass } {

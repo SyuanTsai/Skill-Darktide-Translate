@@ -312,7 +312,7 @@ Describe 'Loadout Phase A：靜態單元層（無 runtime 證明）' {
             $symbol = @{ kind = 'call'; name = 'Localize'; args = @('loc_class_veteran_name') }
             if ($Change -ceq 'mod-localize') { $symbol.name = 'mod:localize' }
             if ($Change -ceq 'argument') { $symbol.args = @('loc_class_zealot_name') }
-            $value = if ($Change -ceq 'string') { 'Veteran' } else { @{ '$sym' = $symbol } }
+            $value = if ($Change -ceq 'string') { 'Veteran' } else { @{ '$sym' = ($symbol | ConvertTo-Json -Compress) } }
             $row = @{ $language = $value }
             if ($Change -ceq 'extra-en') { $row.en = 'Veteran' }
             $construction = if ($Change -ceq 'construction') { @{ en = 'x' } } else { @{} }
@@ -328,8 +328,7 @@ Describe 'Loadout Phase A：靜態單元層（無 runtime 證明）' {
                 constructionGlobalStrings = @{}
                 generatedKeyWrites = @(if ($Change -cne 'not-generated') { $path })
                 gameSource = [ordered]@{ files = @() } } }
-            # 與 host 相同：driver 輸出經 ConvertFrom-Json -AsHashtable 解析。
-            $run = $run | ConvertTo-Json -Depth 20 | ConvertFrom-Json -AsHashtable
+            # 與 host 相同：符號值是 driver 的 JSON 文字。
             if ($Pass) {
                 $rows = Get-ExecutionRows $document $run $Locale # When
                 @($rows.passthrough.Keys) | Should -Be @($path) # Then

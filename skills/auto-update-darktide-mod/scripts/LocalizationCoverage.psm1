@@ -35,7 +35,9 @@ function Test-ExecutionLocalePassthroughRow([string] $Key, $Row, $ConstructionRo
     if ($null -ne $ConstructionRow -and ($ConstructionRow -isnot [Collections.IDictionary] -or $ConstructionRow.Count -ne 0)) { return $false }
     $value = $Row[$Locale]
     if ($value -isnot [Collections.IDictionary] -or $value.Count -ne 1 -or -not (Test-LocalizationExecutionMapContains $value '$sym')) { return $false }
-    $symbol = $value['$sym']
+    # The host decodes a symbolic value as its canonical driver JSON text.
+    if ($value['$sym'] -isnot [string]) { return $false }
+    try { $symbol = ConvertFrom-Json -AsHashtable -InputObject $value['$sym'] } catch { return $false }
     if ($symbol -isnot [Collections.IDictionary] -or $symbol.Count -ne 3 -or
         -not [string]::Equals([string]$symbol['kind'], 'call', [StringComparison]::Ordinal) -or
         -not [string]::Equals([string]$symbol['name'], 'Localize', [StringComparison]::Ordinal)) { return $false }
