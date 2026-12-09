@@ -261,7 +261,7 @@ Describe 'Markers runtime rules' -Tag 'RuntimeWorkset' {
             $templates.apply_color_to_text.text + "`n" + $templates.apply_colours.text + "`napply_colours()`nreturn loc`n"
         $run = Invoke-LuaLocalizationExecution -Bytes ([Text.Encoding]::UTF8.GetBytes($source)) -LuaJitPath $LuaJitPath -LuaJitReceiptPath $LuaJitReceiptPath -SettingTemplates @('apply_colours')
         $run.succeeded | Should -BeFalse
-        Get-RunFailure $run | Should -BeExactly 'execution_nondeterministic:raw.units.return/{#color(1,0,0)}Gold{#reset()}'
+        Get-RunFailure $run | Should -BeExactly 'execution_nondeterministic:raw.constructionUnits.return/{#color(1,0,0)}Gold{#reset()}'
     }
 
     # Scenario: Given calls recorded inside a pairs() loop over many string keys, When the pinned LuaJIT runs it in separate processes, Then the run is deterministic and the calls are a sorted multiset.

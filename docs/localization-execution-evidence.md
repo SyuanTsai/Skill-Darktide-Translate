@@ -843,7 +843,12 @@ unit the scanner located through a proven literal pairs loop (Markers
   the binding's string `prefix` followed by its non-empty `sourceKey`.
 - The key is one static unit, not a duplicate group.
 
-The loop write is then the unit's own write. The observed row is still
+The loop write is then the unit's own write, and the row is recorded as
+loop-located for that side. The game-source generated-pair check, which
+otherwise raises `execution_unit_without_static_location:<row>` for every
+generated write that a static unit located, skips exactly the loop-located rows
+of the same side; any other located generated write still raises it. Outside
+game-source mode no row is loop-located. The observed row is still
 compared with the static source row under the existing `en` and `zh-tw`
 checks, so a row the loop did not copy unchanged (a game name, a replaced
 table) raises `execution_static_mismatch:<key>`. Shared source tables keep the

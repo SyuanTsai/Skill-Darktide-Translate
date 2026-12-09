@@ -90,4 +90,34 @@ Describe 'Literal pairs loop units in game-source execution (Markers category to
         $unit.blockedReason = 'x'
         (& (Get-Module LocalizationCoverage) { param($u) Test-ExecutionLiteralPairsLoopUnit $u $null } $unit) | Should -BeFalse
     }
+    # Scenario: Given a generated write located by a proven literal pairs loop unit, When the OLD/NEW generated pair is checked, Then it is not a missing static location.
+    # Purpose: the pair check accepts only loop-located rows; any other located generated write still blocks.
+    It 'UnitT7496_generated pair skips loop-located rows <Name>' -ForEach @(
+        @{Name='loop-located on both sides'; Edit='none'; Failure=$null}
+        @{Name='NEW row not loop-located'; Edit='newNotLoop'; Failure='*execution_unit_without_static_location:return/tab_x*'}
+        @{Name='OLD row not loop-located'; Edit='oldNotLoop'; Failure='*execution_unit_without_static_location:return/tab_x*'}
+        @{Name='another located generated write'; Edit='otherWrite'; Failure='*execution_unit_without_static_location:return/a*'}
+    ) {
+        $document = Read-PairsDocument ''
+        $old = Invoke-Rows $document 'return/tab_x' @{ en = 'X'; 'zh-tw' = '乙' } @('return/tab_x')
+        $new = Invoke-Rows $document 'return/tab_x' @{ en = 'X'; 'zh-tw' = '乙' } @('return/tab_x')
+        $old.loopLocated.Contains('return/tab_x') | Should -BeTrue
+        switch ($Edit) {
+            'newNotLoop' { $new.loopLocated.Clear() }
+            'oldNotLoop' { $old.loopLocated.Clear() }
+            'otherWrite' { $null = $new.generatedWrites.Add('return/a') }
+        }
+        $module = Get-Module LocalizationCoverage
+        $check = { & $module { param($o, $n) Assert-GeneratedExecutionPair $o $n } $old $new }
+        if ($null -eq $Failure) { $check | Should -Not -Throw } else { $check | Should -Throw $Failure }
+    }
+
+    # Scenario: Given a generated write located by a static unit outside game-source mode, When rows are built, Then it is not loop-located.
+    # Purpose: the skip exists only where the game-source literal pairs rule matched the unit.
+    It 'UnitT7496_no loop location outside game source' {
+        $document = Read-PairsDocument ''
+        $rows = Invoke-Rows $document 'return/tab_x' @{ en = 'X'; 'zh-tw' = '乙' } @('return/tab_x') -NoGameSource
+        $rows.loopLocated.Count | Should -Be 0
+    }
+
 }

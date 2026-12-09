@@ -259,6 +259,7 @@ function Get-ExecutionRows($Document, $Run, [string] $Locale) {
     $byId = [Collections.Generic.Dictionary[string,object]]::new([StringComparer]::Ordinal)
     $constructionById = [Collections.Generic.Dictionary[string,object]]::new([StringComparer]::Ordinal)
     $located = [Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
+    $loopLocated = [Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
     $duplicateGroups = Get-ExecutionDuplicateGroups $Document $Run
     $duplicateMatches = [Collections.Generic.Dictionary[string,object]]::new([StringComparer]::Ordinal)
     foreach ($unit in $Document.units) {
@@ -283,8 +284,10 @@ function Get-ExecutionRows($Document, $Run, [string] $Locale) {
         $symbolicZhTw = ($row.ContainsKey('zh-tw') -and $row['zh-tw'] -is [Collections.IDictionary]) -or
             ($null -ne $constructionRow -and $constructionRow.ContainsKey('zh-tw') -and $constructionRow['zh-tw'] -is [Collections.IDictionary])
         $comparisonRow = if ($gameSourceMode -or $symbolicZhTw) { $constructionRow } else { $row }
-        if ($gameSourceMode -and $generatedWrites.Contains($key) -and -not (Test-ExecutionLiteralPairsLoopUnit $unit $group)) {
-            throw "execution_unit_without_static_location:$key"
+        if ($gameSourceMode -and $generatedWrites.Contains($key)) {
+            if (-not (Test-ExecutionLiteralPairsLoopUnit $unit $group)) { throw "execution_unit_without_static_location:$key" }
+            # The loop write is this unit's own write; the generated-pair check skips it.
+            $null = $loopLocated.Add($key)
         }
         # A duplicate occurrence that does not match the observed row is a
         # replaced (dead) constructor entry, not a mismatch by itself.
@@ -374,7 +377,7 @@ function Get-ExecutionRows($Document, $Run, [string] $Locale) {
     }
     Assert-ExecutionSettingRows $Document $rows $construction
     [ordered]@{ rows=$rows; byId=$byId; constructionById=$constructionById; generated=$generated; generatedWrites=$generatedWrites
-        passthrough=$passthrough; gameSource=$Run.output.gameSource; duplicateGroups=@($duplicateGroups.Values) }
+        loopLocated=$loopLocated; passthrough=$passthrough; gameSource=$Run.output.gameSource; duplicateGroups=@($duplicateGroups.Values) }
 }
 
 # Keep one unit per proven duplicate key: the effective (observed) occurrence,
@@ -580,14 +583,15 @@ function Assert-LocalizationExecutionGeneratedPair($Expected, $Actual, [string] 
 }
 
 function Assert-GeneratedExecutionPair($OldInfo, $NewInfo) {
-    foreach ($path in $OldInfo.generatedWrites) {
-        if ($OldInfo.rows.ContainsKey($path) -and -not $OldInfo.generated.ContainsKey($path)) {
-            throw "execution_unit_without_static_location:$path"
-        }
-    }
-    foreach ($path in $NewInfo.generatedWrites) {
-        if ($NewInfo.rows.ContainsKey($path) -and -not $NewInfo.generated.ContainsKey($path)) {
-            throw "execution_unit_without_static_location:$path"
+    # A generated write located by a static unit fails, unless Get-ExecutionRows
+    # matched it to a proven literal pairs loop unit on that side.
+    foreach ($info in @($OldInfo, $NewInfo)) {
+        $loop = if ($info -is [Collections.IDictionary] -and $info.Contains('loopLocated')) { $info.loopLocated } else { $null }
+        foreach ($path in $info.generatedWrites) {
+            if ($info.rows.ContainsKey($path) -and -not $info.generated.ContainsKey($path) -and
+                -not ($null -ne $loop -and $loop.Contains([string]$path))) {
+                throw "execution_unit_without_static_location:$path"
+            }
         }
     }
     Assert-LocalizationExecutionGeneratedPair $OldInfo.generated $NewInfo.generated 'OLD/NEW'
