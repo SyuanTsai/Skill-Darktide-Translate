@@ -701,7 +701,34 @@ function Test-ExecutionGeneratedReferenceKey($Document, [string] $Key) {
     $true
 }
 
-function Get-ExecutionResolvedReasons($Document, $Coverage, [byte[]] $Bytes, $Run, [bool] $GeneratedPairVerified, $Environment) {
+# Game-source mode: unproven source fields of root rows the execution
+# comparison matched. Get-ExecutionRows requires a proven value for every `en`
+# and `zh-tw` expression of a matched unit (a literal, a proven call, a constant
+# table or mod field reference, or the setting-derived pizazz call) equal to the
+# observed construction row. Other language fields are never workset inputs or
+# outputs; they must be observed as supported values in the final row.
+function Test-ExecutionProvenRootFields($Document, $Run, $Rows) {
+    if ($null -eq $Rows -or $null -eq $Rows.byId) { return $false }
+    $gaps = @(Get-ExecutionUnresolvedGaps $Document)
+    if ($gaps.Count -eq 0) { return $false }
+    foreach ($gap in $gaps) {
+        if ([string]$gap.reason -cnotin @('unproven_source_field', 'unproven_language_expression') -or
+            [string]$gap.keyPath -cnotmatch '\A\$\.([A-Za-z_][A-Za-z0-9_]*)(?:\.([A-Za-z][A-Za-z0-9_-]*))?\z') { return $false }
+        $key = $Matches[1]
+        $language = $Matches[2]
+        $units = @($Document.units | Where-Object { [string]$_.containerPath -ceq '$' -and [string]::Equals([string]$_.key, $key, [StringComparison]::Ordinal) })
+        if ($units.Count -ne 1 -or $units[0].blockedReason -or -not $Rows.byId.ContainsKey([string]$units[0].unitId)) { return $false }
+        if (-not $language -or $language -cin @('en', 'zh-tw')) { continue }
+        $rowKey = 'return/' + $key
+        if (-not (Test-LocalizationExecutionMapContains $Run.output.units $rowKey)) { return $false }
+        $final = $Run.output.units[$rowKey]
+        if (-not (Test-LocalizationExecutionMapContains $final $language) -or
+            -not (Test-LocalizationExecutionSupportedValue $final[$language])) { return $false }
+    }
+    $true
+}
+
+function Get-ExecutionResolvedReasons($Document, $Coverage, [byte[]] $Bytes, $Run, [bool] $GeneratedPairVerified, $Environment, $Rows = $null) {
     $resolved = [Collections.Generic.List[string]]::new()
     $gameSourceMode = @($Run.output.gameSource.files).Count -gt 0
     $generatedDetails = @('unsupported_generated_localization_key','localization_accumulator_reference_unproven','accumulator_statement_unproven')
@@ -723,7 +750,8 @@ function Get-ExecutionResolvedReasons($Document, $Coverage, [byte[]] $Bytes, $Ru
             continue
         }
         if ($code -ceq 'unproven_source_fields') {
-            if (Test-ExecutionUnprovenFieldsObserved $Document $Run) { $resolved.Add([string]$reason) }
+            if ((Test-ExecutionUnprovenFieldsObserved $Document $Run) -or
+                ($gameSourceMode -and (Test-ExecutionProvenRootFields $Document $Run $Rows))) { $resolved.Add([string]$reason) }
             continue
         }
         if ($code -ceq 'mixed_io_dofile_loader') {
@@ -960,7 +988,7 @@ function Set-LocalizationExecutionPair {
         $evidence[1].coverage = Get-LocalizationSourceCoverage $New $DynamicList $Old
     }
     foreach ($item in $evidence) {
-        $resolved = Get-ExecutionResolvedReasons $item.document $item.coverage $item.bytes $item.run $generatedPairVerified $item.environment
+        $resolved = Get-ExecutionResolvedReasons $item.document $item.coverage $item.bytes $item.run $generatedPairVerified $item.environment $item.rows
         $item.document.executionProof = [ordered]@{
             driverSha256=$item.run.driverSha256; outputSha256=$item.run.outputSha256; luajitIntegrity=$item.run.luajitIntegrity
             gameSource=$item.rows.gameSource; resolvedReasons=$resolved
@@ -1138,7 +1166,7 @@ function Assert-LocalizationExecutionOutput {
     catch { throw ('execution_survival_failed:' + $_.Exception.Message) }
     $actual = Get-LocalizationSourceCoverage $Output $DynamicList $New
     if ($Output['unlocatedGlobalRegistration']) { throw 'execution_survival_failed:unlocated_field' }
-    $resolved = Get-ExecutionResolvedReasons $Output $actual $Bytes $run $true $environment
+    $resolved = Get-ExecutionResolvedReasons $Output $actual $Bytes $run $true $environment $rows
     if (@($run.gameSource.files).Count -gt 0 -and
         @($resolved | Where-Object { $_.StartsWith('unproven_localization_units:', [StringComparison]::Ordinal) }).Count -gt 0) {
         $Output.units = @($Output.units | Where-Object {

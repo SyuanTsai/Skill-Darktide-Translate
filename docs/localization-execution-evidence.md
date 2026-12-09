@@ -852,6 +852,21 @@ path as absent, every remaining unit with that key must itself carry
 driver's probe then returns nil, so the branch never runs. Literal keys with
 path punctuation keep the blocker.
 
+In game-source mode `unproven_source_fields` is also resolved for root rows
+that the execution comparison matched (Markers `mod_name`, `mod_name_boring`,
+`mod_name_pizazz` and `mod_description`). All of these must hold:
+- At least one gap remains after duplicate groups are removed. Every remaining
+  gap is `unproven_source_field` or `unproven_language_expression`, and its key
+  path is `$.<key>` or `$.<key>.<language>`, with an identifier key.
+- Exactly one root unit has that key. It is not blocked, and the execution
+  comparison matched it, so its `en` and `zh-tw` values each had a proven value
+  (literal, proven call, constant table or mod field reference, or the
+  setting-derived pizazz call) equal to the observed construction row.
+- For any other language (such as `ru` or `zh-cn`), which the workset never
+  reads or writes, the final row holds a supported value for that language.
+
+Any other gap keeps the blocker.
+
 `ambiguous_key_path` is also resolved for a placeholder name. The scanner
 names an unproven accumulator reference by its source context, such as
 `b)loc[key]` for a Markers template write. That name only looks like a key path.
