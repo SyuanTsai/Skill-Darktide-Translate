@@ -324,9 +324,66 @@ end
     }
 
     # Scenario: OLD and NEW disagree on the zh-tw of a source table shared by two fixed-prefix outputs.
-    # Purpose: Keep the shared-span restore fail-closed so OLD zh-tw is neither dropped nor written twice.
-    It 'InterP51_SharedPrefixRestoreStaysBlocked' {
+    # Purpose: Restore OLD zh-tw with one write to the shared field when every output of the table restores the same literal.
+    It 'InterP51_SharedPrefixRestoreWritesOnce' {
         $repository = Join-Path $TestDrive 'markers-shared'
+        $oldMod = Join-Path $repository 'mods/markers_aio'
+        $run = Join-Path $repository 'runs/markers'
+        $staging = Join-Path $run 'staging/localization-workset-input/markers_aio'
+        $artifacts = Join-Path $run 'review-artifacts'
+        New-Item -ItemType Directory -Path $oldMod, $staging, $artifacts -Force | Out-Null
+        & git -C $repository init --quiet
+        & git -C $repository config user.name 'Workset Fixture'
+        & git -C $repository config user.email 'workset-fixture@example.invalid'
+        & git -C $repository config core.autocrlf false
+        $newFile = Join-Path $staging 'markers_aio_localization.lua'
+        $rawArtifact = Join-Path $artifacts 'new.lua'
+        $worksetPath = Join-Path $artifacts 'localization-workset.json'
+        [IO.File]::WriteAllText((Join-Path $oldMod 'markers_aio_localization.lua'), (Get-TestMarkersFixture old), [Text.UTF8Encoding]::new($false))
+        [IO.File]::WriteAllText($newFile, (Get-TestMarkersFixture new), [Text.UTF8Encoding]::new($false))
+        Copy-Item -LiteralPath $newFile -Destination $rawArtifact
+        Add-TestTranslationRules -RepositoryRoot $repository
+        & git -C $repository add -- mods
+        & git -C $repository commit -m fixture --quiet
+        $base = (& git -C $repository rev-parse HEAD).Trim()
+        $generationArgs = @{
+            RepositoryRoot = $repository; BaseOid = $base; ModRelativePath = 'mods/markers_aio'
+            StagingModPath = $staging; OutputPath = $worksetPath; PassThru = $true
+        }
+
+        $result = & (Join-Path $scriptRoot 'New-LocalizationWorkset.ps1') @generationArgs
+
+        $result.status | Should -BeExactly 'ready'
+        $workset = Get-Content -LiteralPath $worksetPath -Raw | ConvertFrom-Json -AsHashtable
+        $stimm = @($workset.units | Where-Object key -CLike 'proximity*_stimm')
+        $stimm.Count | Should -Be 2
+        $stimm.action | Should -Be @('RESTORE_OLD_ZH_TW', 'RESTORE_OLD_ZH_TW')
+        $stimm.old.zhTwExpression.raw | Should -Be @('"興奮劑"', '"興奮劑"')
+        foreach ($unit in @($workset.units | Where-Object action -CEQ 'AI_REQUIRED')) { $unit.reviewStatus = 'preserved' }
+        $workset | ConvertTo-Json -Depth 40 | Set-Content -LiteralPath $worksetPath
+
+        $applied = & (Join-Path $scriptRoot 'Apply-LocalizationWorkset.ps1') -WorksetPath $worksetPath -PassThru
+
+        $applied.editCount | Should -Be 2
+        $receiptArgs = @{
+            WorksetPath = $worksetPath; NewPath = $rawArtifact; MergedPath = $newFile; RepositoryRoot = $repository
+            ExpectedBaseOid = $base; ExpectedModRelativePath = 'mods/markers_aio'; PassThru = $true
+        }
+        (& (Join-Path $scriptRoot 'Test-LocalizationWorksetReceipt.ps1') @receiptArgs).result | Should -BeExactly 'passed'
+        $output = Get-LuaLocalizationDocument -Path $newFile -SourceId 'literal-pairs'
+        foreach ($key in @('proximity_stimm', 'proximity_type_stimm')) {
+            (Get-TestOpenUnit $output $key).zhTwExpression.raw | Should -BeExactly '"興奮劑"'
+        }
+        ([regex]::Matches([IO.File]::ReadAllText($newFile), '興奮劑')).Count | Should -Be 1
+    }
+
+    # Scenario: The shared stimm table cannot be restored as one consistent literal.
+    # Purpose: Keep both outputs blocked and leave the NEW bytes untouched.
+    It 'InterP52_SharedPrefixRestoreStaysBlocked: <Case>' -ForEach @(
+        @{ Case = 'OLD zh-tw is not a plain literal'; From = '["zh-tw"] = "興奮劑"'; To = '["zh-tw"] = "興奮" .. "劑"' }
+        @{ Case = 'OLD source differs'; From = "`ten = `"Stimm`","; To = "`ten = `"Stimms`"," }
+    ) {
+        $repository = Join-Path $TestDrive ('markers-shared-' + [guid]::NewGuid().ToString('N'))
         $oldMod = Join-Path $repository 'mods/markers_aio'
         $staging = Join-Path $repository 'runs/markers/staging/localization-workset-input/markers_aio'
         $worksetPath = Join-Path $repository 'runs/markers/review-artifacts/localization-workset.json'
@@ -336,7 +393,9 @@ end
         & git -C $repository config user.email 'workset-fixture@example.invalid'
         & git -C $repository config core.autocrlf false
         $newFile = Join-Path $staging 'markers_aio_localization.lua'
-        [IO.File]::WriteAllText((Join-Path $oldMod 'markers_aio_localization.lua'), (Get-TestMarkersFixture old), [Text.UTF8Encoding]::new($false))
+        $oldText = Get-TestMarkersFixture old
+        $oldText.Contains($From) | Should -BeTrue
+        [IO.File]::WriteAllText((Join-Path $oldMod 'markers_aio_localization.lua'), $oldText.Replace($From, $To), [Text.UTF8Encoding]::new($false))
         [IO.File]::WriteAllText($newFile, (Get-TestMarkersFixture new), [Text.UTF8Encoding]::new($false))
         $before = (Get-FileHash -LiteralPath $newFile).Hash
         Add-TestTranslationRules -RepositoryRoot $repository
@@ -350,12 +409,10 @@ end
 
         $result = & (Join-Path $scriptRoot 'New-LocalizationWorkset.ps1') @generationArgs
 
-        $result.status | Should -BeExactly 'blocked'
         $workset = Get-Content -LiteralPath $worksetPath -Raw | ConvertFrom-Json -AsHashtable
         $stimm = @($workset.units | Where-Object key -CLike 'proximity*_stimm')
         $stimm.Count | Should -Be 2
-        $stimm.blockedReason | Should -Be @('generated_shared_translation_span_requires_review', 'generated_shared_translation_span_requires_review')
-        $stimm.old.zhTwExpression.raw | Should -Be @('"興奮劑"', '"興奮劑"')
+        @($stimm | Where-Object action -CEQ 'RESTORE_OLD_ZH_TW').Count | Should -Be 0
         { & (Join-Path $scriptRoot 'Apply-LocalizationWorkset.ps1') -WorksetPath $worksetPath -PassThru } | Should -Throw
         (Get-FileHash -LiteralPath $newFile).Hash | Should -BeExactly $before
     }

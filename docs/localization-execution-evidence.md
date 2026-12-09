@@ -816,7 +816,29 @@ The loop write is then the unit's own write. The observed row is still
 compared with the static source row under the existing `en` and `zh-tw`
 checks, so a row the loop did not copy unchanged (a game name, a replaced
 table) raises `execution_static_mismatch:<key>`. Shared source tables keep the
-existing workset decision `generated_shared_translation_span_requires_review`.
+workset decision `generated_shared_translation_span_requires_review` unless
+the shared literal restore below holds.
+
+### Shared literal pairs restore
+
+A literal pairs loop can assign one source table to several outputs (Markers
+`proximity_<key>` and `proximity_type_<key>`). Restoring OLD zh-tw there is one
+write to the shared `zh-tw` field, so `RESTORE_OLD_ZH_TW` is allowed on such a
+shared table when all of these hold:
+- For each output: the OLD and NEW units are not blocked, both have a zh-tw
+  expression, the NEW binding is `literal-pairs-loop` and equals the OLD
+  binding, the OLD and NEW source expressions are byte-equal, and the NEW
+  zh-tw field lies inside the NEW table braces.
+- The OLD zh-tw expression is one plain double-quoted string literal.
+- Every parsed NEW unit with the same table open byte is reviewed as
+  `RESTORE_OLD_ZH_TW` under the rule above, restores the same OLD raw literal,
+  and reads the same zh-tw byte range; the reviewed group has exactly as many
+  entries as the parsed table outputs.
+
+Otherwise every output of the group is blocked with
+`generated_shared_translation_span_requires_review` when the workset is built,
+and apply refuses the plan. Apply writes the shared field once and records the
+restored value as the expected zh-tw of every output.
 
 Every remaining runtime unit must be a generated write observed by the audit
 recorder, with no collision against a static unit. Raw NEW and OUTPUT use the

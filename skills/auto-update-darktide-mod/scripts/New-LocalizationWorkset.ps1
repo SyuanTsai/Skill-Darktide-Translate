@@ -591,6 +591,11 @@ foreach ($newUnit in @($newDocument.units)) {
     }
     $records.Add($record)
 }
+$sharedRestoreViolations = Get-LocalizationWorksetSharedLiteralRestoreViolations -ParsedUnits @($newDocument.units) -ReviewedUnits @($records)
+foreach ($record in $records) {
+    if (-not $sharedRestoreViolations.Contains([string]$record.unitId)) { continue }
+    $record.changeType = 'blocked'; $record.action = 'BLOCKED'; $record.blockedReason = 'generated_shared_translation_span_requires_review'
+}
 foreach ($oldUnit in @($oldDocument.units)) {
     if (-not $newById.ContainsKey([string]$oldUnit.unitId)) {
         $record = New-UnitRecord -OldUnit $oldUnit -NewUnit $null

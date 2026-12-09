@@ -654,12 +654,61 @@ function Test-LocalizationWorksetNumericRestore {
     [string]$OldUnit.zhTwExpression.raw -cmatch ("\A" + $prefix + '[ \t]*\.\.[ \t]*tostring\([ \t]*' + $parameter + '[ \t]*\)\z')
 }
 
+function Test-LocalizationWorksetSharedLiteralRestore {
+    param([Collections.IDictionary] $OldUnit, [Collections.IDictionary] $NewUnit)
+
+    # A literal pairs loop can assign one source table to several outputs.
+    # Restoring OLD zh-tw there is one write to the shared `zh-tw` field.
+    if ($null -eq $OldUnit -or $null -eq $NewUnit -or $OldUnit['blockedReason'] -or $NewUnit['blockedReason'] -or
+        $null -eq $OldUnit['zhTwExpression'] -or $null -eq $NewUnit['zhTwExpression'] -or
+        $null -eq $OldUnit['generatedBinding'] -or $null -eq $NewUnit['generatedBinding'] -or
+        -not [string]::Equals([string]$NewUnit.generatedBinding.kind, 'literal-pairs-loop') -or
+        -not [string]::Equals((ConvertTo-Json -InputObject $OldUnit.generatedBinding -Compress), (ConvertTo-Json -InputObject $NewUnit.generatedBinding -Compress)) -or
+        -not [string]::Equals([string]$OldUnit.sourceExpression.raw, [string]$NewUnit.sourceExpression.raw, [StringComparison]::Ordinal) -or
+        $null -eq $NewUnit['tableOpenByte'] -or $null -eq $NewUnit['tableCloseByte'] -or
+        $null -eq $NewUnit.zhTwExpression['fieldStartByte'] -or $null -eq $NewUnit.zhTwExpression['fieldLengthByte']) { return $false }
+    $fieldStart = [long]$NewUnit.zhTwExpression.fieldStartByte
+    $fieldEnd = $fieldStart + [long]$NewUnit.zhTwExpression.fieldLengthByte
+    if ($fieldStart -le [long]$NewUnit.tableOpenByte -or $fieldEnd -gt [long]$NewUnit.tableCloseByte) { return $false }
+    [string]$OldUnit.zhTwExpression.raw -cmatch '\A"(?:[^"\\\p{Cc}]|\\["\\nrt])*"\z'
+}
+
+function Get-LocalizationWorksetSharedLiteralRestoreViolations {
+    param([object[]] $ParsedUnits, [object[]] $ReviewedUnits)
+
+    $violations = [Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
+    $restorations = @($ReviewedUnits | Where-Object {
+        [string]::Equals([string]$_.action, 'RESTORE_OLD_ZH_TW') -and (Test-LocalizationWorksetSharedLiteralRestore $_.old $_.new)
+    })
+    if ($restorations.Count -eq 0) { return ,$violations }
+    $byId = [Collections.Generic.Dictionary[string, object]]::new([StringComparer]::Ordinal)
+    foreach ($entry in $ReviewedUnits) { $byId[[string]$entry.unitId] = $entry }
+    foreach ($group in @($restorations | Group-Object { [long]$_.new.tableOpenByte })) {
+        $first = $group.Group[0]
+        $parsed = @($ParsedUnits | Where-Object { $null -ne $_.tableOpenByte -and [long]$_.tableOpenByte -eq [long]$group.Name })
+        $valid = $parsed.Count -eq $group.Count
+        foreach ($unit in $parsed) {
+            $review = if ($byId.ContainsKey([string]$unit.unitId)) { $byId[[string]$unit.unitId] }
+            if ($null -eq $review -or -not [string]::Equals([string]$review.action, 'RESTORE_OLD_ZH_TW') -or
+                -not (Test-LocalizationWorksetSharedLiteralRestore $review.old $unit) -or
+                -not [string]::Equals([string]$review.old.zhTwExpression.raw, [string]$first.old.zhTwExpression.raw, [StringComparison]::Ordinal) -or
+                [long]$unit.zhTwExpression.startByte -ne [long]$first.new.zhTwExpression.startByte -or
+                [long]$unit.zhTwExpression.lengthByte -ne [long]$first.new.zhTwExpression.lengthByte) { $valid = $false }
+        }
+        if (-not $valid) { foreach ($entry in $group.Group) { $null = $violations.Add([string]$entry.unitId) } }
+    }
+    ,$violations
+}
+
 function Assert-LocalizationWorksetSharedRestorationCoverage {
     param([object[]] $ParsedUnits, [object[]] $ReviewedUnits)
 
     $restorations = @($ReviewedUnits | Where-Object {
         [string]::Equals($_.action, 'RESTORE_OLD_ZH_TW') -and (Test-LocalizationWorksetNumericRestore $_.old $_.new)
     })
+    if ((Get-LocalizationWorksetSharedLiteralRestoreViolations -ParsedUnits $ParsedUnits -ReviewedUnits $ReviewedUnits).Count -ne 0) {
+        throw 'Shared literal localization requires the same original zh-tw restore for every output of the table.'
+    }
     if ($restorations.Count -eq 0) { return }
     $byId = [Collections.Generic.Dictionary[string, object]]::new([StringComparer]::Ordinal)
     foreach ($entry in $ReviewedUnits) {
@@ -744,7 +793,8 @@ function Get-LocalizationWorksetWriteBlockReason {
     }
     if ($isLiteralOverlay) { return 'generated_literal_overlay_write_unproven' }
     if ($SharedNewTable) {
-        if ([string]::Equals($Action, 'RESTORE_OLD_ZH_TW') -and (Test-LocalizationWorksetNumericRestore $OldUnit $NewUnit)) { return }
+        if ([string]::Equals($Action, 'RESTORE_OLD_ZH_TW') -and
+            ((Test-LocalizationWorksetNumericRestore $OldUnit $NewUnit) -or (Test-LocalizationWorksetSharedLiteralRestore $OldUnit $NewUnit))) { return }
         return $sharedReason
     }
 }
@@ -1622,6 +1672,7 @@ function Get-LocalizationWorksetApplyPlan {
     $generatedZhTw = [Collections.Generic.Dictionary[string, string]]::new([StringComparer]::Ordinal)
     Assert-LocalizationWorksetSharedRestorationCoverage -ParsedUnits $before.units -ReviewedUnits $workset.units
     $restoredSharedOffsets = [Collections.Generic.HashSet[long]]::new()
+    $restoredSharedFields = [Collections.Generic.HashSet[long]]::new()
     $positionalIds = [Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
     foreach ($insert in @(Get-LocalizationWorksetPositionalInsertions -ParsedUnits $before.units -ReviewedUnits $workset.units `
             -ReviewSimplifiedChanges:([string]::Equals($workset['positionalLabelReview'], 'zh-cn-changes')))) {
@@ -1700,6 +1751,11 @@ function Get-LocalizationWorksetApplyPlan {
         }
         elseif ($null -ne $target -and $null -ne $currentUnit.zhTwExpression) {
             $replacement = [Text.UTF8Encoding]::new($false, $true).GetBytes([string]$target.raw)
+            # A shared literal restore writes its one shared zh-tw field once.
+            if ($shared -and -not $restoredSharedFields.Add([long]$currentUnit.zhTwExpression.startByte)) {
+                $expectedZhTw[[string]$unit.unitId] = [string]$target.canonical
+                continue
+            }
             $edits.Add((New-Edit -Start ([int64]$currentUnit.zhTwExpression.startByte) -Length ([int64]$currentUnit.zhTwExpression.lengthByte) -Replacement $replacement -UnitId ([string]$unit.unitId) -Operation 'REPLACE' -HeartbeatAction $HeartbeatAction))
             $expectedZhTw[[string]$unit.unitId] = [string]$target.canonical
             Add-LocalizationDuplicateNormalizationEdits -Unit $currentUnit -Raw ([string]$target.raw) -Canonical ([string]$target.canonical) `
@@ -1786,5 +1842,5 @@ Export-ModuleMember -Function ConvertTo-NewlineStyle, Get-LocalizationWorksetRer
     Get-ReviewedTerminologyContext, Get-ReviewedTerminologyEdit,
     New-ReviewedTerminologyEvidence,
     Assert-LocalizationWorksetPositionalOutput,
-    Get-LocalizationWorksetWriteBlockReason, Get-LocalizationWorksetSharedTableOffsets, Test-LocalizationWorksetPositionalAppend, Get-LocalizationWorksetPositionalDecision, Get-LocalizationWorksetPositionalInsertions, Assert-LocalizationWorksetSharedRestorationCoverage, Get-LocalizationWorksetSidecarRelativePath, Test-LocalizationWorksetStagedSidecarAbsent, Test-LocalizationWorksetTreeSidecarAbsent, Assert-LocalizationWorksetPassthroughCoverage,
+    Get-LocalizationWorksetWriteBlockReason, Get-LocalizationWorksetSharedTableOffsets, Test-LocalizationWorksetSharedLiteralRestore, Get-LocalizationWorksetSharedLiteralRestoreViolations, Test-LocalizationWorksetPositionalAppend, Get-LocalizationWorksetPositionalDecision, Get-LocalizationWorksetPositionalInsertions, Assert-LocalizationWorksetSharedRestorationCoverage, Get-LocalizationWorksetSidecarRelativePath, Test-LocalizationWorksetStagedSidecarAbsent, Test-LocalizationWorksetTreeSidecarAbsent, Assert-LocalizationWorksetPassthroughCoverage,
     Get-LocalizationBlockerDescriptor, ConvertTo-LocalizationBlockers, Get-LocalizationBlockingReport

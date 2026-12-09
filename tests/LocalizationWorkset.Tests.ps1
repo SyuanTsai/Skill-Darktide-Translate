@@ -1055,6 +1055,96 @@ return output
             Should -BeExactly 'generated_shared_translation_span_requires_review'
     }
 
+    # Scenario: Two literal pairs outputs share one source table and restore OLD zh-tw.
+    # Purpose: Admit the restore only as one consistent write to the shared zh-tw field.
+    It 'UnitT7490_SharedLiteralRestore: <Case>' -ForEach @(
+        @{ Case = 'positive'; Mutate = ''; Ok = $true }
+        @{ Case = 'old unit blocked'; Mutate = 'oldBlocked'; Ok = $false }
+        @{ Case = 'new unit blocked'; Mutate = 'newBlocked'; Ok = $false }
+        @{ Case = 'old zh-tw missing'; Mutate = 'oldZhMissing'; Ok = $false }
+        @{ Case = 'new zh-tw missing'; Mutate = 'newZhMissing'; Ok = $false }
+        @{ Case = 'binding kind'; Mutate = 'kind'; Ok = $false }
+        @{ Case = 'binding changed'; Mutate = 'binding'; Ok = $false }
+        @{ Case = 'source changed'; Mutate = 'source'; Ok = $false }
+        @{ Case = 'field before table'; Mutate = 'fieldBefore'; Ok = $false }
+        @{ Case = 'field after table'; Mutate = 'fieldAfter'; Ok = $false }
+        @{ Case = 'old zh-tw not a plain literal'; Mutate = 'concat'; Ok = $false }
+    ) {
+        Import-Module (Join-Path $scriptRoot 'LocalizationWorksetContract.psm1') -Force
+        $old = [ordered]@{ blockedReason = $null; sourceExpression = @{ raw = '"Stimm"' }; zhTwExpression = @{ raw = '"興奮劑"' }
+            generatedBinding = [ordered]@{ kind = 'literal-pairs-loop'; prefix = 'p_'; sourceKey = 'stimm' } }
+        $new = [ordered]@{ blockedReason = $null; sourceExpression = @{ raw = '"Stimm"' }; tableOpenByte = 100; tableCloseByte = 200
+            zhTwExpression = @{ raw = '"刺激劑"'; startByte = 150; lengthByte = 11; fieldStartByte = 140; fieldLengthByte = 21 }
+            generatedBinding = [ordered]@{ kind = 'literal-pairs-loop'; prefix = 'p_'; sourceKey = 'stimm' } }
+        switch ($Mutate) {
+            'oldBlocked' { $old.blockedReason = 'x' }
+            'newBlocked' { $new.blockedReason = 'x' }
+            'oldZhMissing' { $old.zhTwExpression = $null }
+            'newZhMissing' { $new.zhTwExpression = $null }
+            'kind' { $new.generatedBinding = [ordered]@{ kind = 'literal-list-loop'; prefix = 'p_'; sourceKey = 'stimm' }; $old.generatedBinding = $new.generatedBinding }
+            'binding' { $new.generatedBinding = [ordered]@{ kind = 'literal-pairs-loop'; prefix = 'q_'; sourceKey = 'stimm' } }
+            'source' { $old.sourceExpression = @{ raw = '"Stimms"' } }
+            'fieldBefore' { $new.zhTwExpression.fieldStartByte = 100 }
+            'fieldAfter' { $new.zhTwExpression.fieldLengthByte = 61 }
+            'concat' { $old.zhTwExpression = @{ raw = '"興奮" .. "劑"' } }
+        }
+
+        Test-LocalizationWorksetSharedLiteralRestore $old $new | Should -Be $Ok
+        $reason = Get-LocalizationWorksetWriteBlockReason -Action 'RESTORE_OLD_ZH_TW' -OldUnit $old -NewUnit $new -SharedNewTable
+        if ($Ok) { $reason | Should -BeNullOrEmpty } else { $reason | Should -Not -BeNullOrEmpty }
+    }
+
+    # Scenario: Every output of a shared table is checked as one group.
+    # Purpose: Block the group unless all outputs restore the same OLD literal into the same field.
+    It 'UnitT7491_SharedLiteralRestoreGroup: <Case>' -ForEach @(
+        @{ Case = 'positive'; Mutate = ''; Ok = $true }
+        @{ Case = 'sibling not restored'; Mutate = 'action'; Ok = $false }
+        @{ Case = 'sibling restores another literal'; Mutate = 'raw'; Ok = $false }
+        @{ Case = 'sibling reads another field'; Mutate = 'field'; Ok = $false }
+        @{ Case = 'sibling missing from review'; Mutate = 'missing'; Ok = $false }
+        @{ Case = 'sibling fails the unit proof'; Mutate = 'proof'; Ok = $false }
+        @{ Case = 'single output table'; Mutate = 'single'; Ok = $true }
+        @{ Case = 'sibling not restored with an equal count'; Mutate = 'actionPadded'; Ok = $false }
+        @{ Case = 'extra review entry outside the parsed table'; Mutate = 'extra'; Ok = $false }
+        @{ Case = 'sibling fails the unit proof with an equal count'; Mutate = 'proofPadded'; Ok = $false }
+    ) {
+        Import-Module (Join-Path $scriptRoot 'LocalizationWorksetContract.psm1') -Force
+        $make = {
+            param([string] $Id, [string] $Prefix)
+            $binding = [ordered]@{ kind = 'literal-pairs-loop'; prefix = $Prefix; sourceKey = 'stimm' }
+            $new = [ordered]@{ unitId = $Id; blockedReason = $null; sourceExpression = @{ raw = '"Stimm"' }; tableOpenByte = 100; tableCloseByte = 200
+                zhTwExpression = @{ raw = '"刺激劑"'; startByte = 150; lengthByte = 11; fieldStartByte = 140; fieldLengthByte = 21 }; generatedBinding = $binding }
+            $old = [ordered]@{ blockedReason = $null; sourceExpression = @{ raw = '"Stimm"' }; zhTwExpression = @{ raw = '"興奮劑"' }; generatedBinding = $binding }
+            [ordered]@{ unitId = $Id; action = 'RESTORE_OLD_ZH_TW'; old = $old; new = $new }
+        }
+        $a = & $make 'a' 'p_'
+        $b = & $make 'b' 't_'
+        $other = [ordered]@{ unitId = 'c'; tableOpenByte = 300 }
+        $parsed = @($a.new, $b.new, $other)
+        $reviewed = @($a, $b)
+        switch ($Mutate) {
+            'action' { $b.action = 'NONE' }
+            'raw' { $b.old.zhTwExpression = @{ raw = '"其他"' } }
+            'field' { $b.new.zhTwExpression = @{ raw = '"刺激劑"'; startByte = 170; lengthByte = 11; fieldStartByte = 160; fieldLengthByte = 21 } }
+            'missing' { $reviewed = @($a) }
+            'proof' { $b.old.sourceExpression = @{ raw = '"Other"' } }
+            'single' { $parsed = @($a.new, $other); $reviewed = @($a) }
+            'actionPadded' { $b.action = 'NONE'; $reviewed = @($a, $b, (& $make 'd' 'd_')) }
+            'extra' { $reviewed = @($a, $b, (& $make 'd' 'd_')) }
+            'proofPadded' { $b.old.sourceExpression = @{ raw = '"Other"' }; $reviewed = @($a, $b, (& $make 'd' 'd_')) }
+        }
+
+        $violations = Get-LocalizationWorksetSharedLiteralRestoreViolations -ParsedUnits $parsed -ReviewedUnits $reviewed
+        if ($Ok) {
+            $violations.Count | Should -Be 0
+            { Assert-LocalizationWorksetSharedRestorationCoverage -ParsedUnits $parsed -ReviewedUnits $reviewed } | Should -Not -Throw
+        }
+        else {
+            $violations.Contains('a') | Should -BeTrue
+            { Assert-LocalizationWorksetSharedRestorationCoverage -ParsedUnits $parsed -ReviewedUnits $reviewed } | Should -Throw '*Shared literal*'
+        }
+    }
+
     # Scenario: A zh-tw sidecar returns literal values in groups passed to the proven generator.
     # Purpose: Resolve the sidecar's keys using the loader prefixes and reject ambiguous or dynamic values.
     It 'UnitT903_ReadsOnlyLiteralZhTwSidecarValues' {
