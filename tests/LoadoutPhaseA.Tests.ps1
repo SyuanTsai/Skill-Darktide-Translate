@@ -571,6 +571,37 @@ Describe 'Loadout Phase A：靜態單元層（無 runtime 證明）' {
             $coverage.Contains('executionResolvedUnprovenFields') | Should -BeFalse
         }
     }
+    # Scenario：Given 已套用 workset 的重跑與四種 sidecar 狀態，When 準備重跑的執行證明，Then 與首跑／Apply 一致地排除條件單元並重驗缺檔。
+    # Purpose：重跑不得沿用紀錄中的缺檔結論；staged 或 OLD tree 出現 sidecar 時必須停止。
+    It 'UnitT89_重跑sidecar範圍 <Name>' -ForEach @(
+        @{Name='雙缺'; OldPresent=$false; NewPresent=$false; Evidence='verified'; Expected='absent'}
+        @{Name='staged出現sidecar'; OldPresent=$false; NewPresent=$true; Evidence='verified'; Expected='throw'}
+        @{Name='OLD tree有sidecar'; OldPresent=$true; NewPresent=$false; Evidence='verified'; Expected='throw'}
+        @{Name='紀錄未驗證缺檔'; OldPresent=$false; NewPresent=$false; Evidence='unverified'; Expected='present'}
+        @{Name='無sidecar紀錄'; OldPresent=$false; NewPresent=$false; Evidence='none'; Expected='untouched'}
+    ) {
+        $f = New-LoadoutWorksetFixture -Root (Join-Path $TestDrive ([guid]::NewGuid().ToString('N'))) -OldPresent $OldPresent -NewPresent $NewPresent -NewShape # Given
+        $relative = 'scripts/mods/LoadoutMonitor/LoadoutMonitor_localization.lua'
+        $stagingRoot = $f.StagingModPath
+        $newMain = Join-Path $f.StagingModPath $relative
+        $old = Read-LoadoutStaticDocument ([IO.File]::ReadAllText((Join-Path $f.RepositoryRoot ('mods/LoadoutMonitor/' + $relative))))
+        $new = Read-LoadoutStaticDocument ([IO.File]::ReadAllText($newMain))
+        $conditional = @($new.units | Where-Object { $_['conditionalZhTwSidecar'] }).Count
+        $conditional | Should -BeGreaterThan 0
+        $newRecord = [ordered]@{}
+        if ($Evidence -cne 'none') { $newRecord.zhTwSidecar = [ordered]@{ absenceVerified = ($Evidence -ceq 'verified') } }
+        $workset = [ordered]@{ old = [ordered]@{ path = 'mods/LoadoutMonitor/' + $relative }; new = $newRecord }
+        $invoke = { Get-LocalizationWorksetRerunSidecarAbsence -Workset $workset -OldDocument $old -NewDocument $new -Repository $f.RepositoryRoot `
+            -Commit $f.BaseOid -ModRelativePath $f.ModRelativePath -StagingRoot $stagingRoot -NewMainPath $newMain }
+        if ($Expected -ceq 'throw') { # When/Then
+            $invoke | Should -Throw 'Localization sidecar evidence requires separate review before re-running New.'
+            return
+        }
+        $absent = & $invoke
+        $absent | Should -Be ($Expected -ceq 'absent')
+        $remaining = @($new.units | Where-Object { $_['conditionalZhTwSidecar'] }).Count + @($old.units | Where-Object { $_['conditionalZhTwSidecar'] }).Count
+        if ($Expected -ceq 'untouched') { $remaining | Should -Be (2 * $conditional) } else { $remaining | Should -Be 0 }
+    }
     # Scenario：Given 三類純字串 sidecar，When 經既有 sidecar parser，Then 僅有精確三鍵。
     # Purpose：以現有入口驗證封閉 lookup 映射，不宣稱已解析原包 datalookup 相依檔。
     It 'UnitT50_純資料sidecar僅映射精確三生成點' {

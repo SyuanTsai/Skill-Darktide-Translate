@@ -486,7 +486,10 @@ the zh-tw sidecar branch. The side's host environment must bind that sidecar
 path as absent, every remaining unit with that key must itself carry
 `conditionalZhTwSidecar`, and no `*_localization_*` side load may have been loaded; the
 driver's probe then returns nil, so the branch never runs. Literal keys with
-path punctuation keep the blocker.
+path punctuation keep the blocker. The first New, a repeated New and Apply all
+drop conditional sidecar units before execution when sidecar evidence exists,
+and bind the absence only after re-verifying the staged directory and the
+immutable OLD tree; a repeated New stops when either now has a sidecar.
 `mixed_io_dofile_loader` is resolved because controlled execution is
 deterministic: engine globals, io and unbound side loads fail the run, so every
 `io_dofile` that runs in game under the bound environment ran in the proof and
