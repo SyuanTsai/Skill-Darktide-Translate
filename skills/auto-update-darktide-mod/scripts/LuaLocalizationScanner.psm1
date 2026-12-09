@@ -2817,6 +2817,54 @@ function Test-LuaReferenceIsField {
     $parents.Count -gt 0 -and [string]::Equals($parents.Peek(), '{')
 }
 
+# Named-accumulator documents: a chunk-level
+# `mod:add_global_localize_strings({ key = { <literal language table> }, ... })`
+# statement, where `mod` is the file's first statement
+# `local mod = get_mod("<literal>")` and is otherwise only used as `mod.x` or
+# `mod:x`, is read as global units with the prelude global-table grammar.
+function Add-LuaAccumulatorGlobalTables {
+    param($Context)
+    if (-not $Context.namedAccumulator) { return }
+    $tokens = $Context.tokens
+    if ($tokens.Count -lt 7 -or -not (Test-LuaExactTokens $tokens 0 4 'local mod = get_mod (') -or $tokens[5].type -cne 'string' -or
+        $tokens[6].text -cne ')') { return }
+    for ($i = 7; $i -lt $tokens.Count; $i++) {
+        if ($tokens[$i].type -cne 'identifier' -or $tokens[$i].text -cne 'mod') { continue }
+        if ($tokens[$i - 1].type -cne 'string' -and $tokens[$i - 1].text -cin @('.', ':')) { continue }
+        if (($i + 1) -ge $tokens.Count -or $tokens[$i + 1].type -ceq 'string' -or $tokens[$i + 1].text -cnotin @('.', ':')) { return }
+    }
+    for ($i = 7; ($i + 4) -lt $tokens.Count; $i++) {
+        if ($tokens[$i].type -cne 'identifier' -or $tokens[$i].text -cne 'mod' -or -not $Context.layout.depths.ContainsKey($i) -or
+            $Context.layout.depths[$i] -ne 0 -or -not (Test-LuaExactTokens $tokens $i ($i + 4) 'mod : add_global_localize_strings ( {')) { continue }
+        # The call must start a statement, so its result is not used.
+        $previous = $tokens[$i - 1]
+        if (-not ($previous.type -cin @('string', 'number') -or $previous.text -cin @(')', '}', ']', ';', 'end') -or
+                ($previous.type -ceq 'identifier' -and $previous.text -cnotin @('local', 'return', 'and', 'or', 'not', 'in', 'until')))) { continue }
+        $open = $i + 4
+        $close = Get-MatchingTokenIndex $tokens $open '{' '}' -AllowUnmatched
+        if ($close -lt 0 -or ($close + 1) -ge $tokens.Count -or $tokens[$close + 1].text -cne ')' -or
+            -not (Test-LuaTableStatementBoundary $tokens ($close + 1))) { continue }
+        $field = $open + 1
+        $valid = $true
+        while ($field -lt $close) {
+            $endKey = if ($tokens[$field].text -ceq '[') { $field + 2 } else { $field }
+            $value = $endKey + 2
+            $constantKey = if ($endKey -eq $field) { $tokens[$field].type -ceq 'identifier' } else { $tokens[$field + 1].type -ceq 'string' }
+            if ($value -ge $close -or -not $constantKey -or -not (Get-LuaKey $tokens $field $endKey) -or
+                $tokens[$endKey + 1].text -cne '=' -or $tokens[$value].text -cne '{') { $valid = $false; break }
+            $endValue = Get-MatchingTokenIndex $tokens $value '{' '}'
+            if (-not (Test-LuaLiteralLanguageTable $tokens $value $endValue -AllLocales)) { $valid = $false; break }
+            $field = $endValue + 1
+            if ($field -lt $close -and $tokens[$field].text -cnotin @(',', ';')) { $valid = $false; break }
+            $field++
+        }
+        if (-not $valid) { continue }
+        $null = Read-LuaTable -Text $Context.text -Tokens $tokens -OpenIndex $open -ContainerPath 'global' -AssignedKey $null `
+            -SourceId $Context.sourceId -Units $Context.units -BomLength $Context.bomLength -SourceGaps $Context.sourceGaps -KeyPaths $Context.keyPaths -ReviewedPath $Context.reviewedPath -NumericConcatenations $Context.numericConcatenations -Calls $Context.calls
+        $i = $close + 1
+    }
+}
+
 function Add-LuaAccumulatorRootTable {
     param($Context, [int] $Open)
     $firstUnit = $Context.units.Count
@@ -4509,6 +4557,7 @@ function Get-LuaLocalizationDocument {
             firstUnprovenStatement = $null
         }
         Add-LuaAccumulatorUnits $context
+        Add-LuaAccumulatorGlobalTables $context
         $documentReasons = [Collections.Generic.List[string]]::new()
         if (-not [string]::Equals($syntaxStatus, 'valid')) { $documentReasons.Add($syntaxStatus) }
         if ($lexicalReason) { $documentReasons.Add($lexicalReason) }

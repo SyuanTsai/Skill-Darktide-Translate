@@ -499,6 +499,24 @@ the proof. Quoted strings, long strings and comments can contain operator-like
 text. The blocker records the first offending token and its offset.
 Runs with zero symbolic nodes use native equality and table key semantics.
 
+A named-accumulator document (one that ends with `return <accumulator>`) can
+also register global strings. The scanner reads such a registration as global
+units, with the same entry grammar as a prelude global table, only when all
+of these hold:
+- The file's first statement is `local mod = get_mod("<literal>")`, and every
+  other use of `mod` is `mod.<name>` or `mod:<name>`. A rebinding, a parameter
+  or `mod` used as a value leaves every call unread.
+- The statement is exactly `mod:add_global_localize_strings({ ... })` at chunk
+  level. It starts a statement, so its result is not used, and the call has no
+  other argument and is not followed by an index or call.
+- Every entry has an identifier or plain string key and a literal language
+  table value (`Test-LuaLiteralLanguageTable -AllLocales`).
+
+Any other registration reads no unit, and its emitted `global/<key>` row keeps
+`execution_unit_without_static_location`. A read unit is compared with the
+observed global row like any static unit (Markers
+`mod_marker_spillway_path_name`).
+
 An emitted row without a static location normally blocks the proof. One
 exception covers game-localized passthrough rows. The scanner must have proven
 the exact class-name loop and recorded its `game_class_name_` prefix in
