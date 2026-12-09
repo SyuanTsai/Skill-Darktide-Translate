@@ -1043,10 +1043,14 @@ return {entry={en=tostring(rawequal(Color, viaRequire))}}
     # Scenario: Compare a temporary rope with a literal string and return the selected branch.
     # Purpose: Capture the native false comparison and count even symbols absent from returned values.
     Invoke-RuntimeCase 'InterT21_Reports cross-type equality and temporary symbolic nodes' {
-        $run = Run-Lua 'local label=Localize("loc_dynamic") .. ""; return {entry={en=label=="Old runtime" and "match" or "fallback"}}'
+        $run = Run-Lua 'local label=Localize("loc_dynamic") .. ""; return {entry={en="fixed"}}'
         Assert-RuntimeBeExactly ($run.succeeded) $true
-        Assert-RuntimeBeExactly ($run.output.units['return/entry'].en) 'fallback'
+        Assert-RuntimeBeExactly ($run.output.units['return/entry'].en) 'fixed'
         Assert-RuntimeBe ($run.output.symbolCount) 2
+        # Cross-type equality on a symbolic value stops the audit run (91d0687) instead of choosing a fallback.
+        $run = Run-Lua 'local label=Localize("loc_dynamic") .. ""; return {entry={en=label=="Old runtime" and "match" or "fallback"}}'
+        Assert-RuntimeBeExactly ($run.succeeded) $false
+        Assert-RuntimeBeExactly ([string]$run.blockers[0].code) 'execution_symbol_observation_unsupported'
     }
 
     # Scenario: A chunk creates many symbolic nodes that never appear in its returned table.
