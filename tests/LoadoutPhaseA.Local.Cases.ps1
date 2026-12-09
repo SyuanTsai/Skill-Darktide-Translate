@@ -252,6 +252,28 @@ return {
             }
         }
     }
+    # Scenario：Given Loadout mod_description 的 helper／Localize 形狀，When 以 pinned LuaJIT 執行並比對未證明來源缺口，Then 執行列完整覆蓋缺口。
+    # Purpose：以真實 driver 編碼驗證 unproven_source_fields 解除條件；不符時輸出各條件結果供診斷。
+    It 'RuntimeT21_helper單元表未證明欄位' {
+        $source = "local mod = get_mod(`"LoadoutMonitor`")`nmod.color_text = function(R,G,B,text) return string.format(`"{#color(%s,%s,%s)}%s{#reset()}`",R,G,B,text) end`nlocal dnt = function(text,R,G,B) local L_text = Localize(text) if not R then return L_text else return mod.color_text(R,G,B,L_text) end end`nlocal generate = function(nt) return string.format(`"%s:\n%s: %s`",nt,dnt(`"loc_class_veteran_name`"),dnt(`"loc_talent_x`",0,206,209)) end`nlocal locr = {`n`tmod_description = {`n`t`ten = generate(`"Notable talents`"),`n`t`t[`"zh-cn`"] = generate(`"特别天赋`"),`n`t`t[`"zh-tw`"] = generate(`"特殊天賦`"),`n`t},`n}`nreturn locr`n"
+        $bytes = [Text.Encoding]::UTF8.GetBytes($source)
+        $run = Invoke-LuaLocalizationExecution -Bytes $bytes -LuaJitPath $LuaJitPath -LuaJitReceiptPath $LuaJitReceiptPath # When
+        @($run.blockers).Count | Should -Be 0 # Then
+        $doc = Get-LuaLocalizationDocument -Bytes $bytes -SourceId 'helper-gap' -SyntaxCompilerForTest { 'valid' }
+        InModuleScope LocalizationCoverage -Parameters @{ Run = $run; Document = $doc } {
+            $key = 'return/mod_description'
+            $final = $Run.output.units[$key]; $construction = $Run.output.constructionUnits[$key]
+            $diag = @(
+                'gaps=' + (@($Document.sourceInventory.unprovenFields | ForEach-Object { [string]$_.keyPath + '/' + [string]$_.reason }) -join ',')
+                'units=' + (@($Document.units | ForEach-Object { [string]$_.containerPath + '|' + [string]$_.key }) -join ',')
+                'final=' + (@($final.Keys) -join ',') + ' construction=' + (@($construction.Keys) -join ',')
+                'supported=' + (@($construction.Keys | ForEach-Object { [string]$_ + ':' + (Test-LocalizationExecutionSupportedValue $construction[$_]) }) -join ',')
+                'equal=' + (@($construction.Keys | ForEach-Object { [string]$_ + ':' + (Test-LocalizationExecutionValueEqual $construction[$_] $final[$_]) }) -join ',')
+                'observed=' + (Test-ExecutionUnprovenFieldsObserved $Document $Run)
+            ) -join ' | '
+            $diag | Should -BeLike '*observed=True'
+        }
+    }
     # Scenario：Given NEW myl_nt 及四種兩側 sidecar 狀態，When 真工作集執行，Then 僅雙缺可排除條件鍵。
     # Purpose：保留 runtime 版本的同一入口驗收預期；本機缺 runtime 時明列未執行。
     It 'InterT80_NEW受管runtime雙側缺檔決策 <Name>' -ForEach @(

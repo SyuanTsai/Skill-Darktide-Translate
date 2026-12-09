@@ -10,7 +10,8 @@ Import-Module (Join-Path $PSScriptRoot 'LocalizationWorksetContract.psm1') -Scop
 Import-Module (Join-Path $PSScriptRoot 'LuaLocalizationExecution.psm1') -Scope Local
 $script:executionReasons = @('opaque_call_sequence_changed','opaque_expression_prelude_changed','document_prelude_unproven',
     'uncovered_language_fields','generated_prerequisite_opaque_expression','unsupported_generated_localization_key',
-    'localization_accumulator_reference_unproven','accumulator_statement_unproven','unproven_localization_units')
+    'localization_accumulator_reference_unproven','accumulator_statement_unproven','unproven_localization_units',
+    'ambiguous_key_path','mixed_io_dofile_loader','unproven_source_fields')
 
 # A generated row under a game-localized passthrough prefix that the scanner
 # proved statically (the exact Loadout class-name loop), written only under the
@@ -76,6 +77,35 @@ function Test-ExecutionGamePickupPassthroughRow([string] $Key, $Row, $Constructi
         [string]::Equals($arguments[0], [string]$map[$name], [StringComparison]::Ordinal)
 }
 
+# Literal text runs of a supported value, in order; a call node ends a run.
+function Get-ExecutionLiteralRuns($Node) {
+    $runs = [Collections.Generic.List[string]]::new()
+    $current = [Text.StringBuilder]::new()
+    $stack = [Collections.Generic.Stack[object]]::new()
+    $stack.Push($Node)
+    while ($stack.Count -gt 0) {
+        $part = $stack.Pop()
+        if ($part -is [string]) { $null = $current.Append($part); continue }
+        if ($part.kind -ceq 'concat') { $stack.Push($part.parts[1]); $stack.Push($part.parts[0]); continue }
+        $runs.Add($current.ToString()); $null = $current.Clear()
+    }
+    $runs.Add($current.ToString())
+    @($runs)
+}
+
+# A language expression `<helper>("<literal>")` of a scanner-proven file-local
+# helper cannot be reconstructed statically. Its constructor-recorded value is
+# accepted only when it is a supported value and one literal run contains the
+# decoded, non-empty argument, which binds the value to that argument.
+function Test-ExecutionLocalHelperValue($Document, [string] $Expression, $Value) {
+    $helpers = @($Document['localTemplateHelpers'] | Where-Object { $_ })
+    if ($helpers.Count -eq 0 -or -not (Test-LocalizationExecutionSupportedValue $Value)) { return $false }
+    $argument = Get-LuaLocalHelperCallArgument $Expression $helpers
+    if ([string]::IsNullOrEmpty($argument)) { return $false }
+    $node = if ($Value -is [string]) { $Value } else { ConvertFrom-Json -InputObject $Value['$sym'] -AsHashtable -Depth 64 }
+    @(Get-ExecutionLiteralRuns $node | Where-Object { $_.Contains($argument, [StringComparison]::Ordinal) }).Count -gt 0
+}
+
 function Get-ExecutionRows($Document, $Run, [string] $Locale) {
     $rows = [Collections.Generic.Dictionary[string,object]]::new([StringComparer]::Ordinal)
     foreach ($section in @($Run.output.units, $Run.output.globalStrings)) {
@@ -137,6 +167,10 @@ function Get-ExecutionRows($Document, $Run, [string] $Locale) {
                 if ($gameSourceMode -or $symbolicConstruction -or $provenValue -is [Collections.IDictionary]) {
                     $literal = $provenValue
                 }
+            }
+            if (-not $gameSourceMode -and $symbolicConstruction -and $null -eq $literal -and
+                (Test-ExecutionLocalHelperValue $Document ([string]$expression.raw) $constructionRow['zh-tw'])) {
+                $literal = $constructionRow['zh-tw']
             }
             if (($gameSourceMode -or $symbolicConstruction) -and $null -eq $literal) { throw "execution_static_mismatch:$key" }
             if ($null -ne $literal -and ($null -eq $staticRow -or -not $staticRow.ContainsKey($language) -or
@@ -367,7 +401,68 @@ function Test-ExecutionFirstPinnedRequire($Document, [byte[]] $Bytes, $Run) {
     @($Run.output.gameSource.files | Where-Object { [string]::Equals([string]$_.path, $expected, [StringComparison]::Ordinal) }).Count -eq 1
 }
 
-function Get-ExecutionResolvedReasons($Document, $Coverage, [byte[]] $Bytes, $Run, [bool] $GeneratedPairVerified) {
+# A generated call that the scanner proved to sit inside the zh-tw sidecar
+# branch never runs when the host bound that sidecar as absent: the driver's
+# probe returns nil, and a sidecar side load is never bound (loading it fails).
+function Test-ExecutionSidecarConditionalKey($Document, $Environment, $Run, [string] $Key) {
+    if ($null -eq $Environment -or $null -eq $Document -or [string]::IsNullOrEmpty([string]$Document['zhTwSidecarPath'])) { return $false }
+    if (('./../mods/' + [string]$Document.zhTwSidecarPath) -cnotin @($Environment.absentFiles)) { return $false }
+    if ($Key -cnotin @($Document['zhTwSidecarConditionalKeys'] | Where-Object { $_ })) { return $false }
+    @($Run.output.loadedSideloads | Where-Object { [string]$_ -cmatch '_localization_[^/]*\z' }).Count -eq 0
+}
+
+# Controlled execution is deterministic: engine globals, io and unbound side
+# loads fail the run, so every io_dofile that runs in game under the bound
+# environment ran here and its output was classified. Loaded side loads must be
+# host-bound non-localization members; a sidecar shape needs its absence bound.
+function Test-ExecutionMixedLoaderCovered($Document, $Environment, $Run) {
+    if (@($Run.output.loadedSideloads | Where-Object { [string]$_ -cmatch '_localization_[^/]*\z' }).Count -gt 0) { return $false }
+    if ([string]::IsNullOrEmpty([string]$Document['zhTwSidecarPath'])) { return $true }
+    $null -ne $Environment -and ('./../mods/' + [string]$Document.zhTwSidecarPath) -cin @($Environment.absentFiles)
+}
+
+# The first unproven accumulator statement ran inside the controlled execution,
+# whose every output row was classified; its recorded range must be complete.
+function Test-ExecutionAccumulatorStatementObserved($Document) {
+    $Document.Contains('sourceInventory') -and $Document.sourceInventory.Contains('firstUnprovenStatement') -and
+        $Document.sourceInventory.firstUnprovenStatement['complete'] -eq $true
+}
+
+# Each unproven source field must be a located unit table, or a non-translated
+# recognized locale field (zh-cn) inside it, whose execution row was observed:
+# final and constructor rows exist, hold only recognized locale keys and
+# supported values, include the field, and postprocessing changed nothing.
+function Test-ExecutionUnprovenFieldsObserved($Document, $Run) {
+    $gaps = @($Document.sourceInventory.unprovenFields)
+    if ($gaps.Count -eq 0) { return $false }
+    $locales = @('en', 'zh-cn', 'zh-tw')
+    foreach ($gap in $gaps) {
+        if ([string]$gap.reason -cne 'unproven_source_field') { return $false }
+        $unit = $null; $field = $null
+        foreach ($candidate in @($Document.units)) {
+            if ([string]$candidate.key -cnotmatch '\A[A-Za-z_][A-Za-z0-9_]*\z' -or
+                ([string]$candidate.containerPath -cne '$' -and -not ([string]$candidate.containerPath).StartsWith('$.', [StringComparison]::Ordinal))) { continue }
+            $path = [string]$candidate.containerPath + '.' + [string]$candidate.key
+            if ([string]$gap.keyPath -ceq $path) { $unit = $candidate; break }
+            if ([string]$gap.key -cin @('zh-cn') -and [string]$gap.keyPath -ceq ($path + '.' + [string]$gap.key)) { $unit = $candidate; $field = [string]$gap.key; break }
+        }
+        if ($null -eq $unit) { return $false }
+        $rowKey = 'return/' + ([string]$unit.containerPath).Substring(1).TrimStart('.') + $(if ([string]$unit.containerPath -ceq '$') { '' } else { '.' }) + [string]$unit.key
+        if (-not (Test-LocalizationExecutionMapContains $Run.output.units $rowKey) -or
+            -not (Test-LocalizationExecutionMapContains $Run.output.constructionUnits $rowKey)) { return $false }
+        $final = $Run.output.units[$rowKey]; $construction = $Run.output.constructionUnits[$rowKey]
+        if ($null -eq $final -or $null -eq $construction -or $final.Count -ne $construction.Count) { return $false }
+        if ($null -ne $field -and -not (Test-LocalizationExecutionMapContains $construction $field)) { return $false }
+        foreach ($language in @($construction.Keys)) {
+            if ([string]$language -cnotin $locales -or -not (Test-LocalizationExecutionMapContains $final $language) -or
+                -not (Test-LocalizationExecutionSupportedValue $construction[$language]) -or
+                -not (Test-LocalizationExecutionValueEqual $construction[$language] $final[$language])) { return $false }
+        }
+    }
+    $true
+}
+
+function Get-ExecutionResolvedReasons($Document, $Coverage, [byte[]] $Bytes, $Run, [bool] $GeneratedPairVerified, $Environment) {
     $resolved = [Collections.Generic.List[string]]::new()
     $gameSourceMode = @($Run.output.gameSource.files).Count -gt 0
     $generatedDetails = @('unsupported_generated_localization_key','localization_accumulator_reference_unproven','accumulator_statement_unproven')
@@ -375,6 +470,26 @@ function Get-ExecutionResolvedReasons($Document, $Coverage, [byte[]] $Bytes, $Ru
         $code = ([string]$reason).Split(':', 2)[0]
         if ($code -cin @('opaque_call_sequence_changed','opaque_expression_prelude_changed','document_prelude_unproven',
                 'uncovered_language_fields','generated_prerequisite_opaque_expression')) {
+            $resolved.Add([string]$reason)
+            continue
+        }
+        if ($code -ceq 'ambiguous_key_path') {
+            $prefix = 'ambiguous_key_path: '
+            if (([string]$reason).StartsWith($prefix, [StringComparison]::Ordinal) -and
+                (Test-ExecutionSidecarConditionalKey $Document $Environment $Run ([string]$reason).Substring($prefix.Length))) {
+                $resolved.Add([string]$reason)
+            }
+            continue
+        }
+        if ($code -ceq 'unproven_source_fields') {
+            if (Test-ExecutionUnprovenFieldsObserved $Document $Run) { $resolved.Add([string]$reason) }
+            continue
+        }
+        if ($code -ceq 'mixed_io_dofile_loader') {
+            if (Test-ExecutionMixedLoaderCovered $Document $Environment $Run) { $resolved.Add([string]$reason) }
+            continue
+        }
+        if ($code -ceq 'accumulator_statement_unproven' -and (Test-ExecutionAccumulatorStatementObserved $Document)) {
             $resolved.Add([string]$reason)
             continue
         }
@@ -593,7 +708,7 @@ function Set-LocalizationExecutionPair {
     # Dynamic registration has no authorized writeback span, even for an empty table.
     if ($Old['unlocatedGlobalRegistration'] -or $New['unlocatedGlobalRegistration']) { return }
     foreach ($item in $evidence) {
-        $resolved = Get-ExecutionResolvedReasons $item.document $item.coverage $item.bytes $item.run $generatedPairVerified
+        $resolved = Get-ExecutionResolvedReasons $item.document $item.coverage $item.bytes $item.run $generatedPairVerified $item.environment
         $item.document.executionProof = [ordered]@{
             driverSha256=$item.run.driverSha256; outputSha256=$item.run.outputSha256; luajitIntegrity=$item.run.luajitIntegrity
             gameSource=$item.rows.gameSource; resolvedReasons=$resolved
@@ -768,7 +883,7 @@ function Assert-LocalizationExecutionOutput {
     catch { throw ('execution_survival_failed:' + $_.Exception.Message) }
     $actual = Get-LocalizationSourceCoverage $Output $DynamicList $New
     if ($Output['unlocatedGlobalRegistration']) { throw 'execution_survival_failed:unlocated_field' }
-    $resolved = Get-ExecutionResolvedReasons $Output $actual $Bytes $run $true
+    $resolved = Get-ExecutionResolvedReasons $Output $actual $Bytes $run $true $environment
     if (@($run.gameSource.files).Count -gt 0 -and
         @($resolved | Where-Object { $_.StartsWith('unproven_localization_units:', [StringComparison]::Ordinal) }).Count -gt 0) {
         $Output.units = @($Output.units | Where-Object {
@@ -958,9 +1073,16 @@ function Get-LocalizationSourceCoverage {
             $reasons.Add('dynamic_mood_loop_unproven')
         }
     }
+    $unprovenFields = $Document.sourceInventory.unprovenFields
+    $resolvedUnprovenFields = $null
     if ($Document.Contains('executionProof')) {
         foreach ($reason in $Document.executionProof.resolvedReasons) {
-            if ($reason.Split(':')[0] -cin $script:executionReasons) { $null = $reasons.Remove($reason) }
+            if ($reason.Split(':')[0] -cin $script:executionReasons -and $reasons.Remove($reason) -and
+                $reason.Split(':')[0] -ceq 'unproven_source_fields') {
+                # Structured blockers come from unprovenFields; keep the gaps for audit only.
+                $resolvedUnprovenFields = $unprovenFields
+                $unprovenFields = @()
+            }
         }
     }
     $coverage = [ordered]@{
@@ -976,12 +1098,13 @@ function Get-LocalizationSourceCoverage {
                 [ordered]@{ method = $category; unitCount = @($methods | Where-Object method -CEQ $category).Count }
             }
         )
-        units = $methods; blockedUnits = $blocked; uncoveredLanguageFields = $uncovered; unprovenFields = $Document.sourceInventory.unprovenFields
+        units = $methods; blockedUnits = $blocked; uncoveredLanguageFields = $uncovered; unprovenFields = $unprovenFields
         runtimePrefixes = $prefixes; dynamicSources = $Document.sourceInventory.dynamicSources
         dynamicEntryCount = if ($dynamic -and $null -ne $DynamicList -and $DynamicList.Contains('rows')) { $DynamicList.rows.Count } elseif ($dynamic) { $null } else { 0 }
         dynamicList = if ($dynamic) { $DynamicList } else { $null }
         blockedReasons = @($reasons)
     }
+    if ($null -ne $resolvedUnprovenFields) { $coverage.executionResolvedUnprovenFields = $resolvedUnprovenFields }
     if ($Document.Contains('executionFailure')) { $coverage.executionFailure = $Document.executionFailure }
     if ($Document.Contains('executionProof')) { $coverage.executionProof = $Document.executionProof }
     if ($dynamic -and $null -ne $DynamicList) { $coverage.moodListProvenance = 'caller-supplied, not runtime-bound' }

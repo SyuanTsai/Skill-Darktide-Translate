@@ -494,7 +494,17 @@ values, before module post-processing. Static units must match runtime paths
 and constructor-time English and Traditional Chinese. For either language,
 an expression containing `mod:localize` must be reconstructible as a symbolic
 value whose key and concatenation structure match the execution result; an
-unprovable or mismatched expression blocks execution evidence. English classification
+unprovable or mismatched expression blocks execution evidence. One narrow exception
+covers a call of a file-local helper with a single literal argument,
+`h("text")`. The scanner lists `h` in `localTemplateHelpers` only when it is
+declared exactly once by a top-level `local function h(p)` or
+`local h = function(p)` with one parameter, and every other occurrence is a
+direct call that is not a field, method, declaration or label. Outside pinned
+game-source mode, a symbolic constructor-recorded Traditional Chinese value of
+such a call is accepted as its static value only when it is a supported value
+(literal strings and the three localization calls) and one of its literal
+runs, delimited by call nodes, contains the decoded non-empty argument. Any
+other unprovable expression still yields `execution_static_mismatch:<key>`. English classification
 uses construction-time values. For an otherwise `NONE` unit with an OLD record,
 OLD and NEW final `zh-tw` must also match exactly (both absent counts as equal);
 a difference keeps the classification and adds the blocker
@@ -535,10 +545,33 @@ of every output unit as a matching static unit or eligible generated unit can
 the proof additionally resolve `unsupported_generated_localization_key`,
 `localization_accumulator_reference_unproven`, `uncovered_language_fields`,
 and `accumulator_statement_unproven` when the first unproven statement is a
-pinned-module `require`. The same detail codes may be resolved from
+pinned-module `require`. Outside game-source mode,
+`accumulator_statement_unproven` is also resolved when the recorded first
+unproven statement range is complete: the statement ran inside the controlled
+execution, and every output row was classified against static units. The same detail codes may be resolved from
 `unproven_localization_units` only when every detail meets those conditions.
-`unproven_source_fields`, `mixed_io_dofile_loader`, `ambiguous_key_path`, and
-`duplicate_static_key` are never resolved by execution evidence. The workset
+`ambiguous_key_path` is resolved only for a key listed in
+`zhTwSidecarConditionalKeys`: a generated call the scanner proved to sit inside
+the zh-tw sidecar branch. The side's host environment must bind that sidecar
+path as absent, and no `*_localization_*` side load may have been loaded; the
+driver's probe then returns nil, so the branch never runs. Literal keys with
+path punctuation keep the blocker.
+`mixed_io_dofile_loader` is resolved because controlled execution is
+deterministic: engine globals, io and unbound side loads fail the run, so every
+`io_dofile` that runs in game under the bound environment ran in the proof and
+its output was classified. Every loaded side load must be a host-bound
+non-localization member (its SHA-256 is recorded and re-verified), and a
+document with a sidecar shape must have that sidecar bound as absent.
+`unproven_source_fields` is resolved only when every recorded gap has reason
+`unproven_source_field` and is either a located unit table (an identifier key
+under the returned table) or its `zh-cn` field. The unit's final and
+constructor execution rows must both exist with the same size, hold only `en`,
+`zh-cn` and `zh-tw`, contain the gap's field, and have supported, unchanged
+values. Such a `zh-cn` value is never a translation unit and is never written.
+When that reason is resolved, the coverage reports an empty `unprovenFields`,
+which drives the structured blockers, and keeps the gaps for audit under
+`executionResolvedUnprovenFields`.
+`duplicate_static_key` is never resolved by execution evidence. The workset
 records each side's driver SHA-256, output SHA-256, integrity evidence,
 `gameSource` dependency record, and resolved reasons under
 `old.coverage.executionProof` and `new.coverage.executionProof`.
