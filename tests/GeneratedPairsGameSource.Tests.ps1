@@ -97,6 +97,8 @@ Describe 'Literal pairs loop units in game-source execution (Markers category to
         @{Name='NEW row not loop-located'; Edit='newNotLoop'; Failure='*execution_unit_without_static_location:return/tab_x*'}
         @{Name='OLD row not loop-located'; Edit='oldNotLoop'; Failure='*execution_unit_without_static_location:return/tab_x*'}
         @{Name='another located generated write'; Edit='otherWrite'; Failure='*execution_unit_without_static_location:return/a*'}
+        @{Name='proven passthrough row'; Edit='passthrough'; Failure=$null}
+        @{Name='passthrough on the other side only'; Edit='passthroughOther'; Failure='*execution_unit_without_static_location:return/a*'}
     ) {
         $document = Read-PairsDocument ''
         $old = Invoke-Rows $document 'return/tab_x' @{ en = 'X'; 'zh-tw' = '乙' } @('return/tab_x')
@@ -106,6 +108,8 @@ Describe 'Literal pairs loop units in game-source execution (Markers category to
             'newNotLoop' { $new.loopLocated.Clear() }
             'oldNotLoop' { $old.loopLocated.Clear() }
             'otherWrite' { $null = $new.generatedWrites.Add('return/a') }
+            'passthrough' { $null = $new.generatedWrites.Add('return/a'); $new.passthrough['return/a'] = $new.rows['return/a'] }
+            'passthroughOther' { $null = $new.generatedWrites.Add('return/a'); $old.passthrough['return/a'] = $old.rows['return/a'] }
         }
         $module = Get-Module LocalizationCoverage
         $check = { & $module { param($o, $n) Assert-GeneratedExecutionPair $o $n } $old $new }

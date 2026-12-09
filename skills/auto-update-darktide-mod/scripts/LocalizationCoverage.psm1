@@ -583,13 +583,16 @@ function Assert-LocalizationExecutionGeneratedPair($Expected, $Actual, [string] 
 }
 
 function Assert-GeneratedExecutionPair($OldInfo, $NewInfo) {
-    # A generated write located by a static unit fails, unless Get-ExecutionRows
-    # matched it to a proven literal pairs loop unit on that side.
+    # A generated write that is not a generated row fails, unless Get-ExecutionRows
+    # matched it to a proven literal pairs loop unit or accepted it as a proven
+    # passthrough row (locale or game pickup) on that side.
     foreach ($info in @($OldInfo, $NewInfo)) {
         $loop = if ($info -is [Collections.IDictionary] -and $info.Contains('loopLocated')) { $info.loopLocated } else { $null }
+        $passthrough = if ($info -is [Collections.IDictionary] -and $info.Contains('passthrough')) { $info.passthrough } else { $null }
         foreach ($path in $info.generatedWrites) {
             if ($info.rows.ContainsKey($path) -and -not $info.generated.ContainsKey($path) -and
-                -not ($null -ne $loop -and $loop.Contains([string]$path))) {
+                -not ($null -ne $loop -and $loop.Contains([string]$path)) -and
+                -not ($passthrough -is [Collections.IDictionary] -and $passthrough.Contains([string]$path))) {
                 throw "execution_unit_without_static_location:$path"
             }
         }
