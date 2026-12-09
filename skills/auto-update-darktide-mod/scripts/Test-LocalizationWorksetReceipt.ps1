@@ -300,7 +300,13 @@ if ($workset.new.Contains('coverage')) {
     }
     $executionOldBytes = if ($bindingValueCount -eq 3) { ,$oldBytes } else { ,$coverageOld }
     # A sidecar proof reaching this point passed the staged and immutable-tree absence checks above.
-    Set-LocalizationExecutionPair $oldDocument $before $executionOldBytes $newBytes $dynamicList $LuaJitPath $LuaJitReceiptPath -GameSourceRoot $GameSourceRoot -SidecarAbsenceVerified:$sidecarProof
+    $oldSideloads = if ($bindingValueCount -eq 3) {
+        [ordered]@{ kind = 'tree'; repository = $repositoryFull; commit = [string]$ExpectedBaseOid; modRelativePath = [string]$workset.modRelativePath; mainPath = [string]$workset.old.path }
+    } else {
+        [ordered]@{ kind = 'tree'; repository = [string]$workset.old.repositoryRoot; commit = [string]$workset.baseOid; modRelativePath = [string]$workset.modRelativePath; mainPath = [string]$workset.old.path }
+    }
+    $newSideloads = [ordered]@{ kind = 'staged'; root = [string]$workset.new.root; mainPath = [string]$workset.new.path; modRelativePath = [string]$workset.modRelativePath }
+    Set-LocalizationExecutionPair $oldDocument $before $executionOldBytes $newBytes $dynamicList $LuaJitPath $LuaJitReceiptPath -GameSourceRoot $GameSourceRoot -SidecarAbsenceVerified:$sidecarProof -OldSideloadSource $oldSideloads -NewSideloadSource $newSideloads
     Assert-LocalizationExecutionGeneratedWorkset $workset $oldDocument $before
     if ($oldDocument.Contains('executionGeneratedRows') -and $before.Contains('executionGeneratedRows')) {
         foreach ($path in $before.executionGeneratedRows.Keys) {
@@ -318,7 +324,7 @@ if ($workset.new.Contains('coverage')) {
     Assert-LocalizationSourceCoverage $workset.old.coverage $oldDocument 'OLD' -DynamicList $dynamicList
     Assert-LocalizationSourceCoverage $workset.new.coverage $before 'NEW' $oldDocument -DynamicList $dynamicList
     $survivalOutput = Get-LuaLocalizationDocument -Bytes $mergedBytes -SourceId $workset.sourceId -HeartbeatAction $HeartbeatAction -SyntaxCompilerForTest $SyntaxCompilerForTest -LuaJitPath $LuaJitPath -LuaJitReceiptPath $LuaJitReceiptPath -MoodNames $moodNames
-    Assert-LocalizationExecutionOutput $oldDocument $before $survivalOutput $mergedBytes $dynamicList $LuaJitPath $LuaJitReceiptPath -GameSourceRoot $GameSourceRoot -Workset $workset -SidecarAbsenceVerified:$sidecarProof
+    Assert-LocalizationExecutionOutput $oldDocument $before $survivalOutput $mergedBytes $dynamicList $LuaJitPath $LuaJitReceiptPath -GameSourceRoot $GameSourceRoot -Workset $workset -SidecarAbsenceVerified:$sidecarProof -SideloadSource $newSideloads
     $survivalOutputById = [Collections.Generic.Dictionary[string,object]]::new([StringComparer]::Ordinal)
     foreach ($unit in $survivalOutput.units) { $survivalOutputById[[string]$unit.unitId] = $unit }
     $outputCoverage = Get-LocalizationSourceCoverage $survivalOutput $dynamicList $before

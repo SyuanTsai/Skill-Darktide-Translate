@@ -184,6 +184,44 @@ Describe 'Loadout Phase A：靜態單元層（無 runtime 證明）' {
             $codes | Should -Be @($Failure)
         }
     }
+    # Scenario：Given 主檔同目錄的成員、sidecar 與非 Lua 檔，When 由暫存或不可變 Git tree 取得 io_dofile 側載，Then 只綁同目錄 Lua 成員且 OLD 只讀 tree。
+    # Purpose：側載以 DMF 路徑與 SHA-256 綁定；主檔、各語系 sidecar、非 .lua、子目錄與無 io_dofile 的文件都不得綁定。
+    It 'UnitT51_io_dofile側載來源 <Name>' -ForEach @(
+        @{Name='暫存'; Kind='staged'; IoDofile=1; Main='scripts/mods/LoadoutMonitor/LoadoutMonitor_localization.lua'; Expected='LoadoutMonitor/scripts/mods/LoadoutMonitor/LoadoutMonitor_lookup,LoadoutMonitor/scripts/mods/LoadoutMonitor/LoadoutMonitor_lobby'}
+        @{Name='不可變tree'; Kind='tree'; IoDofile=1; Main='scripts/mods/LoadoutMonitor/LoadoutMonitor_localization.lua'; Expected='LoadoutMonitor/scripts/mods/LoadoutMonitor/LoadoutMonitor_lookup,LoadoutMonitor/scripts/mods/LoadoutMonitor/LoadoutMonitor_lobby'}
+        @{Name='無io_dofile'; Kind='staged'; IoDofile=0; Main='scripts/mods/LoadoutMonitor/LoadoutMonitor_localization.lua'; Expected=''}
+        @{Name='主檔不在scripts/mods'; Kind='staged'; IoDofile=1; Main='LoadoutMonitor_localization.lua'; Expected=''}
+        @{Name='tree主檔不在MOD內'; Kind='tree'; IoDofile=1; Main='../Other/scripts/mods/LoadoutMonitor/LoadoutMonitor_localization.lua'; Expected=''}
+    ) {
+        $root = Join-Path $TestDrive ([guid]::NewGuid().ToString('N'))
+        $mod = Join-Path $root 'mods/LoadoutMonitor'
+        $dir = Join-Path $mod 'scripts/mods/LoadoutMonitor'
+        $null = [IO.Directory]::CreateDirectory((Join-Path $dir 'nested'))
+        $files = [ordered]@{
+            'LoadoutMonitor_localization.lua'='return {}'; 'LoadoutMonitor_lookup.lua'='return {class_index={"veteran"}}'
+            'LoadoutMonitor_lobby.lua'='return 1'; 'LoadoutMonitor_localization_zh-tw.lua'='return {}'
+            'loadoutmonitor_LOCALIZATION_en.lua'='return {}'; 'notes.txt'='x'; 'nested/deep.lua'='return 2'
+        }
+        foreach ($name in $files.Keys) { [IO.File]::WriteAllText((Join-Path $dir $name), $files[$name]) }
+        & git -C $root init --quiet; & git -C $root add -A; & git -C $root -c user.name=t -c user.email=t@t commit --quiet -m fixture
+        $commit = (& git -C $root rev-parse HEAD).Trim()
+        # OLD 必須讀 tree：提交後改動工作檔，tree 版本仍是原內容。
+        [IO.File]::WriteAllText((Join-Path $dir 'LoadoutMonitor_lookup.lua'), 'return "working copy"')
+        $source = if ($Kind -ceq 'tree') {
+            [ordered]@{ kind='tree'; repository=$root; commit=$commit; modRelativePath='mods/LoadoutMonitor'; mainPath=('mods/LoadoutMonitor/' + $Main) }
+        } else { [ordered]@{ kind='staged'; root=$mod; mainPath=(Join-Path $mod $Main); modRelativePath='mods/LoadoutMonitor' } }
+        $document = [ordered]@{ ioDofileLoaderCallCount = $IoDofile } # Given
+        $sideloads = @(Get-LocalizationExecutionSideloads -Source $source -Document $document) # When
+        (@($sideloads | ForEach-Object { $_.path } | Sort-Object -Descending -CaseSensitive) -join ',') | Should -BeExactly $Expected # Then
+        foreach ($file in $sideloads) {
+            $file.sha256 | Should -BeExactly ([Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($file.bytes)).ToLowerInvariant())
+        }
+        $lookup = @($sideloads | Where-Object { $_.path -clike '*_lookup' })
+        if ($lookup.Count) {
+            $expectedText = if ($Kind -ceq 'tree') { 'return {class_index={"veteran"}}' } else { 'return "working copy"' }
+            [Text.Encoding]::UTF8.GetString($lookup[0].bytes) | Should -BeExactly $expectedText
+        }
+    }
     # Scenario：Given 三類純字串 sidecar，When 經既有 sidecar parser，Then 僅有精確三鍵。
     # Purpose：以現有入口驗證封閉 lookup 映射，不宣稱已解析原包 datalookup 相依檔。
     It 'UnitT50_純資料sidecar僅映射精確三生成點' {

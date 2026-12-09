@@ -115,6 +115,42 @@ return {
             (@($run.blockers | ForEach-Object { "$($_.code):$($_.key)" }) -join "`n") | Should -BeExactly $Failure
         }
     }
+    # Scenario：Given Loadout 的 domodfile 形狀與同目錄 lookup 側載，When 受管 LuaJIT 執行，Then 只有綁定的側載可讀並記錄載入順序。
+    # Purpose：io_dofile 只讀 host 以 SHA-256 綁定的位元組；未綁定路徑與 SHA 不符都在執行前或執行中失敗。
+    It 'RuntimeT12_io_dofile側載lookup <Name>' -ForEach @(
+        @{Name='綁定lookup'; Bind=$true; BadSha=$false; Failure=$null}
+        @{Name='未綁定'; Bind=$false; BadSha=$false; Failure='execution_unbound_sideload:LoadoutMonitor/scripts/mods/LoadoutMonitor/LoadoutMonitor_lookup'}
+        @{Name='SHA不符'; Bind=$true; BadSha=$true; Failure='execution_invalid_binding:'}
+    ) {
+        $source = @"
+local mod = get_mod("LoadoutMonitor")
+mod.domodfile = function(name,folder)
+	local file = folder and folder..name or name
+	return mod:io_dofile("LoadoutMonitor/scripts/mods/LoadoutMonitor/"..file)
+end
+mod.datalookup = mod.domodfile("LoadoutMonitor_lookup")
+local datalookup = mod.datalookup
+return {
+	title = {
+		en = "Class " .. datalookup.class_index[1],
+	},
+}
+"@
+        $lookup = [Text.Encoding]::UTF8.GetBytes("local mod = get_mod(`"LoadoutMonitor`")`nlocal class_index = {`"veteran`",`"zealot`"}`nreturn {`n`tclass_index = class_index,`n}`n")
+        $sha = [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($lookup)).ToLowerInvariant()
+        if ($BadSha) { $sha = '0' * 64 }
+        $sideloads = @(if ($Bind) { [ordered]@{ path='LoadoutMonitor/scripts/mods/LoadoutMonitor/LoadoutMonitor_lookup'; bytes=$lookup; sha256=$sha } })
+        $run = Invoke-LuaLocalizationExecution -Bytes ([Text.Encoding]::UTF8.GetBytes($source)) -Sideloads $sideloads -LuaJitPath $LuaJitPath -LuaJitReceiptPath $LuaJitReceiptPath
+        if ($null -eq $Failure) {
+            @($run.blockers).Count | Should -Be 0
+            $run.succeeded | Should -BeTrue
+            ($run.output | ConvertTo-Json -Depth 20 -Compress) | Should -Match 'Class veteran'
+            @($run.output.loadedSideloads) | Should -Be @('LoadoutMonitor/scripts/mods/LoadoutMonitor/LoadoutMonitor_lookup')
+        } else {
+            $run.succeeded | Should -BeFalse
+            (@($run.blockers | ForEach-Object { "$($_.code):$($_.key)" }) -join "`n") | Should -BeExactly $Failure
+        }
+    }
     # Scenario：Given NEW myl_nt 及四種兩側 sidecar 狀態，When 真工作集執行，Then 僅雙缺可排除條件鍵。
     # Purpose：保留 runtime 版本的同一入口驗收預期；本機缺 runtime 時明列未執行。
     It 'InterT80_NEW受管runtime雙側缺檔決策 <Name>' -ForEach @(
@@ -128,8 +164,13 @@ return {
         $workset = Get-Content -LiteralPath $f.OutputPath -Raw | ConvertFrom-Json -AsHashtable
         Assert-LoadoutWorksetAbsenceDecision -Workset $workset -Absent $Absent
         foreach ($side in @('old','new')) {
-            $workset[$side].coverage['executionFailure'] | Should -BeNullOrEmpty
-            $workset[$side].coverage.executionProof.driverSha256 | Should -Match '^[a-f0-9]{64}$'
+            if ($Absent) {
+                $workset[$side].coverage['executionFailure'] | Should -BeNullOrEmpty
+                $workset[$side].coverage.executionProof.driverSha256 | Should -Match '^[a-f0-9]{64}$'
+            } else {
+                # 任一側有 sidecar 時沒有雙缺證明，不綁定原生探測；兩側維持 fail-closed。
+                $workset[$side].coverage['executionFailure'] | Should -BeExactly 'execution_unbound_global:Mods'
+            }
         }
     }
 }
