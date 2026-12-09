@@ -355,16 +355,8 @@ function Test-ExecutionFirstPinnedRequire($Document, [byte[]] $Bytes, $Run) {
         -not [string]::Equals([string]$statement.tokens[4], '(', [StringComparison]::Ordinal) -or
         -not [string]::Equals([string]$statement.tokenTypes[5], 'string', [StringComparison]::Ordinal) -or
         -not [string]::Equals([string]$statement.tokens[6], ')', [StringComparison]::Ordinal)) { return $false }
-    $start = [int64]$statement.startByte
-    $length = [int64]$statement.lengthByte
-    if ($start -lt 0 -or $length -le 0 -or $start + $length -gt $Bytes.LongLength) { return $false }
-    try {
-        $range = [byte[]]::new([int]$length)
-        [Array]::Copy($Bytes, [int]$start, $range, 0, [int]$length)
-        $rangeText = [Text.UTF8Encoding]::new($false, $true).GetString($range)
-        if (-not [string]::Equals($rangeText, [string]$statement.text, [StringComparison]::Ordinal)) { return $false }
-        $path = ConvertFrom-LuaQuotedLiteral -Expression ([string]$statement.tokens[5])
-    }
+    if (-not (Test-ExecutionStatementRange $statement $Bytes)) { return $false }
+    try { $path = ConvertFrom-LuaQuotedLiteral -Expression ([string]$statement.tokens[5]) }
     catch { return $false }
     $expected = if ($path.EndsWith('.lua', [StringComparison]::Ordinal)) { $path } else { $path + '.lua' }
     @($Run.output.gameSource.files | Where-Object { [string]::Equals([string]$_.path, $expected, [StringComparison]::Ordinal) }).Count -eq 1
@@ -390,11 +382,27 @@ function Test-ExecutionMixedLoaderCovered($Document, $Environment, $Run) {
     $null -ne $Environment -and ('./../mods/' + [string]$Document.zhTwSidecarPath) -cin @($Environment.absentFiles)
 }
 
-# The first unproven accumulator statement ran inside the controlled execution,
-# whose every output row was classified; its recorded range must be complete.
-function Test-ExecutionAccumulatorStatementObserved($Document) {
-    $Document.Contains('sourceInventory') -and $Document.sourceInventory.Contains('firstUnprovenStatement') -and
-        $Document.sourceInventory.firstUnprovenStatement['complete'] -eq $true
+# The recorded statement range must lie inside the executed bytes and decode
+# (strict UTF-8) to exactly the recorded statement text.
+function Test-ExecutionStatementRange($Statement, [byte[]] $Bytes) {
+    try {
+        $start = [int64]$Statement.startByte
+        $length = [int64]$Statement.lengthByte
+        if ($start -lt 0 -or $length -le 0 -or $start + $length -gt $Bytes.LongLength) { return $false }
+        $range = [byte[]]::new([int]$length)
+        [Array]::Copy($Bytes, [int]$start, $range, 0, [int]$length)
+        [string]::Equals([Text.UTF8Encoding]::new($false, $true).GetString($range), [string]$Statement.text, [StringComparison]::Ordinal)
+    } catch { $false }
+}
+
+# Outside game-source mode, the first unproven accumulator statement ran inside
+# the controlled execution, whose every output row was classified. Its recorded
+# range must be complete and match the executed bytes.
+function Test-ExecutionAccumulatorStatementObserved($Document, [byte[]] $Bytes, $Run) {
+    if (@($Run.output.gameSource.files).Count -gt 0) { return $false }
+    if (-not $Document.Contains('sourceInventory') -or -not $Document.sourceInventory.Contains('firstUnprovenStatement')) { return $false }
+    $statement = $Document.sourceInventory.firstUnprovenStatement
+    $statement['complete'] -eq $true -and (Test-ExecutionStatementRange $statement $Bytes)
 }
 
 # Each unproven source field must be a located unit table, or a non-translated
@@ -463,7 +471,7 @@ function Get-ExecutionResolvedReasons($Document, $Coverage, [byte[]] $Bytes, $Ru
             if (Test-ExecutionMixedLoaderCovered $Document $Environment $Run) { $resolved.Add([string]$reason) }
             continue
         }
-        if ($code -ceq 'accumulator_statement_unproven' -and (Test-ExecutionAccumulatorStatementObserved $Document)) {
+        if ($code -ceq 'accumulator_statement_unproven' -and (Test-ExecutionAccumulatorStatementObserved $Document $Bytes $Run)) {
             $resolved.Add([string]$reason)
             continue
         }

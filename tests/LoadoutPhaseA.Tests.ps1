@@ -457,21 +457,39 @@ Describe 'Loadout Phase A：靜態單元層（無 runtime 證明）' {
             if ($Pass) { $resolved | Should -Be @('mixed_io_dofile_loader') } else { $resolved.Count | Should -Be 0 } # Then
         }
     }
-    # Scenario：Given 首個未證明累加器敘述與受控執行，When 計算可解除原因，Then 只在敘述範圍完整時解除。
-    # Purpose：accumulator_statement_unproven 不再限 gameSource；不完整的敘述範圍維持阻擋。
+    # Scenario：Given 首個未證明累加器敘述與受控執行，When 計算可解除原因，Then 只在非 gameSource、範圍完整且位元組相符時解除。
+    # Purpose：accumulator_statement_unproven 的非 gameSource 規則；gameSource 只走既有 pinned require 規則。
     It 'UnitT86_累加器敘述 <Name>' -ForEach @(
         @{Name='解除'; Change=$null; Pass=$true}
         @{Name='敘述不完整'; Change='incomplete'; Pass=$false}
         @{Name='無敘述紀錄'; Change='missing'; Pass=$false}
+        @{Name='位元組範圍不符'; Change='shifted'; Pass=$false}
+        @{Name='範圍超出檔案'; Change='overflow'; Pass=$false}
+        @{Name='gameSource非pinned require'; Change='game-source'; Pass=$false}
+        @{Name='gameSource pinned require'; Change='pinned-require'; Pass=$true}
     ) {
         InModuleScope LocalizationCoverage -Parameters @{ Change = $Change; Pass = $Pass } {
+            $statement = if ($Change -ceq 'pinned-require') { 'local m = require("x/y")' } else { 'mod.lid = "en"' }
+            $tokens = if ($Change -ceq 'pinned-require') { @('local', 'm', '=', 'require', '(', '"x/y"', ')') } else { @('mod', '.', 'lid', '=', '"en"') }
+            $types = if ($Change -ceq 'pinned-require') { @('identifier', 'identifier', 'symbol', 'identifier', 'symbol', 'string', 'symbol') } else { @('identifier', 'symbol', 'identifier', 'symbol', 'string') }
+            $text = "local x = 1`n" + $statement + "`nreturn {}`n"
+            $bytes = [Text.Encoding]::UTF8.GetBytes($text)
+            $start = [Text.Encoding]::UTF8.GetByteCount("local x = 1`n")
+            $length = [Text.Encoding]::UTF8.GetByteCount($statement)
+            if ($Change -ceq 'shifted') { $start++ }
+            if ($Change -ceq 'overflow') { $length = $bytes.Length }
             $inventory = [ordered]@{}
-            if ($Change -cne 'missing') { $inventory.firstUnprovenStatement = [ordered]@{ complete = ($Change -cne 'incomplete'); tokens = @('mod', '.', 'lid', '=', '"en"') } }
+            if ($Change -cne 'missing') {
+                $inventory.firstUnprovenStatement = [ordered]@{ startByte = $start; lengthByte = $length; text = $statement
+                    tokens = $tokens; tokenTypes = $types; complete = ($Change -cne 'incomplete') }
+            }
             $document = [ordered]@{ units = @(); sourceInventory = $inventory }
-            $coverage = [ordered]@{ blockedReasons = @('accumulator_statement_unproven: mod'); blockedUnits = @() }
-            $run = [ordered]@{ output = [ordered]@{ gameSource = [ordered]@{ files = @() }; loadedSideloads = @() } }
-            $resolved = @(Get-ExecutionResolvedReasons $document $coverage ([byte[]]@()) $run $false $null) # When
-            if ($Pass) { $resolved | Should -Be @('accumulator_statement_unproven: mod') } else { $resolved.Count | Should -Be 0 } # Then
+            $reason = 'accumulator_statement_unproven: ' + $tokens[0]
+            $coverage = [ordered]@{ blockedReasons = @($reason); blockedUnits = @() }
+            $files = @(if ($Change -cin @('game-source', 'pinned-require')) { [ordered]@{ path = 'x/y.lua' } })
+            $run = [ordered]@{ output = [ordered]@{ gameSource = [ordered]@{ files = $files }; loadedSideloads = @() } }
+            $resolved = @(Get-ExecutionResolvedReasons $document $coverage $bytes $run ($files.Count -gt 0) $null) # When
+            if ($Pass) { $resolved | Should -Be @($reason) } else { $resolved.Count | Should -Be 0 } # Then
         }
     }
     # Scenario：Given 單元表與其語系欄位的未證明來源缺口，When 以受控執行計算可解除原因，Then 只在執行列完整覆蓋時解除。

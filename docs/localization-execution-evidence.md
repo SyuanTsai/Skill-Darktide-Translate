@@ -474,8 +474,11 @@ the proof additionally resolve `unsupported_generated_localization_key`,
 and `accumulator_statement_unproven` when the first unproven statement is a
 pinned-module `require`. Outside game-source mode,
 `accumulator_statement_unproven` is also resolved when the recorded first
-unproven statement range is complete: the statement ran inside the controlled
-execution, and every output row was classified against static units. The same detail codes may be resolved from
+unproven statement range is complete and its byte range lies inside the
+executed bytes and decodes (strict UTF-8) to the recorded statement text: the
+statement ran inside the controlled execution, and every output row was
+classified against static units. In game-source mode only the pinned-require
+rule applies. The same detail codes may be resolved from
 `unproven_localization_units` only when every detail meets those conditions.
 `ambiguous_key_path` is resolved only for a key listed in
 `zhTwSidecarConditionalKeys`: a generated call the scanner proved to sit inside
