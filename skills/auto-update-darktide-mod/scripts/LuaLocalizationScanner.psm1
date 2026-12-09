@@ -1363,10 +1363,11 @@ function Get-LuaStaticConstantBindings {
 # Constant string tables for execution comparison (rule (a), SYP-743).
 # A top-level `local name = { key = "s", ["key"] = "s", ... }` is a constant
 # table when every key is an identifier or a plain string literal and occurs
-# once, every value is one string literal, the name is declared exactly once,
-# and every other occurrence of the name is a member read `name.key` or
-# `name["key"]` of an existing key that is not assigned, called or indexed
-# further. Member names after `.`/`:` and constructor field keys are not
+# once and every value is one string literal. A name may be declared again at
+# chunk level; each use binds to the nearest preceding declaration (Lua
+# lexical scope). Every other occurrence of the name is a member read
+# `name.key` or `name["key"]` of a key of that declaration that is not
+# assigned, called or indexed further. Member names after `.`/`:` and constructor field keys are not
 # occurrences. Anything else (alias, argument, shadowing, member write, computed
 # index, use before the declaration) leaves the table unproven.
 function Get-LuaConstantStringTables {
@@ -1415,19 +1416,24 @@ function Get-LuaConstantStringTables {
                 $position++
             }
         }
-        if (-not $ok -or $values.Count -eq 0 -or $candidates.ContainsKey($name)) { $null = $invalid.Add($name); continue }
-        $candidates[$name] = [pscustomobject]@{ declaration = $i + 1; values = $values }
+        if (-not $ok -or $values.Count -eq 0) { $null = $invalid.Add($name); continue }
+        if (-not $candidates.ContainsKey($name)) { $candidates[$name] = [Collections.Generic.List[object]]::new() }
+        $candidates[$name].Add([pscustomobject]@{ declaration = $i + 1; values = $values })
     }
     foreach ($name in @($candidates.Keys)) {
         if ($invalid.Contains($name)) { continue }
-        $candidate = $candidates[$name]
+        $declarations = $candidates[$name]
+        $declarationIndexes = [Collections.Generic.HashSet[int]]::new()
+        foreach ($declaration in $declarations) { $null = $declarationIndexes.Add([int]$declaration.declaration) }
         $valid = $true
         for ($j = 0; $j -lt $Tokens.Count -and $valid; $j++) {
-            if ($j -eq $candidate.declaration -or $Tokens[$j].type -cne 'identifier' -or $Tokens[$j].text -cne $name) { continue }
+            if ($declarationIndexes.Contains($j) -or $Tokens[$j].type -cne 'identifier' -or $Tokens[$j].text -cne $name) { continue }
             if ($j -gt 0 -and $Tokens[$j - 1].type -cne 'string' -and $Tokens[$j - 1].text -cin @('.', ':')) { continue }
             if (($j + 1) -lt $Tokens.Count -and $Tokens[$j + 1].text -ceq '=' -and $j -gt 0 -and $Tokens[$j - 1].text -cin @('{', ',', ';') -and
                 $Tokens[$j - 1].type -cne 'string' -and $enclosing[$j] -ge 0 -and $Tokens[$enclosing[$j]].text -ceq '{') { continue }
-            if ($j -lt $candidate.declaration -or ($j + 3) -ge $Tokens.Count) { $valid = $false; break }
+            $candidate = $null
+            foreach ($declaration in $declarations) { if ($declaration.declaration -lt $j) { $candidate = $declaration } }
+            if ($null -eq $candidate -or ($j + 3) -ge $Tokens.Count) { $valid = $false; break }
             $after = -1
             if ($Tokens[$j + 1].text -ceq '.' -and $Tokens[$j + 2].type -ceq 'identifier' -and $candidate.values.Contains([string]$Tokens[$j + 2].text)) {
                 $after = $j + 3
@@ -1447,17 +1453,23 @@ function Get-LuaConstantStringTables {
                 if ($next.text -ceq ',' -and ($enclosing[$j] -lt 0 -or $Tokens[$enclosing[$j]].text -cnotin @('(', '{', '['))) { $valid = $false; break }
             }
         }
-        if ($valid) { $result[$name] = $candidate.values }
+        if ($valid) { $result[$name] = @($declarations) }
     }
     $cache.constantStringTables = $result
     return $result
 }
 
 # Resolves exactly `name.key` or `name["key"]` against proven constant tables.
+# $Tables maps a name to its declarations (position, values) in source order;
+# the reference at $Position binds to the nearest preceding declaration.
 function Resolve-LuaConstantTableReference {
-    param([object[]] $Tokens, [int] $Start, [int] $End, $Tables)
+    param([object[]] $Tokens, [int] $Start, [int] $End, $Tables, [long] $Position)
     if ($Tokens[$Start].type -cne 'identifier' -or @($Tables.Keys) -cnotcontains [string]$Tokens[$Start].text) { return }
-    $values = $Tables[[string]$Tokens[$Start].text]
+    $values = $null
+    foreach ($declaration in @($Tables[[string]$Tokens[$Start].text])) {
+        if ([long]$declaration.position -lt $Position) { $values = $declaration.values }
+    }
+    if ($null -eq $values) { return }
     if ($End -eq ($Start + 2) -and $Tokens[$Start + 1].text -ceq '.' -and $Tokens[$Start + 2].type -ceq 'identifier') {
         $member = [string]$Tokens[$Start + 2].text
     }
@@ -1469,14 +1481,32 @@ function Resolve-LuaConstantTableReference {
     if ($values.Contains($member)) { return [pscustomobject]@{ value = [string]$values[$member] } }
 }
 
-# String form for the execution host: the whole expression must be one reference.
+# String form for the execution host: the whole expression is one reference or
+# a top-level concatenation of string literals and references (no parentheses).
 function Resolve-LuaConstantTableValue {
-    param([string] $Raw, $Tables)
+    param([string] $Raw, $Tables, [long] $Position)
     if ($null -eq $Tables) { return }
     try { $tokens = @(Get-LuaTokens $Raw) } catch { return }
-    if ($tokens.Count -lt 3) { return }
-    $reference = Resolve-LuaConstantTableReference $tokens 0 ($tokens.Count - 1) $Tables
-    if ($null -ne $reference) { return $reference.value }
+    if ($tokens.Count -lt 1) { return }
+    $builder = [Text.StringBuilder]::new()
+    $references = 0
+    $start = 0
+    for ($i = 0; $i -le $tokens.Count; $i++) {
+        if ($i -lt $tokens.Count -and -not ($tokens[$i].text -ceq '..' -and $tokens[$i].type -cne 'string')) { continue }
+        $end = $i - 1
+        if ($end -lt $start) { return }
+        if ($start -eq $end -and $tokens[$start].type -ceq 'string') {
+            try { $null = $builder.Append((ConvertFrom-LuaKeyString $tokens[$start].text -RequireUtf8)) } catch { return }
+        }
+        else {
+            $reference = Resolve-LuaConstantTableReference $tokens $start $end $Tables $Position
+            if ($null -eq $reference) { return }
+            $null = $builder.Append($reference.value); $references++
+        }
+        $start = $i + 1
+    }
+    if ($references -eq 0) { return }
+    $builder.ToString()
 }
 
 # Mod-local functions: `mod.name = function` (or `function mod.name`) defined
@@ -1515,22 +1545,22 @@ function Get-LuaModLocalFunctions {
 # is setting/function-derived. f must be a mod-local function and the text
 # argument must resolve to a proven constant table member.
 function Test-LuaSettingDerivedCall {
-    param([string] $Raw, $Tables, [string[]] $Functions)
+    param([string] $Raw, $Tables, [string[]] $Functions, [long] $Position)
     try { $tokens = @(Get-LuaTokens $Raw) } catch { return $false }
     if ($tokens.Count -lt 8 -or $tokens[0].text -cne 'mod' -or $tokens[1].text -cne '.' -or $tokens[2].type -cne 'identifier' -or
         $Functions -cnotcontains [string]$tokens[2].text -or $tokens[3].text -cne '(' -or $tokens[-1].text -cne ')') { return $false }
     if ((Get-MatchingTokenIndex $tokens 3 '(' ')' -AllowUnmatched) -ne ($tokens.Count - 1)) { return $false }
     $close = $tokens.Count - 1
     $arguments = [Collections.Generic.List[object]]::new()
-    $position = 4
-    while ($position -lt $close) {
-        $end = Get-LuaTableElementEnd $tokens $position $close
-        if ($end -lt $position -or $end -ge $close) { return $false }
-        $arguments.Add(@($position, $end))
-        $position = $end + 1
-        if ($position -lt $close) { if ($tokens[$position].text -cne ',') { return $false }; $position++ }
+    $cursor = 4
+    while ($cursor -lt $close) {
+        $end = Get-LuaTableElementEnd $tokens $cursor $close
+        if ($end -lt $cursor -or $end -ge $close) { return $false }
+        $arguments.Add(@($cursor, $end))
+        $cursor = $end + 1
+        if ($cursor -lt $close) { if ($tokens[$cursor].text -cne ',') { return $false }; $cursor++ }
     }
-    if ($arguments.Count -lt 1 -or $null -eq (Resolve-LuaConstantTableReference $tokens $arguments[0][0] $arguments[0][1] $Tables)) { return $false }
+    if ($arguments.Count -lt 1 -or $null -eq (Resolve-LuaConstantTableReference $tokens $arguments[0][0] $arguments[0][1] $Tables $Position)) { return $false }
     for ($a = 1; $a -lt $arguments.Count; $a++) {
         $start = $arguments[$a][0]; $end = $arguments[$a][1]
         if ($start -eq $end -and ($tokens[$start].type -ceq 'number' -or $tokens[$start].text -cin @('true', 'false'))) { continue }
@@ -4607,16 +4637,21 @@ function Get-LuaLocalizationDocument {
         $constantTables = Get-LuaConstantStringTables $tokens
         if ($constantTables.Count -gt 0) {
             $document.staticConstantTables = [ordered]@{}
-            foreach ($name in @($constantTables.Keys | Sort-Object -CaseSensitive)) { $document.staticConstantTables[$name] = $constantTables[$name] }
+            foreach ($name in @($constantTables.Keys | Sort-Object -CaseSensitive)) {
+                $document.staticConstantTables[$name] = @(foreach ($declaration in $constantTables[$name]) {
+                    [ordered]@{ position = ConvertTo-Utf8ByteOffset -Text $context.text -CharacterIndex ([int]$tokens[$declaration.declaration].start) -BomLength $context.bomLength
+                        values = $declaration.values }
+                })
+            }
         }
         # Rule (c), narrowed: only the toggle-bound mod_name_pizazz row.
-        if (@($settingTemplates | Where-Object { $_ -cin @('toggle_pizazz_v1', 'toggle_pizazz_v2') }).Count -gt 0 -and $constantTables.Count -gt 0) {
+        if (@($settingTemplates | Where-Object { $_ -cin @('toggle_pizazz_v1', 'toggle_pizazz_v2') }).Count -gt 0 -and $document.Contains('staticConstantTables')) {
             $modFunctions = @(Get-LuaModLocalFunctions $tokens)
             foreach ($unit in @($document.units)) {
                 if ([string]$unit.containerPath -cne '$' -or [string]$unit.key -cne 'mod_name_pizazz' -or $unit.blockedReason -or
                     $null -eq $unit.sourceExpression -or $null -eq $unit.zhTwExpression) { continue }
-                if ((Test-LuaSettingDerivedCall ([string]$unit.sourceExpression.raw) $constantTables $modFunctions) -and
-                    (Test-LuaSettingDerivedCall ([string]$unit.zhTwExpression.raw) $constantTables $modFunctions)) {
+                if ((Test-LuaSettingDerivedCall ([string]$unit.sourceExpression.raw) $document.staticConstantTables $modFunctions ([long]$unit.sourceExpression.startByte)) -and
+                    (Test-LuaSettingDerivedCall ([string]$unit.zhTwExpression.raw) $document.staticConstantTables $modFunctions ([long]$unit.zhTwExpression.startByte))) {
                     $unit.settingDerivedCall = $true
                 }
             }

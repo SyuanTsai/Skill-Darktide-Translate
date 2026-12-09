@@ -17,16 +17,21 @@ Canonical expressions retain the original tokens and constant-dependent fields s
 
 This rule is separate from the static proof above and does not change it. It
 lets the controlled-execution comparison resolve a value that is exactly
-`name.key` or `name["key"]` (Markers `mod_name["en"]`). Such a reference is
+`name.key` or `name["key"]` (Markers `mod_name["en"]`), or a top-level `..`
+concatenation of string literals and such references with at least one
+reference and no parentheses (Markers `mod_description`). A reference is
 resolved only when all of these hold:
-- `name` is declared once, at chunk level, as `local name = { … }`.
+- Every declaration of `name` is at chunk level, as `local name = { … }`.
+  A reference binds to the nearest declaration before it, as in Lua lexical
+  scope (Markers declares `colours` twice).
 - Every key is an identifier or a plain string literal (`["zh-tw"]`) and occurs
   once.
 - Every value is one string literal.
 - The index is an identifier after `.` or one plain string literal inside
   `[ ]`. A concatenation, variable or call in the index is not resolved.
-- The key exists in the table.
-- Every other occurrence of `name` is such a member read of an existing key,
+- The key exists in the bound declaration.
+- Every other occurrence of `name` is such a member read of a key of its bound
+  declaration,
   and that read is not followed by `=`, `.`, `[`, `:`, `(`, `{` or a string. A
   read followed by `,` must be inside a call, constructor or index. Member
   names after `.`/`:` and constructor field keys do not count as occurrences.

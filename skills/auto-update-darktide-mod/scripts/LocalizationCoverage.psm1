@@ -294,7 +294,7 @@ function Get-ExecutionRows($Document, $Run, [string] $Locale) {
             }
             # Rule (a): a value that is exactly one proven constant table member.
             if ($null -eq $literal -and $Document.Contains('staticConstantTables')) {
-                $literal = Resolve-LuaConstantTableValue ([string]$expression.raw) $Document.staticConstantTables
+                $literal = Resolve-LuaConstantTableValue ([string]$expression.raw) $Document.staticConstantTables ([long]$expression.startByte)
             }
             # Rule (c), narrowed: the toggle-bound mod_name_pizazz call is accepted
             # with its observed construction value (never a translation unit).

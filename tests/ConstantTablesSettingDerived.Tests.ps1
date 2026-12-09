@@ -50,7 +50,7 @@ Describe 'Constant string tables and setting-derived calls (Markers mod_name)' {
         @{Name='call argument and member name'; Source='local t = { en = "E" }; local loc = { t = { en = f(t["en"], 1) } }; loc.t.x = 1; return loc'; Value='{"en":"E"}'}
     ) {
         $tables = Get-Tables $Source
-        ($tables['t'] | ConvertTo-Json -Compress) | Should -BeExactly $Value
+        ($tables['t'][0].values | ConvertTo-Json -Compress) | Should -BeExactly $Value
     }
 
     # Scenario: Given one unsafe property of the table or of one use, When the tables are proven, Then the table is not proven.
@@ -72,13 +72,31 @@ Describe 'Constant string tables and setting-derived calls (Markers mod_name)' {
         @{Name='missing member'; Source='local t = { en = "E" }; return { k = { en = t.fr } }'}
         @{Name='member call'; Source='local t = { en = "E" }; return { k = { en = t.en() } }'}
         @{Name='parameter shadow'; Source='local t = { en = "E" }; local function f(t) end; return { k = { en = t.en } }'}
-        @{Name='second declaration'; Source='local t = { en = "E" }; local t = { en = "F" }; return { k = { en = t.en } }'}
+        @{Name='key only in the shadowed declaration'; Source='local t = { en = "E", fr = "F" }; local t = { en = "G" }; return { k = { en = t.fr } }'}
+        @{Name='second declaration not a table'; Source='local t = { en = "E" }; local t = "x"; return { k = { en = t.en } }'}
         @{Name='use before declaration'; Source='local x = t.en; local t = { en = "E" }; return { k = { en = t.en } }'}
         @{Name='nested declaration'; Source='local function f() local t = { en = "E" } end; return { k = { en = "x" } }'}
         @{Name='positional value'; Source='local t = { "E", en = "F" }; return { k = { en = t.en } }'}
     ) {
         $tables = Get-Tables $Source
         @($tables.Keys) | Should -Not -Contain 't'
+    }
+
+    # Scenario: Given a resolvable value, When the execution host resolves it at its byte position, Then the nearest preceding declaration and literal concatenations apply.
+    # Purpose: rule (a) follows Lua lexical scope for chunk-level redeclarations (Markers `colours`) and the existing name.member concatenation form.
+    It 'UnitT7481_resolve constant values <Name>' -ForEach @(
+        @{Name='single reference'; Raw='t["zh-tw"]'; Position=1000; Expected='G'}
+        @{Name='first declaration in scope'; Raw='t.en'; Position=30; Expected='E'}
+        @{Name='concatenation'; Raw='"(" .. t.en .. ")"'; Position=1000; Expected='(F)'}
+        @{Name='before any declaration'; Raw='t.en'; Position=0; Expected=$null}
+        @{Name='literal only'; Raw='"a" .. "b"'; Position=1000; Expected=$null}
+        @{Name='parenthesised'; Raw='("(" .. t.en)'; Position=1000; Expected=$null}
+        @{Name='call operand'; Raw='f() .. t.en'; Position=1000; Expected=$null}
+        @{Name='missing key'; Raw='t.fr'; Position=1000; Expected=$null}
+    ) {
+        $source = 'local t = { en = "E" }; local x = t.en; local t = { en = "F", ["zh-tw"] = "G" }; return { k = { en = t.en } }'
+        $document = Read-Document $source
+        (Resolve-LuaConstantTableValue $Raw $document.staticConstantTables $Position) | Should -Be $Expected
     }
 
     # Scenario: Given mod field definitions, When mod-local functions are proven, Then only a single chunk-level definition without other writes counts.
