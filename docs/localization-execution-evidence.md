@@ -373,12 +373,28 @@ inside the protected call. With zero symbolic nodes at that point, `pcall`
 preserves Lua's native return values and error handling. The recorder snapshots
 `mod:add_global_localize_strings` calls separately from returned units.
 
-For each run with `symbolCount > 0`, the scanner tokenizes the unmodified main
-source and each bound side load actually executed by `io_dofile`. Any `==` or
-`~=` operator, or a bracketed index or constructor key other than a single
-string or number literal, blocks the proof. Quoted strings, long strings and
-comments can contain operator-like text. The blocker records the first
-offending token and its zero-based character offset after any UTF-8 BOM.
+A symbolic value has no game string identity, so it must never decide an
+equality or select a table slot. Before the length and recording passes, the
+audit run rewrites the original main source and every bound side load:
+- Each bracketed index or constructor key other than a single string or number
+  literal becomes `[__localization_key(key, "<where>")]`.
+- Each `==` or `~=` whose two operands are delimited exactly by the Lua 5.1
+  grammar becomes `__localization_eq((left),(right), "<where>")` or
+  `__localization_ne(...)`. An operand is a sequence of primaries, unary
+  operators and binary operators that bind tighter than comparison. Chained
+  comparisons, function-expression operands, unbalanced brackets and unknown
+  tokens are left unguarded.
+- `<where>` is the original token and its zero-based character offset after any
+  UTF-8 BOM, for example `== at main character 12`, or the DMF path of a side load.
+  The guard identifiers are reserved; source that uses them is unsupported.
+The driver's guards return the native result, but stop the run with
+`execution_symbol_observation_unsupported:<where>` when an operand or key is a
+symbolic value. Raw runs are unmodified, and raw and audit output must match.
+For each run with `symbolCount > 0`, the host also tokenizes the unmodified main
+source and each bound side load actually executed by `io_dofile`. Any
+unguarded `==` or `~=` operator, or any bracket left unguarded, still blocks
+the proof. Quoted strings, long strings and comments can contain operator-like
+text. The blocker records the first offending token and its offset.
 Runs with zero symbolic nodes use native equality and table key semantics.
 Numeric values use `%.17g`. An operation whose table semantics cannot be
 reproduced by the write recorder blocks the proof.
@@ -479,6 +495,6 @@ Execution blockers use stage `execution-proof` and a null human decision.
 | `execution_unbound_global`, `execution_global_write`, `execution_unsupported_call`, `execution_unsupported_require`, `execution_unbound_sideload` | Supported dependencies and operations |
 | `execution_budget_exceeded`, `execution_nondeterministic` | Bounded repeatable output |
 | `execution_key_collision`, `execution_unsupported_value` | Unique, representable localization values |
-| `execution_symbol_observation_unsupported` | Symbolic runs without equality operators or computed bracket keys in executed sources |
+| `execution_symbol_observation_unsupported` | Symbolic runs in which no symbolic value reaches a guarded equality or computed key, and no unguarded equality or bracket appears in executed sources |
 | `execution_static_mismatch`, `execution_unit_without_static_location`, `execution_missing_static_unit` | Agreement between scanner locations and runtime values |
 | `execution_survival_failed` | Matching OUTPUT keys, English and preserved Traditional Chinese |

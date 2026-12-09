@@ -438,15 +438,15 @@ function Set-LocalizationExecutionPair {
         $sideloadSource = if ($side -ceq 'old') { $OldSideloadSource } else { $NewSideloadSource }
         $sideloads = @(Get-LocalizationExecutionSideloads $sideloadSource $doc)
         $run = Invoke-LocalizationExecutionWithEnvironment $bytes $environment $LuaJitPath $LuaJitReceiptPath $GameSourceRoot $sideloads
+        if ($run.symbolObservation) {
+            $doc.executionFailure = 'execution_symbol_observation_unsupported:' + $run.symbolObservation
+            $failed = $true
+            continue
+        }
         if (-not $run.succeeded) {
             $errorRecord = $run.blockers[0]
             $doc.executionFailure = $errorRecord.code
             if ($errorRecord.key) { $doc.executionFailure += ':' + $errorRecord.key }
-            $failed = $true
-            continue
-        }
-        if ($run.symbolObservation) {
-            $doc.executionFailure = 'execution_symbol_observation_unsupported:' + $run.symbolObservation
             $failed = $true
             continue
         }
@@ -527,8 +527,8 @@ function Assert-LocalizationExecutionOutput {
     }
     $sideloads = @(Get-LocalizationExecutionSideloads $SideloadSource $Output)
     $run = Invoke-LocalizationExecutionWithEnvironment $Bytes $environment $LuaJitPath $LuaJitReceiptPath $GameSourceRoot $sideloads
-    if (-not $run.succeeded) { throw ('execution_survival_failed:' + $run.blockers[0].code + ':' + $run.blockers[0].key) }
     if ($run.symbolObservation) { throw ('execution_survival_failed:execution_symbol_observation_unsupported:' + $run.symbolObservation) }
+    if (-not $run.succeeded) { throw ('execution_survival_failed:' + $run.blockers[0].code + ':' + $run.blockers[0].key) }
     try { $rows = Get-ExecutionRows $Output $run }
     catch {
         $failure = $_.Exception.Message

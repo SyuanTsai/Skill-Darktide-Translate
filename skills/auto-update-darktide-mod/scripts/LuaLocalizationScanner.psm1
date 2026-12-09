@@ -4318,17 +4318,183 @@ function Get-LuaExecutionSelfModIdentity {
     try { ConvertFrom-LuaKeyString $tokens[5].text -AsByteIdentity } catch { return }
 }
 
+# Symbol observation guards. A symbolic run is valid only when no symbolic value
+# reaches an equality operator or a computed table key, because the stand-in
+# value cannot reproduce the game's string identity there. The audit run routes
+# every computed key and every equality whose operands are delimited exactly by
+# the Lua 5.1 grammar through driver checks; the host still rejects any
+# remaining (unguarded) observation token after a symbolic run.
+$script:LuaObservationKeywords = [Collections.Generic.HashSet[string]]::new([string[]]@(
+    'and','break','do','else','elseif','end','false','for','function','goto','if','in','local',
+    'nil','not','or','repeat','return','then','true','until','while'), [StringComparer]::Ordinal)
+$script:LuaObservationComparisons = @('==', '~=', '<', '>', '<=', '>=')
+
+function Get-LuaObservationBracketPairs($Tokens) {
+    $pairs = [int[]]::new($Tokens.Count)
+    $stack = [Collections.Generic.Stack[int]]::new()
+    $closers = @{ ')'='('; ']'='['; '}'='{' }
+    for ($i = 0; $i -lt $Tokens.Count; $i++) {
+        $pairs[$i] = -1
+        if ($Tokens[$i].type -cne 'symbol') { continue }
+        $text = $Tokens[$i].text
+        if ($text -cin @('(', '[', '{')) { $stack.Push($i); continue }
+        if ($closers.ContainsKey($text)) {
+            if ($stack.Count -eq 0 -or $Tokens[$stack.Peek()].text -cne $closers[$text]) { return $null }
+            $open = $stack.Pop()
+            $pairs[$open] = $i
+            $pairs[$i] = $open
+        }
+    }
+    if ($stack.Count) { return $null }
+    ,$pairs
+}
+
+# Returns the last token index of one complete expression operand (all operators
+# that bind tighter than comparison) that starts at Start, or -1. Unknown shapes,
+# function bodies and Lua 5.3 operators are not operands here.
+function Get-LuaObservationOperandEnd($Tokens, [int[]] $Pairs, [int] $Start, [int] $Limit) {
+    $expect = $true
+    $last = -1
+    $i = $Start
+    while ($i -lt $Limit) {
+        $token = $Tokens[$i]
+        if ($expect) {
+            if ($token.type -ceq 'identifier') {
+                if ($token.text -ceq 'not') { $i++; continue }
+                if ($token.text -cnotin @('nil', 'true', 'false') -and $script:LuaObservationKeywords.Contains($token.text)) { return -1 }
+            } elseif ($token.type -ceq 'symbol') {
+                if ($token.text -cin @('-', '#')) { $i++; continue }
+                if ($token.text -cin @('(', '{')) {
+                    if ($Pairs[$i] -lt $i -or $Pairs[$i] -ge $Limit) { return -1 }
+                    $i = $Pairs[$i]
+                } elseif ($token.text -cne '...') { return -1 }
+            }
+            $expect = $false
+            $last = $i
+            $i++
+            continue
+        }
+        if ($token.type -ceq 'symbol' -and $token.text -cin @('+', '-', '*', '/', '%', '^', '..')) { $expect = $true; $i++; continue }
+        if ($token.type -ceq 'symbol' -and $token.text -cin @('.', ':')) {
+            if ($i + 1 -ge $Limit -or $Tokens[$i + 1].type -cne 'identifier' -or
+                $script:LuaObservationKeywords.Contains($Tokens[$i + 1].text)) { return -1 }
+            $last = $i + 1
+            $i += 2
+            continue
+        }
+        if ($token.type -ceq 'symbol' -and $token.text -cin @('[', '(', '{')) {
+            if ($Pairs[$i] -lt $i -or $Pairs[$i] -ge $Limit) { return -1 }
+            $last = $Pairs[$i]
+            $i = $last + 1
+            continue
+        }
+        if ($token.type -ceq 'string') { $last = $i; $i++; continue }
+        break
+    }
+    if ($expect) { return -1 }
+    $last
+}
+
+# Exact operand range of the comparison at Op, or $null when the shape is not
+# certain (chains, function expressions, unbalanced or unknown tokens).
+function Get-LuaObservationComparisonRange($Tokens, [int[]] $Pairs, [int] $Op) {
+    $j = $Op - 1
+    while ($j -ge 0) {
+        $token = $Tokens[$j]
+        if ($token.type -ceq 'symbol') {
+            if ($token.text -cin @(')', ']', '}')) { $j = $Pairs[$j] - 1; continue }
+            if ($token.text -cin @('(', '[', '{', ',', ';', '=')) { break }
+            if ($token.text -cin $script:LuaObservationComparisons) { return $null }
+            if ($token.text -cin @('+', '-', '*', '/', '%', '^', '..', '#', '.', ':', '...')) { $j--; continue }
+            return $null
+        }
+        if ($token.type -ceq 'identifier' -and $script:LuaObservationKeywords.Contains($token.text) -and
+            $token.text -cnotin @('not', 'nil', 'true', 'false')) { break }
+        $j--
+    }
+    $start = $j + 1
+    if ($start -ge $Op -or (Get-LuaObservationOperandEnd $Tokens $Pairs $start $Op) -ne ($Op - 1)) { return $null }
+    $end = Get-LuaObservationOperandEnd $Tokens $Pairs ($Op + 1) $Tokens.Count
+    if ($end -lt 0) { return $null }
+    if ($end + 1 -lt $Tokens.Count -and $Tokens[$end + 1].type -ceq 'symbol' -and
+        $Tokens[$end + 1].text -cin $script:LuaObservationComparisons) { return $null }
+    [pscustomobject]@{ op = $Op; start = $start; end = $end }
+}
+
+function Get-LuaObservationGuards($Tokens) {
+    $result = [pscustomobject]@{
+        comparisons = [Collections.Generic.List[object]]::new()
+        keys = [Collections.Generic.List[object]]::new()
+        unguarded = [Collections.Generic.List[int]]::new()
+    }
+    $pairs = Get-LuaObservationBracketPairs $Tokens
+    for ($i = 0; $i -lt $Tokens.Count; $i++) {
+        $token = $Tokens[$i]
+        if ($token.type -cne 'symbol') { continue }
+        if ($token.text -cin @('==', '~=')) {
+            $range = if ($null -ne $pairs) { Get-LuaObservationComparisonRange $Tokens $pairs $i }
+            if ($null -eq $range) { $result.unguarded.Add($i) } else { $result.comparisons.Add($range) }
+        } elseif ($token.text -ceq '[') {
+            if ($null -eq $pairs) { $result.unguarded.Add($i); continue }
+            # A single literal key cannot carry a symbolic value.
+            if ($pairs[$i] -eq $i + 2 -and $Tokens[$i + 1].type -cin @('string', 'number')) { continue }
+            $result.keys.Add([pscustomobject]@{ open = $i; close = $pairs[$i] })
+        }
+    }
+    $result
+}
+
+# Audit-only source pass applied to the original text (before the length and
+# recording passes), so reported character positions are the original ones.
+function ConvertTo-LuaExecutionObservationSource {
+    param([AllowEmptyString()][string] $Text, [Parameter(Mandatory)][string] $Label)
+    if ($Label -cnotmatch '\A[A-Za-z0-9_.-]+(?:/[A-Za-z0-9_.-]+)*\z') { throw 'execution_invalid_binding' }
+    $tokens = @(Get-LuaTokens $Text)
+    if (@($tokens | Where-Object { $_.type -ceq 'identifier' -and
+        $_.text -cin @('__localization_eq', '__localization_ne', '__localization_key') }).Count) {
+        throw 'execution_unsupported_value:reserved_identifier'
+    }
+    $guards = Get-LuaObservationGuards $tokens
+    if ($guards.comparisons.Count -eq 0 -and $guards.keys.Count -eq 0) { return $Text }
+    # Each edit is an insertion (or the operator replacement) at a character offset.
+    $edits = [Collections.Generic.List[object]]::new()
+    foreach ($key in $guards.keys) {
+        $from = $tokens[$key.open].start + 1
+        $to = $tokens[$key.close].start
+        $where = "[ at $Label character $($tokens[$key.open].start)"
+        $edits.Add([pscustomobject]@{ offset = $from; rank = 1; span = $to - $from; nest = 0; remove = 0; text = '__localization_key(' })
+        $edits.Add([pscustomobject]@{ offset = $to; rank = 0; span = $to - $from; nest = 0; remove = 0; text = ', "' + $where + '")' })
+    }
+    foreach ($comparison in $guards.comparisons) {
+        $op = $tokens[$comparison.op]
+        $from = $tokens[$comparison.start].start
+        $to = $tokens[$comparison.end].start + $tokens[$comparison.end].length
+        $name = if ($op.text -ceq '==') { '__localization_eq' } else { '__localization_ne' }
+        $where = "$($op.text) at $Label character $($op.start)"
+        $edits.Add([pscustomobject]@{ offset = $from; rank = 1; span = $to - $from; nest = 1; remove = 0; text = $name + '((' })
+        $edits.Add([pscustomobject]@{ offset = $op.start; rank = 2; span = 0; nest = 1; remove = $op.length; text = '),(' })
+        $edits.Add([pscustomobject]@{ offset = $to; rank = 0; span = $to - $from; nest = 1; remove = 0; text = '), "' + $where + '")' })
+    }
+    # At one offset: close inner ranges first, then open outer ranges first, then the
+    # operator. A key guard around exactly one comparison is the outer range.
+    $ordered = @($edits | Sort-Object -Property @{ Expression = 'offset' }, @{ Expression = 'rank' },
+        @{ Expression = { if ($_.rank -eq 0) { $_.span } else { -$_.span } } },
+        @{ Expression = { if ($_.rank -eq 0) { -$_.nest } else { $_.nest } } })
+    $builder = [Text.StringBuilder]::new()
+    $position = 0
+    foreach ($edit in $ordered) {
+        if ($edit.offset -lt $position) { throw 'execution_invalid_source' }
+        [void]$builder.Append($Text, $position, $edit.offset - $position).Append($edit.text)
+        $position = $edit.offset + $edit.remove
+    }
+    $builder.Append($Text, $position, $Text.Length - $position).ToString()
+}
+
 function Find-LuaSymbolObservationToken {
     param([AllowEmptyString()][string] $Text)
     $tokens = @(Get-LuaTokens $Text)
-    for ($index = 0; $index -lt $tokens.Count; $index++) {
-        $token = $tokens[$index]
-        if ($token.type -cne 'symbol') { continue }
-        if ($token.text -cin @('==', '~=')) { return $token }
-        if ($token.text -ceq '[' -and
-            ($index + 2 -ge $tokens.Count -or $tokens[$index + 1].type -cnotin @('string', 'number') -or
-                $tokens[$index + 2].text -cne ']')) { return $token }
-    }
+    $guards = Get-LuaObservationGuards $tokens
+    if ($guards.unguarded.Count) { return $tokens[$guards.unguarded[0]] }
 }
 
 function Test-LuaModLocalizeCall {
@@ -4341,4 +4507,4 @@ function Test-LuaModLocalizeCall {
     return $false
 }
 
-Export-ModuleMember -Function ConvertTo-LuaExecutionLengthSource, ConvertTo-LuaExecutionAuditSource, Get-LuaExecutionLiteral, Get-LuaExecutionProvenValue, Get-LuaExecutionSelfModIdentity, Find-LuaSymbolObservationToken, Test-LuaModLocalizeCall, Get-LuaLocalizationDocument, Test-LuaTableFieldAssignment, Test-LuaNonStringTokenSequence, ConvertFrom-LuaQuotedLiteral, Test-LuaLocalizationUnitInRootNamespace, Get-LuaMoodListKeys, Get-LuaJitInstallIntegrity, Assert-LuaJitIntegrity, Get-LuaJitScanIntegrityReason, Assert-LuaJitScanIntegrity
+Export-ModuleMember -Function ConvertTo-LuaExecutionLengthSource, ConvertTo-LuaExecutionAuditSource, ConvertTo-LuaExecutionObservationSource, Get-LuaExecutionLiteral, Get-LuaExecutionProvenValue, Get-LuaExecutionSelfModIdentity, Find-LuaSymbolObservationToken, Test-LuaModLocalizeCall, Get-LuaLocalizationDocument, Test-LuaTableFieldAssignment, Test-LuaNonStringTokenSequence, ConvertFrom-LuaQuotedLiteral, Test-LuaLocalizationUnitInRootNamespace, Get-LuaMoodListKeys, Get-LuaJitInstallIntegrity, Assert-LuaJitIntegrity, Get-LuaJitScanIntegrityReason, Assert-LuaJitScanIntegrity

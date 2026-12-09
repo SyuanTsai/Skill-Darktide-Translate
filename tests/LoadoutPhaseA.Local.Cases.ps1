@@ -187,6 +187,37 @@ return {
             (@($run.blockers | ForEach-Object { "$($_.code):$($_.key)" }) -join "`n") | Should -BeExactly $Failure
         }
     }
+    # Scenario：Given 符號執行中的等值比較與計算鍵，When 受管 LuaJIT 以 audit 守衛執行，Then 只在符號值未進入比較或鍵時成功。
+    # Purpose：Loadout 形狀（字串計算鍵、type／長度／nil 比較）可通過；符號值作為比較運算元、讀取鍵、建構鍵、指派鍵，或出現未守衛的鏈式比較，都以原始字元位置 fail-closed。
+    It 'RuntimeT14_符號觀察執行期守衛 <Name>' -ForEach @(
+        @{Name='原生觀察'; Body=''; Token=$null; Failure=$null}
+        @{Name='符號在等值左側'; Body='local s = Localize("loc_x") == "x"'; Token='=='; Failure=$null}
+        @{Name='符號在不等右側'; Body='local s = "x" ~= Localize("loc_x")'; Token='~='; Failure=$null}
+        @{Name='符號對符號'; Body='local s = Localize("loc_x") == Localize("loc_x")'; Token='=='; Failure=$null}
+        @{Name='符號為讀取鍵'; Body='local s = ({})[Localize("loc_x")]'; Token='['; Failure=$null}
+        @{Name='符號為建構鍵'; Body='local s = { [Localize("loc_x")] = 1 }'; Token='['; Failure=$null}
+        @{Name='符號為指派鍵'; Body='local s = {}; s[Localize("loc_x")] = 1'; Token='['; Failure=$null}
+        @{Name='未守衛鏈式比較'; Body='local s = Localize("loc_x") and 1 == 1 == true'; Token='=='; Failure=$null}
+        @{Name='保留識別字'; Body='local __localization_key = 1'; Token=$null; Failure='execution_unsupported_value:reserved_identifier'}
+    ) {
+        $base = "local lid = `"en`"`nlocal keys = {`"a`"}`nlocal t = {a = `"A`"}`nlocal v = t[keys[1]]`nif type(v) == `"string`" and #keys == 1 and lid ~= `"zh-cn`" and v ~= nil then v = v .. `"!`" end`n"
+        $source = "local mod = get_mod(`"LoadoutMonitor`")`n$Body`n${base}return {`n`ttitle = {`n`t`ten = Localize(`"loc_title`"),`n`t},`n`tother = { [lid] = v },`n}`n"
+        $run = Invoke-LuaLocalizationExecution -Bytes ([Text.Encoding]::UTF8.GetBytes($source)) -LuaJitPath $LuaJitPath -LuaJitReceiptPath $LuaJitReceiptPath
+        if ($Failure) {
+            $run.succeeded | Should -BeFalse
+            (@($run.blockers | ForEach-Object { "$($_.code):$($_.key)" }) -join "`n") | Should -BeExactly $Failure
+        } elseif ($Token) {
+            $position = $source.IndexOf($Body, [StringComparison]::Ordinal) + $Body.IndexOf($Token, [StringComparison]::Ordinal)
+            $run.symbolObservation | Should -BeExactly "$Token at main character $position"
+        } else {
+            @($run.blockers).Count | Should -Be 0
+            $run.succeeded | Should -BeTrue
+            $run.symbolObservation | Should -BeNullOrEmpty
+            $run.output.symbolCount | Should -Be 1
+            $run.output.units['return/other'].en | Should -BeExactly 'A!'
+            [string]$run.output.units['return/title'].en['$sym'] | Should -Not -BeNullOrEmpty
+        }
+    }
     # Scenario：Given NEW myl_nt 及四種兩側 sidecar 狀態，When 真工作集執行，Then 僅雙缺可排除條件鍵。
     # Purpose：保留 runtime 版本的同一入口驗收預期；本機缺 runtime 時明列未執行。
     It 'InterT80_NEW受管runtime雙側缺檔決策 <Name>' -ForEach @(

@@ -1250,13 +1250,13 @@ return {entry={en=tostring(rawequal(Color, viaRequire))}}
         Assert-RuntimeBeExactly ($result.output.units['return/a'].en) 'bound'
     }
 
-    # Scenario: A symbol is created in the main chunk and a nested sidecar makes an equality comparison.
+    # Scenario: A symbol is created in the main chunk and a nested sidecar makes an unguarded (chained) equality comparison.
     # Purpose: Inspect loaded sidecars in execution order and report the originally bound source position.
     Invoke-RuntimeCase 'InterT41_Finds observations in loaded nested sidecars' {
         $bindings = @(foreach ($file in @(
             @{ path='data/unused'; source='return 1 ~= 2' }
             @{ path='data/first'; source='return get_mod("m"):io_dofile("data/nested")' }
-            @{ path='data/nested'; source='return 1 == 1' }
+            @{ path='data/nested'; source='return 1 == 1 == true' }
         )) {
             $bytes = [Text.Encoding]::UTF8.GetBytes($file.source)
             @{ path=$file.path; bytes=$bytes; sha256=[Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($bytes)).ToLowerInvariant() }

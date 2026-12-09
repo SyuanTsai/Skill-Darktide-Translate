@@ -1695,6 +1695,23 @@ local function run()
             seen[k] = true
             t[k] = v
         end; registerInternalFunction(write)
+        -- Observation guards inserted by the host's audit pass. A symbolic value has no
+        -- game string identity, so it must never decide an equality or select a table slot.
+        local function observe(value, where)
+            if nodes[value] then fail("execution_symbol_observation_unsupported", where) end
+        end; registerInternalFunction(observe)
+        bindings.__localization_eq = registerInternalFunction(function(a, b, where)
+            observe(a, where); observe(b, where)
+            return a == b
+        end)
+        bindings.__localization_ne = registerInternalFunction(function(a, b, where)
+            observe(a, where); observe(b, where)
+            return a ~= b
+        end)
+        bindings.__localization_key = registerInternalFunction(function(key, where)
+            observe(key, where)
+            return key
+        end)
         bindings.__localization_constructor = registerInternalFunction(function(fields)
             local t = {}
             recorded[t] = {}
