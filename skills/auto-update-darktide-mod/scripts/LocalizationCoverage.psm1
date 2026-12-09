@@ -11,7 +11,7 @@ Import-Module (Join-Path $PSScriptRoot 'LuaLocalizationExecution.psm1') -Scope L
 $script:executionReasons = @('opaque_call_sequence_changed','opaque_expression_prelude_changed','document_prelude_unproven',
     'uncovered_language_fields','generated_prerequisite_opaque_expression','unsupported_generated_localization_key',
     'localization_accumulator_reference_unproven','accumulator_statement_unproven','unproven_localization_units',
-    'ambiguous_key_path')
+    'ambiguous_key_path','mixed_io_dofile_loader')
 
 # A generated row under a game-localized passthrough prefix that the scanner
 # proved statically (the exact Loadout class-name loop), written only under the
@@ -380,6 +380,16 @@ function Test-ExecutionSidecarConditionalKey($Document, $Environment, $Run, [str
     @($Run.output.loadedSideloads | Where-Object { [string]$_ -cmatch '_localization_[^/]*\z' }).Count -eq 0
 }
 
+# Controlled execution is deterministic: engine globals, io and unbound side
+# loads fail the run, so every io_dofile that runs in game under the bound
+# environment ran here and its output was classified. Loaded side loads must be
+# host-bound non-localization members; a sidecar shape needs its absence bound.
+function Test-ExecutionMixedLoaderCovered($Document, $Environment, $Run) {
+    if (@($Run.output.loadedSideloads | Where-Object { [string]$_ -cmatch '_localization_[^/]*\z' }).Count -gt 0) { return $false }
+    if ([string]::IsNullOrEmpty([string]$Document['zhTwSidecarPath'])) { return $true }
+    $null -ne $Environment -and ('./../mods/' + [string]$Document.zhTwSidecarPath) -cin @($Environment.absentFiles)
+}
+
 function Get-ExecutionResolvedReasons($Document, $Coverage, [byte[]] $Bytes, $Run, [bool] $GeneratedPairVerified, $Environment) {
     $resolved = [Collections.Generic.List[string]]::new()
     $gameSourceMode = @($Run.output.gameSource.files).Count -gt 0
@@ -397,6 +407,10 @@ function Get-ExecutionResolvedReasons($Document, $Coverage, [byte[]] $Bytes, $Ru
                 (Test-ExecutionSidecarConditionalKey $Document $Environment $Run ([string]$reason).Substring($prefix.Length))) {
                 $resolved.Add([string]$reason)
             }
+            continue
+        }
+        if ($code -ceq 'mixed_io_dofile_loader') {
+            if (Test-ExecutionMixedLoaderCovered $Document $Environment $Run) { $resolved.Add([string]$reason) }
             continue
         }
         if (-not $gameSourceMode -or -not $GeneratedPairVerified) { continue }

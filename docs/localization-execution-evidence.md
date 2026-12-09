@@ -480,8 +480,14 @@ the zh-tw sidecar branch. The side's host environment must bind that sidecar
 path as absent, and no `*_localization_*` side load may have been loaded; the
 driver's probe then returns nil, so the branch never runs. Literal keys with
 path punctuation keep the blocker.
-`unproven_source_fields`, `mixed_io_dofile_loader`, and
-`duplicate_static_key` are never resolved by execution evidence. The workset
+`mixed_io_dofile_loader` is resolved because controlled execution is
+deterministic: engine globals, io and unbound side loads fail the run, so every
+`io_dofile` that runs in game under the bound environment ran in the proof and
+its output was classified. Every loaded side load must be a host-bound
+non-localization member (its SHA-256 is recorded and re-verified), and a
+document with a sidecar shape must have that sidecar bound as absent.
+`unproven_source_fields` and `duplicate_static_key` are never resolved by
+execution evidence. The workset
 records each side's driver SHA-256, output SHA-256, integrity evidence,
 `gameSource` dependency record, and resolved reasons under
 `old.coverage.executionProof` and `new.coverage.executionProof`.

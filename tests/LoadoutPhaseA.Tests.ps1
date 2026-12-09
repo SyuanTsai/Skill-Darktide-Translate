@@ -437,6 +437,26 @@ Describe 'Loadout Phase A：靜態單元層（無 runtime 證明）' {
         $plain = Read-LoadoutStaticDocument (New-LoadoutReducedSource)
         $plain.Contains('zhTwSidecarConditionalKeys') | Should -BeFalse
     }
+    # Scenario：Given 混合 io_dofile 載入器的受控執行，When 計算可解除原因，Then 只在載入的都是非語系 sideload、sidecar 缺檔已綁定時解除。
+    # Purpose：mixed_io_dofile_loader 由決定性執行覆蓋；sidecar 被載入或未綁定缺檔都維持阻擋。
+    It 'UnitT85_混合io_dofile載入器 <Name>' -ForEach @(
+        @{Name='解除'; Change=$null; Pass=$true}
+        @{Name='sidecar已載入'; Change='sidecar-loaded'; Pass=$false}
+        @{Name='sidecar未綁定缺檔'; Change='no-environment'; Pass=$false}
+        @{Name='無sidecar形狀也無環境'; Change='no-sidecar'; Pass=$true}
+    ) {
+        InModuleScope LocalizationCoverage -Parameters @{ Change = $Change; Pass = $Pass } {
+            $sidecar = 'Mod/scripts/mods/Mod/Mod_localization_zh-tw.lua'
+            $document = [ordered]@{ units = @(); ioDofileLoaderCallCount = 2; isIoDofileOnlyLoader = $false }
+            if ($Change -cne 'no-sidecar') { $document.zhTwSidecarPath = $sidecar }
+            $coverage = [ordered]@{ blockedReasons = @('mixed_io_dofile_loader'); blockedUnits = @() }
+            $environment = if ($Change -cin @('no-environment', 'no-sidecar')) { $null } else { [ordered]@{ locale = 'zh-tw'; absentFiles = @('./../mods/' + $sidecar) } }
+            $loaded = @('Mod/scripts/mods/Mod/Mod_lookup') + @(if ($Change -ceq 'sidecar-loaded') { 'Mod/scripts/mods/Mod/Mod_localization_zh-tw' })
+            $run = [ordered]@{ output = [ordered]@{ gameSource = [ordered]@{ files = @() }; loadedSideloads = $loaded } }
+            $resolved = @(Get-ExecutionResolvedReasons $document $coverage ([byte[]]@()) $run $false $environment) # When
+            if ($Pass) { $resolved | Should -Be @('mixed_io_dofile_loader') } else { $resolved.Count | Should -Be 0 } # Then
+        }
+    }
     # Scenario：Given 三類純字串 sidecar，When 經既有 sidecar parser，Then 僅有精確三鍵。
     # Purpose：以現有入口驗證封閉 lookup 映射，不宣稱已解析原包 datalookup 相依檔。
     It 'UnitT50_純資料sidecar僅映射精確三生成點' {
