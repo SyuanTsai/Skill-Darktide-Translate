@@ -4343,6 +4343,21 @@ function ConvertFrom-LuaQuotedLiteral {
 # Emit an independent recording version of the already text-only input. Each
 # constructor field becomes a key/value pair so Lua cannot fold duplicate keys
 # before the recorder sees them. Keep token boundaries and literal bytes intact.
+# True when every target before the "=" at $Equals is a plain name: "a = ...",
+# "local a, b = ..." or "a, b = ...". Plain names are locals or globals, never
+# table fields, so the audit recorder has nothing to observe. A field or index
+# target anywhere in the list keeps the statement unsupported.
+function Test-LuaAuditPlainNameTargets {
+    param($Tokens, [int] $Start, [int] $Equals)
+    $j = $Equals - 1
+    if ($j -lt $Start -or $Tokens[$j].type -cne 'identifier') { return $false }
+    while ($j - 2 -ge $Start -and $Tokens[$j - 1].text -ceq ',') {
+        $j -= 2
+        if ($Tokens[$j].type -cne 'identifier') { return $false }
+    }
+    -not ($j - 1 -ge $Start -and $Tokens[$j - 1].text -cin @('.', ':', ','))
+}
+
 function ConvertTo-LuaAuditTokenRange {
     param($Tokens, [int] $Start, [int] $End, [int] $Depth)
     if ($Depth -gt 64) { throw 'execution_budget_exceeded' }
@@ -4368,8 +4383,9 @@ function ConvertTo-LuaAuditTokenRange {
                 continue
             }
         }
-        if ($Tokens[$i].text -ceq '=' -and ($i -lt 1 -or $Tokens[$i - 1].type -cne 'identifier' -or
-            ($i -ge 2 -and $Tokens[$i - 2].text -cin @('.', ',')))) { throw 'execution_unsupported_value:assignment_target' }
+        if ($Tokens[$i].text -ceq '=' -and -not (Test-LuaAuditPlainNameTargets $Tokens $Start $i)) {
+            throw 'execution_unsupported_value:assignment_target'
+        }
         if ($Tokens[$i].text -ceq 'function' -and $i + 2 -le $End -and $Tokens[$i + 2].text -cin @('.', ':')) {
             throw 'execution_unsupported_value:method_assignment'
         }
