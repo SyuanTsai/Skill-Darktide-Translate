@@ -1,5 +1,5 @@
 {
-  "luaJitSha256": "b6d0b768a535c8a26d8f2a4a1f039c479ba11d71ee6ba309043f4cabb2d9c7c2",
+  "luaJitSha256": "c3d64edeb587ab9f0cce98b3cb615ea912f2c8578891e74850316facc0d32452",
   "functions": [
     { "name": "byte", "identityGroup": ["byte"] },
     { "name": "char", "identityGroup": ["char"] },
