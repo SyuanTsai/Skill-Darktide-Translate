@@ -723,6 +723,20 @@ run raises `execution_setting_row_unproven:<key>`.
   - **v2:** construction ∪ pizazz equals construction ∪ boring, which equals the
     final key set, and each pizazz language is copied exactly.
 
+The border branch of `apply_colours` adds, for each language `L` of
+`loc.Gold`, `loc.Silver`, `loc.Steel` or `loc.Tarnished`, the row
+`loc[temp][L] = temp` with `temp = apply_color_to_text(<name>, r, g, b)`. Such a
+row is decoration, not a translation. It is a passthrough row (never a unit,
+never written back, and OUTPUT must keep it identical) only when all of these
+hold; otherwise it stays `execution_unit_without_static_location`:
+- `apply_colours` is a proven template and the row is a generated write.
+- Its key is exactly `{#color(<n>,<n>,<n>)}<name>{#reset()}`, with 1–3 digit
+  numbers and `<name>` one of the four names above.
+- It has at least one language, no construction values, and the row
+  `return/<name>` exists.
+- Every language is a language of `return/<name>`, and every value is a string
+  equal to the decorated key.
+
 These rows are runtime setting-derived. Their final values are never translation
 units and are never written back. The static `mod_name` and colour units keep
 their construction values, and the existing decisions still block any overwrite

@@ -77,6 +77,29 @@ function Test-ExecutionGamePickupPassthroughRow([string] $Key, $Row, $Constructi
         [string]::Equals($arguments[0], [string]$map[$name], [StringComparison]::Ordinal)
 }
 
+# Rule 4: the border branch of the proven apply_colours template writes
+# loc[temp][L] = temp for every language L of loc[<name>] (name Gold, Silver,
+# Steel or Tarnished), where temp = apply_color_to_text(<name>, r, g, b). Such
+# a row is decoration, not a translation: its key and every value are the same
+# colour-wrapped English name. It is a passthrough row only when the template is
+# proven, the row is a generated write without construction values, its key is
+# exactly that shape, the source row exists, every language is a language of
+# the source row and every value equals the decorated name.
+function Test-ExecutionBorderDecorationRow([string] $Key, $Row, $ConstructionRow, [Collections.Generic.HashSet[string]] $GeneratedWrites, $Document, $Rows) {
+    if (@($Document['settingTemplates'] | Where-Object { $_ }) -cnotcontains 'apply_colours') { return $false }
+    if ($Key -cnotmatch '\Areturn/(\{#color\([0-9]{1,3},[0-9]{1,3},[0-9]{1,3}\)\}(Gold|Silver|Steel|Tarnished)\{#reset\(\)\})\z') { return $false }
+    $decorated = $Matches[1]; $sourceKey = 'return/' + $Matches[2]
+    if (-not $GeneratedWrites.Contains($Key) -or $Row -isnot [Collections.IDictionary] -or $Row.Count -eq 0) { return $false }
+    if ($null -ne $ConstructionRow -and ($ConstructionRow -isnot [Collections.IDictionary] -or $ConstructionRow.Count -ne 0)) { return $false }
+    if (-not (Test-LocalizationExecutionMapContains $Rows $sourceKey)) { return $false }
+    $source = $Rows[$sourceKey]
+    if ($source -isnot [Collections.IDictionary]) { return $false }
+    foreach ($language in @($Row.Keys)) {
+        if (-not (Test-LocalizationExecutionMapContains $source ([string]$language)) -or -not [string]::Equals([string]$Row[$language], $decorated, [StringComparison]::Ordinal)) { return $false }
+    }
+    $true
+}
+
 # A static unit the scanner located through a proven literal pairs loop
 # (`for K, V in pairs(<literal table>) do ACC["<prefix>" .. K] = V end`, or the
 # game-pickup fallback of that loop) is written by that loop at run time. In
@@ -367,7 +390,8 @@ function Get-ExecutionRows($Document, $Run, [string] $Locale) {
         if ($located.Contains($key)) { continue }
         $initialRow = if ($construction.ContainsKey($key)) { $construction[$key] } else { $null }
         if ((Test-ExecutionLocalePassthroughRow $key $rows[$key] $initialRow $generatedWrites $Locale $Document) -or
-            (Test-ExecutionGamePickupPassthroughRow $key $rows[$key] $initialRow $generatedWrites $Document)) {
+            (Test-ExecutionGamePickupPassthroughRow $key $rows[$key] $initialRow $generatedWrites $Document) -or
+            (Test-ExecutionBorderDecorationRow $key $rows[$key] $initialRow $generatedWrites $Document $rows)) {
             $passthrough[$key] = $rows[$key]
             continue
         }

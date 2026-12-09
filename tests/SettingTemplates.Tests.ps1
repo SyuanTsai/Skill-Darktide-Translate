@@ -123,6 +123,46 @@ Describe 'Markers settings templates (rule 4, static and host)' {
         (@($run.blockers | ForEach-Object { "$($_.code):$($_.key)" }) -join "`n") | Should -BeExactly $Failure
     }
 
+    # Scenario: Given a border row added by the proven apply_colours template, When rows are classified, Then only the exact decoration shape is a passthrough row.
+    # Purpose: the colour-wrapped English name is decoration, never a translation unit; any other shape stays without a static location.
+    It 'UnitT7497_border decoration rows <Name>' -ForEach @(
+        @{Name='positive'; Edit=''; Ok=$true}
+        @{Name='template not proven'; Edit='noTemplate'; Ok=$false}
+        @{Name='other name'; Edit='name'; Ok=$false}
+        @{Name='non-numeric colour'; Edit='colour'; Ok=$false}
+        @{Name='not a generated write'; Edit='notWritten'; Ok=$false}
+        @{Name='empty row'; Edit='empty'; Ok=$false}
+        @{Name='construction values'; Edit='construction'; Ok=$false}
+        @{Name='no source row'; Edit='noSource'; Ok=$false}
+        @{Name='language not in the source row'; Edit='language'; Ok=$false}
+        @{Name='value differs from the key'; Edit='value'; Ok=$false}
+        @{Name='non-string value'; Edit='number'; Ok=$false}
+    ) {
+        $decorated = '{#color(120,57,0)}Tarnished{#reset()}'
+        $key = "return/$decorated"
+        $row = [ordered]@{ en = $decorated; 'zh-tw' = $decorated }
+        $construction = [ordered]@{}
+        $rows = [Collections.Generic.Dictionary[string,object]]::new([StringComparer]::Ordinal)
+        $rows['return/Tarnished'] = [ordered]@{ en = 'Tarnished'; 'zh-tw' = '鏽' }
+        $writes = [Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
+        $null = $writes.Add($key)
+        $document = [ordered]@{ settingTemplates = @('apply_colours', 'toggle_pizazz_v2') }
+        switch ($Edit) {
+            'noTemplate' { $document.settingTemplates = @('toggle_pizazz_v2') }
+            'name' { $key = 'return/{#color(120,57,0)}Bronze{#reset()}'; $null = $writes.Add($key) }
+            'colour' { $key = 'return/{#color(r,57,0)}Tarnished{#reset()}'; $null = $writes.Add($key) }
+            'notWritten' { $writes.Clear() }
+            'empty' { $row = [ordered]@{} }
+            'construction' { $construction = [ordered]@{ en = $decorated } }
+            'noSource' { $null = $rows.Remove('return/Tarnished') }
+            'language' { $row['fr'] = $decorated }
+            'value' { $row['zh-tw'] = '鏽' }
+            'number' { $row['zh-tw'] = 1 }
+        }
+        $result = & (Get-Module LocalizationCoverage) { param($k, $r, $c, $w, $d, $rs) Test-ExecutionBorderDecorationRow $k $r $c $w $d $rs } $key $row $construction $writes $document $rows
+        $result | Should -Be $Ok
+    }
+
     # Scenario: Given executed toggle rows, When the settings row rule runs, Then only rows whose other-world key set is provably equal pass.
     # Purpose: a setting may change values but never the key set, and a branch may never drop a language (OLD zh-tw included).
     It 'UnitT7461_toggle rows <Name>' -ForEach @(
