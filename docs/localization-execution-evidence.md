@@ -737,6 +737,15 @@ hold; otherwise it stays `execution_unit_without_static_location`:
 - Every language is a language of `return/<name>`, and every value is a string
   equal to the decorated key.
 
+A border row whose value is translated (for example an OLD zh-tw value that
+differs from the decorated key) fails the last condition and blocks. In
+addition, if the key of a border passthrough row on either side is a static
+unit in OLD or NEW, the pair raises
+`execution_unit_without_static_location:<row>`, so a passthrough never drops
+or overwrites an OLD translation as a removal. The source rows
+`Gold`/`Silver`/`Steel`/`Tarnished` stay ordinary units under the existing
+decisions; the passthrough never writes them.
+
 These rows are runtime setting-derived. Their final values are never translation
 units and are never written back. The static `mod_name` and colour units keep
 their construction values, and the existing decisions still block any overwrite

@@ -135,7 +135,7 @@ Describe 'Markers settings templates (rule 4, static and host)' {
         @{Name='construction values'; Edit='construction'; Ok=$false}
         @{Name='no source row'; Edit='noSource'; Ok=$false}
         @{Name='language not in the source row'; Edit='language'; Ok=$false}
-        @{Name='value differs from the key'; Edit='value'; Ok=$false}
+        @{Name='value differs from the key (OLD translated zh-tw)'; Edit='value'; Ok=$false}
         @{Name='non-string value'; Edit='number'; Ok=$false}
     ) {
         $decorated = '{#color(120,57,0)}Tarnished{#reset()}'
@@ -161,6 +161,26 @@ Describe 'Markers settings templates (rule 4, static and host)' {
         }
         $result = & (Get-Module LocalizationCoverage) { param($k, $r, $c, $w, $d, $rs) Test-ExecutionBorderDecorationRow $k $r $c $w $d $rs } $key $row $construction $writes $document $rows
         $result | Should -Be $Ok
+    }
+
+    # Scenario: Given a border passthrough row, When OLD or NEW has a static unit with the same key, Then the pair blocks.
+    # Purpose: a passthrough never drops or overwrites an OLD translation of a border row; the source rows stay ordinary units.
+    It 'UnitT7498_border passthrough against static units <Name>' -ForEach @(
+        @{Name='no static unit'; Static=''; Side='new'; Failure=$null}
+        @{Name='OLD static unit with zh-tw'; Static='old'; Side='new'; Failure='execution_unit_without_static_location:return/{#color(120,57,0)}Tarnished{#reset()}'}
+        @{Name='NEW static unit'; Static='new'; Side='old'; Failure='execution_unit_without_static_location:return/{#color(120,57,0)}Tarnished{#reset()}'}
+        @{Name='source row unit only'; Static='source'; Side='new'; Failure=$null}
+    ) {
+        $decorated = '{#color(120,57,0)}Tarnished{#reset()}'
+        $old = [ordered]@{ units = @() }; $new = [ordered]@{ units = @() }
+        $unit = [ordered]@{ containerPath = '$'; key = $decorated; zhTwExpression = @{ raw = '"{#color(120,57,0)}鏽{#reset()}"' } }
+        $sourceUnit = [ordered]@{ containerPath = '$'; key = 'Tarnished'; zhTwExpression = @{ raw = '"鏽"' } }
+        switch ($Static) { 'old' { $old.units = @($unit) } 'new' { $new.units = @($unit) } 'source' { $old.units = @($sourceUnit); $new.units = @($sourceUnit) } }
+        $pass = [ordered]@{}; $pass["return/$decorated"] = [ordered]@{ en = $decorated }
+        $oldRows = [ordered]@{ passthrough = $(if ($Side -ceq 'old') { $pass } else { [ordered]@{} }) }
+        $newRows = [ordered]@{ passthrough = $(if ($Side -ceq 'new') { $pass } else { [ordered]@{} }) }
+        $check = { & (Get-Module LocalizationCoverage) { param($a, $b, $c, $d) Assert-ExecutionBorderPassthroughPair $a $b $c $d } $old $oldRows $new $newRows }
+        if ($null -eq $Failure) { $check | Should -Not -Throw } else { $check | Should -Throw $Failure }
     }
 
     # Scenario: Given executed toggle rows, When the settings row rule runs, Then only rows whose other-world key set is provably equal pass.

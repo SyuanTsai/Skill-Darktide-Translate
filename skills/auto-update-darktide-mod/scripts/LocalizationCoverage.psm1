@@ -85,6 +85,23 @@ function Test-ExecutionGamePickupPassthroughRow([string] $Key, $Row, $Constructi
 # proven, the row is a generated write without construction values, its key is
 # exactly that shape, the source row exists, every language is a language of
 # the source row and every value equals the decorated name.
+# A border passthrough row on either side must not be a static unit in OLD or
+# NEW: the passthrough would otherwise drop that unit's OLD zh-tw as a removal.
+function Assert-ExecutionBorderPassthroughPair($OldDocument, $OldRows, $NewDocument, $NewRows) {
+    $staticKeys = [Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
+    foreach ($document in @($OldDocument, $NewDocument)) {
+        foreach ($unit in @($document.units)) { $null = $staticKeys.Add((Get-ExecutionRowKey ([string]$unit.containerPath) ([string]$unit.key))) }
+    }
+    foreach ($rows in @($OldRows, $NewRows)) {
+        if ($rows.passthrough -isnot [Collections.IDictionary]) { continue }
+        foreach ($key in @($rows.passthrough.Keys | Sort-Object -CaseSensitive)) {
+            if ([string]$key -cmatch '\Areturn/\{#color\(' -and $staticKeys.Contains([string]$key)) {
+                throw "execution_unit_without_static_location:$key"
+            }
+        }
+    }
+}
+
 function Test-ExecutionBorderDecorationRow([string] $Key, $Row, $ConstructionRow, [Collections.Generic.HashSet[string]] $GeneratedWrites, $Document, $Rows) {
     if (@($Document['settingTemplates'] | Where-Object { $_ }) -cnotcontains 'apply_colours') { return $false }
     if ($Key -cnotmatch '\Areturn/(\{#color\([0-9]{1,3},[0-9]{1,3},[0-9]{1,3}\)\}(Gold|Silver|Steel|Tarnished)\{#reset\(\)\})\z') { return $false }
@@ -1028,6 +1045,11 @@ function Set-LocalizationExecutionPair {
             loadedSideloads=(Get-LocalizationExecutionLoadedSideloads $run $sideloads) }
     }
     if ($failed) { return }
+    try { Assert-ExecutionBorderPassthroughPair $Old $evidence[0].rows $New $evidence[1].rows }
+    catch {
+        foreach ($item in $evidence) { $item.document.executionFailure = $_.Exception.Message }
+        return
+    }
     $gameSourceMode = @($evidence[0].rows.gameSource.files).Count -gt 0 -and @($evidence[1].rows.gameSource.files).Count -gt 0
     $generatedPairVerified = $false
     if ($gameSourceMode) {
