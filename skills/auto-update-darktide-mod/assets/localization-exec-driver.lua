@@ -830,7 +830,8 @@ local function run()
         if select("#", ...) > 0 or type(id) ~= "string" or nodes[id] or not id:match("^[A-Za-z0-9_]+$") then
             fail("execution_unsupported_call", "mod:get")
         end
-        record("mod:get", id)
+        -- Not recorded as a call: apply_colours reads settings in pairs(loc)
+        -- order, which LuaJIT's per-state string hash seed varies between runs.
         local token = setmetatable({}, settingMeta)
         settingTokens[token] = id
         protected[token] = true
@@ -844,7 +845,6 @@ local function run()
         for i = 1, count do
             if not settingTokens[select(i, ...)] then fail("execution_unsupported_call", "setting_branch") end
         end
-        record("setting_branch", op)
         return op == "ne_false"
     end)
     local function guarded(name, fn)
