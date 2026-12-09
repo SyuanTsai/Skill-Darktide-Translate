@@ -110,4 +110,50 @@ Describe 'Markers settings templates (rule 4, static and host)' {
         (@($environment.settingTemplates) -join ',') | Should -BeExactly 'apply_colours,toggle_pizazz_v2'
         Get-LocalizationExecutionHostEnvironment (Read-SettingDocument (New-SettingSource -Before 'local pairs = pairs')) $false | Should -BeNullOrEmpty
     }
+
+    # Scenario: Given raw and audit runs that differ only in the multiset of setting IDs read, When execution compares them, Then it is nondeterministic.
+    # Purpose: setting reads are order-only; the same IDs must be read the same number of times in every run.
+    It 'UnitT7464_setting read multiset <Name>' -ForEach @(
+        @{Name='same multiset'; Audit=@('a_R', 'a_R', 'b_G'); Nondeterministic=$false}
+        @{Name='other count'; Audit=@('a_R', 'b_G'); Nondeterministic=$true}
+        @{Name='other ID'; Audit=@('a_R', 'a_R', 'c_G'); Nondeterministic=$true}
+    ) {
+        . (Join-Path $PSScriptRoot 'LocalizationExecutionFixtureSupport.ps1')
+        $pin = & (Get-Module LuaLocalizationExecution) { Get-LuaExecutionGameSourcePin }
+        $script:runIndex = 0
+        $auditReads = @($Audit)
+        $engine = {
+            param($Driver, $InputSha256, [byte[]] $Packet, $RunProcess)
+            $script:runIndex++
+            $reads = if ($script:runIndex -eq 3) { $auditReads } else { @('a_R', 'a_R', 'b_G') }
+            @{ sha256 = 'same'; data = [ordered]@{
+                units = [ordered]@{}; globalStrings = [ordered]@{}; constructionUnits = [ordered]@{}; constructionGlobalStrings = [ordered]@{}
+                calls = @(); symbolCount = 0; loadedSideloads = @(); generatedKeyWrites = @(); settingReads = $reads
+                gameSource = [ordered]@{ commit = $pin.commit; files = @() } } }
+        }.GetNewClosure()
+        Set-LocalizationExecutionTestContext -Engine $engine
+        try {
+            $run = Invoke-LuaLocalizationExecution -Bytes ([Text.Encoding]::UTF8.GetBytes("local mod = get_mod(`"A`")`nreturn {}"))
+        } finally { Set-LocalizationExecutionTestContext -Engine $null }
+        $codes = @($run.blockers | ForEach-Object { $_.code })
+        if ($Nondeterministic) { $codes | Should -Contain 'execution_nondeterministic' } else { $codes | Should -Not -Contain 'execution_nondeterministic' }
+    }
+
+    # Scenario: Given apply_colours rows, When the settings row rule runs, Then every row the setting branch could rewrite must hold only plain strings.
+    # Purpose: the other world rewrites exactly the same languages with a decoration of the same text, so no language can be dropped or replaced by other text.
+    It 'UnitT7465_apply_colours rows <Name>' -ForEach @(
+        @{Name='plain strings'; Key='return/marker_colour'; Final='{"en":"C","zh-tw":"色"}'; Construction='{"en":"C","zh-tw":"色"}'; Ok=$true}
+        @{Name='setting suffix key is not rewritten'; Key='return/marker_colour_R'; Final='{"en":{"$sym":"{}"}}'; Construction='{"en":"C"}'; Ok=$true}
+        @{Name='symbolic zh-tw'; Key='return/marker_colour'; Final='{"en":"C","zh-tw":{"$sym":"{}"}}'; Construction='{"en":"C","zh-tw":"色"}'; Ok=$false}
+        @{Name='symbolic construction'; Key='return/marker_colour'; Final='{"en":"C"}'; Construction='{"en":{"$sym":"{}"}}'; Ok=$false}
+        @{Name='construction lacks a final language'; Key='return/marker_colour'; Final='{"en":"C","zh-tw":"色"}'; Construction='{"en":"C"}'; Ok=$false}
+    ) {
+        $finalRows = [Collections.Generic.Dictionary[string,object]]::new([StringComparer]::Ordinal)
+        $finalRows[$Key] = ConvertFrom-Json -AsHashtable $Final
+        $initialRows = [Collections.Generic.Dictionary[string,object]]::new([StringComparer]::Ordinal)
+        $initialRows[$Key] = ConvertFrom-Json -AsHashtable $Construction
+        $document = @{ settingTemplates = @('apply_colours') }
+        $call = { & (Get-Module LocalizationCoverage) { param($d, $r, $c) Assert-ExecutionSettingRows $d $r $c } $document $finalRows $initialRows }
+        if ($Ok) { $call | Should -Not -Throw } else { $call | Should -Throw 'execution_setting_row_unproven:*' }
+    }
 }

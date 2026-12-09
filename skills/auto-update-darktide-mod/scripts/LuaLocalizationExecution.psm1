@@ -424,6 +424,12 @@ function Invoke-ExecutionProcess($Executable, $Driver, [byte[]] $Packet) {
             $output.calls = @($document.RootElement.GetProperty('calls').EnumerateArray() | ForEach-Object { $_.GetString() })
             $output.symbolCount = $document.RootElement.GetProperty('symbolCount').GetInt32()
             $output.loadedSideloads = @($document.RootElement.GetProperty('loadedSideloads').EnumerateArray() | ForEach-Object { $_.GetString() })
+            # Sorted multiset of Markers setting IDs read (rule 4); the raw runs
+            # compare it through the output hash and audit compares it below.
+            $settingReadsElement = [Text.Json.JsonElement]::new()
+            $output.settingReads = if ($document.RootElement.TryGetProperty('settingReads', [ref]$settingReadsElement)) {
+                @($settingReadsElement.EnumerateArray() | ForEach-Object { $_.GetString() })
+            } else { @() }
         $output.generatedKeyWrites = @($document.RootElement.GetProperty('generatedKeyWrites').EnumerateArray() | ForEach-Object { $_.GetString() })
         $gameSourceElement = $document.RootElement.GetProperty('gameSource')
         $output.gameSource = [ordered]@{
@@ -538,7 +544,7 @@ function Invoke-LuaLocalizationExecution {
             if ($null -eq $first) { $first = $run }
             elseif ($mode -ceq 'raw' -and $first.sha256 -cne $run.sha256) { throw 'execution_nondeterministic' }
             elseif ($mode -ceq 'audit') {
-                foreach ($field in @('units','globalStrings','calls','symbolCount','loadedSideloads','gameSource')) {
+                foreach ($field in @('units','globalStrings','calls','symbolCount','loadedSideloads','gameSource','settingReads')) {
                     $rawValue = ConvertTo-Json -InputObject $first.data[$field] -Depth 40 -Compress
                     $auditValue = ConvertTo-Json -InputObject $run.data[$field] -Depth 40 -Compress
                     if (-not [string]::Equals($rawValue, $auditValue, [StringComparison]::Ordinal)) { throw 'execution_nondeterministic' }

@@ -115,6 +115,28 @@ function Test-ExecutionLocalHelperValue($Document, [string] $Expression, $Value)
 # be the same set. The executed copy must equal its source row.
 function Assert-ExecutionSettingRows($Document, $Rows, $Construction) {
     $names = @($Document['settingTemplates'] | Where-Object { $_ })
+    if ($names -ccontains 'apply_colours') {
+        # The setting branch rewrites loc[key][L] = decoration(strip(text)) for
+        # every language L of a top-level key containing "colour" but not
+        # colour_R/_G/_B. Every such language must hold a plain string in the
+        # construction row and in the final row, and the final languages must
+        # be construction languages, so the other world rewrites the same
+        # languages with a decoration of the same kind of text.
+        foreach ($key in @($Rows.Keys)) {
+            if ($key -cnotmatch '\Areturn/([^.]+)\z') { continue }
+            $name = $Matches[1]
+            if (-not $name.Contains('colour') -or $name.Contains('colour_R') -or $name.Contains('colour_G') -or $name.Contains('colour_B')) { continue }
+            $final = $Rows[$key]
+            $initial = if ($Construction.ContainsKey($key)) { $Construction[$key] }
+            if ($final -isnot [Collections.IDictionary] -or $initial -isnot [Collections.IDictionary]) { throw "execution_setting_row_unproven:$name" }
+            foreach ($language in $final.Keys) {
+                if (-not $initial.Contains($language) -or $final[$language] -isnot [string]) { throw "execution_setting_row_unproven:$name" }
+            }
+            foreach ($language in $initial.Keys) {
+                if ($initial[$language] -isnot [string]) { throw "execution_setting_row_unproven:$name" }
+            }
+        }
+    }
     $variant = @($names | Where-Object { $_ -cin @('toggle_pizazz_v1', 'toggle_pizazz_v2') })
     if ($variant.Count -eq 0) { return }
     $fail = 'execution_setting_row_unproven:mod_name'

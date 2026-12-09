@@ -819,6 +819,7 @@ local function run()
     -- setting is an opaque token that supports nothing but the template branch;
     -- the branch is evaluated in the representative all-unset (nil) world.
     local settingTokens = setmetatable({}, {__mode="k"})
+    local settingReads = {}
     local function settingUsed() fail("execution_setting_value_used", "mod:get") end
     registerInternalFunction(settingUsed)
     local settingMeta = {__metatable=false}
@@ -830,8 +831,11 @@ local function run()
         if select("#", ...) > 0 or type(id) ~= "string" or nodes[id] or not id:match("^[A-Za-z0-9_]+$") then
             fail("execution_unsupported_call", "mod:get")
         end
-        -- Not recorded as a call: apply_colours reads settings in pairs(loc)
-        -- order, which LuaJIT's per-state string hash seed varies between runs.
+        -- Not a call record: apply_colours reads settings in pairs(loc) order,
+        -- which LuaJIT's per-state string hash seed varies between runs. The
+        -- sorted multiset of IDs read is output instead, so every run must read
+        -- the same IDs the same number of times.
+        settingReads[#settingReads + 1] = id
         local token = setmetatable({}, settingMeta)
         settingTokens[token] = id
         protected[token] = true
@@ -2147,13 +2151,20 @@ local function run()
     if mainStubAccess then fail("execution_unbound_global", mainStubAccess) end
     assertGameSnapshotsIntact()
     collect(mainOutput, "return/", units, constructionUnits, 0)
+    local function settingReadsJson()
+        local ids = {}
+        for i, id in ipairs(settingReads) do ids[i] = id end
+        table.sort(ids)
+        for i, id in ipairs(ids) do ids[i] = quote(id) end
+        return table.concat(ids, ",")
+    end; registerInternalFunction(settingReadsJson)
     local generatedPaths = sorted(generatedKeyWrites)
     local generatedJson = {}
     for _, path in ipairs(generatedPaths) do generatedJson[#generatedJson + 1] = quote(path) end
     local result = '{"calls":[' .. table.concat(calls, ",") .. '],"constructionGlobalStrings":' .. object(constructionGlobals) ..
         ',"constructionUnits":' .. object(constructionUnits) .. ',"gameSource":{"commit":' .. quote(gameSourceCommit) .. ',"files":[' ..
         table.concat(loadedGameFiles, ",") .. ']},"generatedKeyWrites":[' .. table.concat(generatedJson, ",") .. '],"globalStrings":' .. object(globals) ..
-        ',"loadedSideloads":[' .. table.concat(loadedSideloads, ",") .. '],"symbolCount":' .. tostring(symbolCount) ..
+        ',"loadedSideloads":[' .. table.concat(loadedSideloads, ",") .. '],"settingReads":[' .. settingReadsJson() .. '],"symbolCount":' .. tostring(symbolCount) ..
         ',"units":' .. object(units) .. '}'
     if verifyPureCalls then
         result = result:sub(1, -2) .. ',"selfTestEvidence":' .. evidenceJson() .. '}'

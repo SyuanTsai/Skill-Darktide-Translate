@@ -561,7 +561,18 @@ In the driver:
 - The branch is evaluated in the representative all-unset world: `all_ne_nil`
   and `truthy` give false, and `ne_false` gives true.
 
-The other worlds are covered by key-set proofs:
+Setting reads are not call records, because `apply_colours` reads them in
+`pairs(loc)` order and LuaJIT's string hash seed varies between runs. The
+output instead carries `settingReads`, the sorted multiset of IDs read.
+- Raw runs must have identical output hashes, so every row, every remaining
+  call and this multiset must match.
+- The audit run must have the same `settingReads`.
+
+The other worlds are covered by key-set proofs. In addition, for `apply_colours`
+every top-level row whose key contains `colour` but not
+`colour_R`/`colour_G`/`colour_B` must hold only plain strings in both its
+construction and final rows, and its final languages must be construction
+languages. Otherwise the run raises `execution_setting_row_unproven:<key>`.
 - For `apply_colours`, the template proof shows that a set setting never
   changes the key set. It also shows that the colour decoration wraps the
   construction text with its `{#…}` markup removed.
