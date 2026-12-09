@@ -2,7 +2,36 @@
   "schemaVersion": 1,
   "driverSha256": "ec61bd42ccdefaa8a3db9439ac71a5d0b4579bb80b18c8f962944d7a36d0be78",
   "results": {
-    "0007d34c1ccab0e5c2b82310838783284a650bb0c093e4598c79194bf8f3127d/5bc89e0e54182cde33d86472afc642840e4fad3a5459a0630f40982a5d236a46": {
+    "0007d34c1ccab0e5c2b82310838783284a650bb0c093e4598c79194bf8f3127d/07ff01da3a0af73e53e6ce7ad058c6ccce2d974fc6219e1743180059842bc6f4": {
+      "data": {
+        "units": {
+          "return/entry": {
+            "en": "New source",
+            "zh-tw": "translated text"
+          }
+        },
+        "globalStrings": {},
+        "constructionUnits": {
+          "return/entry": {
+            "en": "New source",
+            "zh-tw": "translated text"
+          }
+        },
+        "constructionGlobalStrings": {},
+        "calls": [
+          "require(scripts/utilities/ui/text)"
+        ],
+        "symbolCount": 0,
+        "loadedSideloads": [],
+        "generatedKeyWrites": [],
+        "gameSource": {
+          "commit": "293af811c4b37f6dee21188801624e37d3a2cb68",
+          "files": []
+        }
+      },
+      "sha256": "04592144f8ccb78c45e59d20a7c5d19c4f3f6d9327cd08f71250f47750666fe4"
+    },
+    "0007d34c1ccab0e5c2b82310838783284a650bb0c093e4598c79194bf8f3127d/4415fadb5775506df2a097b2b5e047494ddcc04e23389c3a90b56b76a59c5f94": {
       "data": {
         "units": {
           "return/entry": {
@@ -22,40 +51,11 @@
         "loadedSideloads": [],
         "generatedKeyWrites": [],
         "gameSource": {
-          "commit": "e46b8926cfa3fa35503e4b80b15aab7a804314e4",
+          "commit": "293af811c4b37f6dee21188801624e37d3a2cb68",
           "files": []
         }
       },
-      "sha256": "8d0e093780aba4bb68bbe9e5fbc217040df8c7a2d21b8bc5fe5a95c94aa8a54d"
-    },
-    "0007d34c1ccab0e5c2b82310838783284a650bb0c093e4598c79194bf8f3127d/a1adc3be3f9acd150bf3c738eb902551a3ec612439e6ea5c6cc88c1b89b5641a": {
-      "data": {
-        "units": {
-          "return/entry": {
-            "en": "New source",
-            "zh-tw": "translated text"
-          }
-        },
-        "globalStrings": {},
-        "constructionUnits": {
-          "return/entry": {
-            "en": "New source",
-            "zh-tw": "translated text"
-          }
-        },
-        "constructionGlobalStrings": {},
-        "calls": [
-          "require(scripts/utilities/ui/text)"
-        ],
-        "symbolCount": 0,
-        "loadedSideloads": [],
-        "generatedKeyWrites": [],
-        "gameSource": {
-          "commit": "e46b8926cfa3fa35503e4b80b15aab7a804314e4",
-          "files": []
-        }
-      },
-      "sha256": "6421e000953be852a56baa4dd31efb267574f2162c23365eaa5b705d4a0e3380"
+      "sha256": "ede8807d9428cac83b5d23c61398ea2dd89c72f89a9fb0a3ae78ec34e9c62509"
     },
     "005697d825efa898fc8ba84272731bb171a251433edbe997f3a93cf402e6de00/41c49cdf9d6dc64a78a539414ae874ee45f69bda6b50670a39b90b2f1e7dbfe8": {
       "failure": "execution_unsupported_call:mod:localize"
@@ -353,66 +353,6 @@
     "08f5e71aa9297bcc55c8e0bfa7fdea706671ee1da29329fa85808bc19cf31984/812c2d509ecff12a6b7d3694ebb295eec7f043d6eaf42ea1221816a5449ffa78": {
       "failure": "execution_game_data_mutated:scripts/testmods/proxy_suite.lua[2][1]"
     },
-    "09284e0214cccdd796e118d894b838fddab99649ceb14647e051eaeb8448e4d9/1484c6aee2ff488ff2a0ac8722a9fb95137bbd91a9f68807f4e2f8c0bf41f609": {
-      "data": {
-        "units": {
-          "return/entry": {
-            "en": {
-              "$sym": "{\"kind\":\"concat\",\"parts\":[{\"kind\":\"call\",\"name\":\"mod:localize\",\"args\":[\"loc_x\"]},\" source\"]}"
-            }
-          }
-        },
-        "globalStrings": {},
-        "constructionUnits": {
-          "return/entry": {
-            "en": {
-              "$sym": "{\"kind\":\"concat\",\"parts\":[{\"kind\":\"call\",\"name\":\"mod:localize\",\"args\":[\"loc_x\"]},\" source\"]}"
-            }
-          }
-        },
-        "constructionGlobalStrings": {},
-        "calls": [
-          "get_mod(fixture)",
-          "mod:localize(loc_x)"
-        ],
-        "symbolCount": 2,
-        "loadedSideloads": [],
-        "generatedKeyWrites": [],
-        "gameSource": {
-          "commit": "e46b8926cfa3fa35503e4b80b15aab7a804314e4",
-          "files": []
-        }
-      },
-      "sha256": "4cac897638b5d0d9c0001111540704133f77cdd506dea1adaad4478a5809b890"
-    },
-    "09284e0214cccdd796e118d894b838fddab99649ceb14647e051eaeb8448e4d9/2535d32fc74a77c83b47487c0158698f3582b986d1248f87971c1d496ce6292f": {
-      "data": {
-        "units": {
-          "return/entry": {
-            "en": {
-              "$sym": "{\"kind\":\"concat\",\"parts\":[{\"kind\":\"call\",\"name\":\"mod:localize\",\"args\":[\"loc_x\"]},\" source\"]}"
-            }
-          }
-        },
-        "globalStrings": {},
-        "constructionUnits": {
-          "return/entry": {}
-        },
-        "constructionGlobalStrings": {},
-        "calls": [
-          "get_mod(fixture)",
-          "mod:localize(loc_x)"
-        ],
-        "symbolCount": 2,
-        "loadedSideloads": [],
-        "generatedKeyWrites": [],
-        "gameSource": {
-          "commit": "e46b8926cfa3fa35503e4b80b15aab7a804314e4",
-          "files": []
-        }
-      },
-      "sha256": "17e8099c05fa8bd4ff23dc47875d5d0d93c8375016d58987a1459a489a586dd2"
-    },
     "09284e0214cccdd796e118d894b838fddab99649ceb14647e051eaeb8448e4d9/36a67317fabb56d0eff3f81b1ac0ebcb9c07685e4f3e234cedb3fefb0d797123": {
       "data": {
         "units": {
@@ -444,6 +384,66 @@
         }
       },
       "sha256": "894b2e565a75da2f521f4181bf94b0a3c344cff3b38d0875ad6a3d5278041945"
+    },
+    "09284e0214cccdd796e118d894b838fddab99649ceb14647e051eaeb8448e4d9/48389ac71619857b40d9c96b8ac70fbc4f2c4dc488431e72078798c6327bb723": {
+      "data": {
+        "units": {
+          "return/entry": {
+            "en": {
+              "$sym": "{\"kind\":\"concat\",\"parts\":[{\"kind\":\"call\",\"name\":\"mod:localize\",\"args\":[\"loc_x\"]},\" source\"]}"
+            }
+          }
+        },
+        "globalStrings": {},
+        "constructionUnits": {
+          "return/entry": {}
+        },
+        "constructionGlobalStrings": {},
+        "calls": [
+          "get_mod(fixture)",
+          "mod:localize(loc_x)"
+        ],
+        "symbolCount": 2,
+        "loadedSideloads": [],
+        "generatedKeyWrites": [],
+        "gameSource": {
+          "commit": "293af811c4b37f6dee21188801624e37d3a2cb68",
+          "files": []
+        }
+      },
+      "sha256": "989f0cc67f543689bf07760cd2c888d8c7f5c4af2f1538767d35d35b747484bb"
+    },
+    "09284e0214cccdd796e118d894b838fddab99649ceb14647e051eaeb8448e4d9/b2b9879749acf8fe173b61d23cd44786e7e15c9ac881fc5b24651e3d27275d3b": {
+      "data": {
+        "units": {
+          "return/entry": {
+            "en": {
+              "$sym": "{\"kind\":\"concat\",\"parts\":[{\"kind\":\"call\",\"name\":\"mod:localize\",\"args\":[\"loc_x\"]},\" source\"]}"
+            }
+          }
+        },
+        "globalStrings": {},
+        "constructionUnits": {
+          "return/entry": {
+            "en": {
+              "$sym": "{\"kind\":\"concat\",\"parts\":[{\"kind\":\"call\",\"name\":\"mod:localize\",\"args\":[\"loc_x\"]},\" source\"]}"
+            }
+          }
+        },
+        "constructionGlobalStrings": {},
+        "calls": [
+          "get_mod(fixture)",
+          "mod:localize(loc_x)"
+        ],
+        "symbolCount": 2,
+        "loadedSideloads": [],
+        "generatedKeyWrites": [],
+        "gameSource": {
+          "commit": "293af811c4b37f6dee21188801624e37d3a2cb68",
+          "files": []
+        }
+      },
+      "sha256": "74fccccb5efa42a8e0abaa058a1d9c24f5fee3e2b7e711758b6823fbfed3a527"
     },
     "09284e0214cccdd796e118d894b838fddab99649ceb14647e051eaeb8448e4d9/d35e19ee107bd731bcf31691c0f0eb0df5863138f322f731b82d128baac640bb": {
       "data": {
@@ -695,36 +695,7 @@
       },
       "sha256": "894b2e565a75da2f521f4181bf94b0a3c344cff3b38d0875ad6a3d5278041945"
     },
-    "0e5a62bb77525d0689d5956f3b26f257d638d5f842168c50ae52c63c97189f20/245de1d608333e31ec3475f1adcf2e9cec7a8913889761a2fb0e7eed405e9fd0": {
-      "data": {
-        "units": {
-          "return/entry": {
-            "en": "New source",
-            "zh-tw": "upstream"
-          }
-        },
-        "globalStrings": {},
-        "constructionUnits": {
-          "return/entry": {
-            "en": "New source",
-            "zh-tw": "upstream"
-          }
-        },
-        "constructionGlobalStrings": {},
-        "calls": [
-          "require(scripts/utilities/ui/text)"
-        ],
-        "symbolCount": 0,
-        "loadedSideloads": [],
-        "generatedKeyWrites": [],
-        "gameSource": {
-          "commit": "e46b8926cfa3fa35503e4b80b15aab7a804314e4",
-          "files": []
-        }
-      },
-      "sha256": "3bbd0fba841b9ddf0cfc04c9d88c9be830b37daa8de9bd402aea0c763b7c1c4a"
-    },
-    "0e5a62bb77525d0689d5956f3b26f257d638d5f842168c50ae52c63c97189f20/e114fb276bfc4e45e462228b41990730d7c795302e96b53d6a7c424dab25b9c9": {
+    "0e5a62bb77525d0689d5956f3b26f257d638d5f842168c50ae52c63c97189f20/313ed99c1ad44449a89528906276ce9dcd79beb1d6d29683c61e28ae1ee4b151": {
       "data": {
         "units": {
           "return/entry": {
@@ -744,11 +715,40 @@
         "loadedSideloads": [],
         "generatedKeyWrites": [],
         "gameSource": {
-          "commit": "e46b8926cfa3fa35503e4b80b15aab7a804314e4",
+          "commit": "293af811c4b37f6dee21188801624e37d3a2cb68",
           "files": []
         }
       },
-      "sha256": "d6fe16b429a0adfb167cae32d4b28afb2422afe525f2a836027d8887acb32dbf"
+      "sha256": "c8f472a28689a66c77569b6c24260986843a75227846e74ca4102026df476a97"
+    },
+    "0e5a62bb77525d0689d5956f3b26f257d638d5f842168c50ae52c63c97189f20/bf10660f8d555d319f06c319cfb8744e7f6ac7d24d15f083ad238aeb95d300a3": {
+      "data": {
+        "units": {
+          "return/entry": {
+            "en": "New source",
+            "zh-tw": "upstream"
+          }
+        },
+        "globalStrings": {},
+        "constructionUnits": {
+          "return/entry": {
+            "en": "New source",
+            "zh-tw": "upstream"
+          }
+        },
+        "constructionGlobalStrings": {},
+        "calls": [
+          "require(scripts/utilities/ui/text)"
+        ],
+        "symbolCount": 0,
+        "loadedSideloads": [],
+        "generatedKeyWrites": [],
+        "gameSource": {
+          "commit": "293af811c4b37f6dee21188801624e37d3a2cb68",
+          "files": []
+        }
+      },
+      "sha256": "9da1a91abab14ac1283251cb59d199c33226378e4d46fcc255c50984e75231cf"
     },
     "0e8ee9f191755563822c3c9462960add99876c1c6c6d63425da1c33e44fe9e4e/68fffb6deac22af788a6f21760571c5d5d12e216294c1c4ea97fc5675361ce8c": {
       "data": {
@@ -1434,7 +1434,7 @@
       "failure": "execution_absent_engine_global:Pad1"
     },
     "155e9f803aecb0b9cf9f780352c735dcbaa89126b8d1806c447260302ac14e8a/cf124cef22d5794b27b3ccb29f217604c1f0fb29e49549c8a48b012941c19205": {
-      "failure": "execution_game_data_mutated:scripts/testmods/freeze_fix8.lua.state.extra"
+      "failure": "execution_game_data_mutated:scripts/testmods/freeze_fix8.lua.extra"
     },
     "15e72c2594d55853a5e6b804d38346c49faeafdb6ac7a03b41542a235c3d1913/f6d596953ef97fcfa121e8b3f821df574b6d9e0271da0d82ee85bd2c64a31aa1": {
       "failure": "execution_absent_engine_global:Pad1"
@@ -1860,7 +1860,7 @@
       },
       "sha256": "6819b4f7fba090d3eb7385e95be7ede413d1bc06ff517825fdf2bdcdf667ea76"
     },
-    "1d6a8d37462b128743002da28066cbe5afb6627dc4963a0c312097d0c7b3092d/782939bddaab7551f34a1ac48ca0e223e446f909cb790cdfc1a7f4d6292cfca2": {
+    "1d6a8d37462b128743002da28066cbe5afb6627dc4963a0c312097d0c7b3092d/406611adde60874cd8afcbf29a8f5e9e74f79971a8c2537d220c884f87ef3b96": {
       "data": {
         "units": {
           "return/pending": {
@@ -1880,13 +1880,13 @@
         "loadedSideloads": [],
         "generatedKeyWrites": [],
         "gameSource": {
-          "commit": "e46b8926cfa3fa35503e4b80b15aab7a804314e4",
+          "commit": "293af811c4b37f6dee21188801624e37d3a2cb68",
           "files": []
         }
       },
-      "sha256": "bf8b208c86137af86634bce3964d7e4292178fd44ac7bd5ed364d220026c6038"
+      "sha256": "aecb497f155612d0fb05afabfec283fd7961a6707c850dc912840455bf6b2848"
     },
-    "1d6a8d37462b128743002da28066cbe5afb6627dc4963a0c312097d0c7b3092d/d6d97014f79be33d15947c9517a7a83cdaa97ed81c0ccf03aa774f7700561ef6": {
+    "1d6a8d37462b128743002da28066cbe5afb6627dc4963a0c312097d0c7b3092d/cd438d1a8cf4b71fb81b586d335bdf1418957b1379152a091f4c3baa1079ebd9": {
       "data": {
         "units": {
           "return/pending": {
@@ -1909,11 +1909,11 @@
         "loadedSideloads": [],
         "generatedKeyWrites": [],
         "gameSource": {
-          "commit": "e46b8926cfa3fa35503e4b80b15aab7a804314e4",
+          "commit": "293af811c4b37f6dee21188801624e37d3a2cb68",
           "files": []
         }
       },
-      "sha256": "e9c7eebac6c8b345cb871db10c22885188fec85c06fdd6696117f4ba7b1b09b8"
+      "sha256": "cc5c1f9e35f361eab3da020d7b49f70cf506a763d106668a2a55024446be73ad"
     },
     "1e1b4cd3d5b4fab39aefb03ccc352b9738107a2c639b89132a2530b6f1383ee1/0c97ed9a9fa66fc5489f01d3287f90970d3d873f09dfe6ae3d891e52d16f0718": {
       "data": {
@@ -2281,7 +2281,7 @@
     "247222446e94da42909bb3fd84f0650fe59b0bc5a6b215e26c8c9abf5aa03498/1c4d5989deed470916111450246d2d0789e128a91daf186f9416aa040e81d0c3": {
       "failure": "execution_game_data_mutated:scripts/testmods/fix15_data.lua.events"
     },
-    "24f0d6d1b4fb30656465bcdedb1415705b638f5bb20a1fb5c96e52098295ef9e/5bdc1a520e7ff7af4e7711ad1b0ab6b4a2666178866192c07472cff0c623f2c1": {
+    "24f0d6d1b4fb30656465bcdedb1415705b638f5bb20a1fb5c96e52098295ef9e/30a10d65e298d765d9d93b836e6873e1512ae50596ede9282e3ffb7354f6c9fc": {
       "data": {
         "units": {
           "return/age": {
@@ -2317,13 +2317,13 @@
         "loadedSideloads": [],
         "generatedKeyWrites": [],
         "gameSource": {
-          "commit": "e46b8926cfa3fa35503e4b80b15aab7a804314e4",
+          "commit": "293af811c4b37f6dee21188801624e37d3a2cb68",
           "files": []
         }
       },
-      "sha256": "4027988777ebfcd030a70fc554adb68f5fbb4eb831c5c0bd15ca332901c48531"
+      "sha256": "8c02fecdc5fd0f251199d3a0e6f3a1f42991e7885cad8ebc51d98e790e92965a"
     },
-    "24f0d6d1b4fb30656465bcdedb1415705b638f5bb20a1fb5c96e52098295ef9e/8619c3c5dbd83d4f0982c34e2340db0c946ab0d25b6e1673cee4bd7d60f7b6da": {
+    "24f0d6d1b4fb30656465bcdedb1415705b638f5bb20a1fb5c96e52098295ef9e/cd2231956a2442af3b3155249dcbd7b35ea77d555c12f56f016092666220810b": {
       "data": {
         "units": {
           "return/age": {
@@ -2370,11 +2370,11 @@
         "loadedSideloads": [],
         "generatedKeyWrites": [],
         "gameSource": {
-          "commit": "e46b8926cfa3fa35503e4b80b15aab7a804314e4",
+          "commit": "293af811c4b37f6dee21188801624e37d3a2cb68",
           "files": []
         }
       },
-      "sha256": "e3ae4c560bbebef2bc6c35855e6e2f71e71d5106377bccc0de8333494dce142c"
+      "sha256": "35f5ad7ba0cf0e4185eb4681c849017a3305b2906088975a32d03df7a7799922"
     },
     "25023707b6c444ad1bd14763ef6cffb228bf3bb5fffefff8c13d04279eb90ef3/2059123e07fbae06cf96e1756e696e7ce96cf03e4cca78533b4ef8b8befd0eec": {
       "data": {
@@ -2752,7 +2752,47 @@
     "2b0a1017d514d14fd436754113b926b42579771d089b468a74480ac7d6893098/821c0a048258aeb6a62f25ba7eda5ad95d7a336ead84f3aeb9aeaddb98ff133c": {
       "failure": "execution_game_data_mutated:scripts/testmods/proxy_suite.lua.value"
     },
-    "2b5a4254dd500e1498c350f0880cb8dfd3c7d54bf47497f0b2b4be581ac78543/adbcd766d5a6585c25d2be9bc3aeec91a4e3806b54c91659ecafe71e730edf35": {
+    "2b5a4254dd500e1498c350f0880cb8dfd3c7d54bf47497f0b2b4be581ac78543/682fbef8682e106067034d120da3ed3e04858094828f87f75cbadbfce0ea1377": {
+      "data": {
+        "units": {
+          "return/entry": {
+            "en": {
+              "$sym": "{\"kind\":\"concat\",\"parts\":[{\"kind\":\"call\",\"name\":\"TextUtils.localize_to_upper\",\"args\":[\"loc_x\"]},\" source\"]}"
+            },
+            "zh-tw": {
+              "$sym": "{\"kind\":\"concat\",\"parts\":[{\"kind\":\"call\",\"name\":\"TextUtils.localize_to_upper\",\"args\":[\"loc_x\"]},\"字面\"]}"
+            }
+          }
+        },
+        "globalStrings": {},
+        "constructionUnits": {
+          "return/entry": {
+            "en": {
+              "$sym": "{\"kind\":\"concat\",\"parts\":[{\"kind\":\"call\",\"name\":\"TextUtils.localize_to_upper\",\"args\":[\"loc_x\"]},\" source\"]}"
+            },
+            "zh-tw": {
+              "$sym": "{\"kind\":\"concat\",\"parts\":[{\"kind\":\"call\",\"name\":\"TextUtils.localize_to_upper\",\"args\":[\"loc_x\"]},\"字面\"]}"
+            }
+          }
+        },
+        "constructionGlobalStrings": {},
+        "calls": [
+          "get_mod(fixture)",
+          "require(scripts/utilities/ui/text)",
+          "TextUtils.localize_to_upper(loc_x)",
+          "TextUtils.localize_to_upper(loc_x)"
+        ],
+        "symbolCount": 4,
+        "loadedSideloads": [],
+        "generatedKeyWrites": [],
+        "gameSource": {
+          "commit": "293af811c4b37f6dee21188801624e37d3a2cb68",
+          "files": []
+        }
+      },
+      "sha256": "800b34ed2f4b170c1224dfe81b1bd7142837805b9bdb7b9f161e99e05de82b59"
+    },
+    "2b5a4254dd500e1498c350f0880cb8dfd3c7d54bf47497f0b2b4be581ac78543/8de7f64651e7f0dfe25b5b044336c53be7cb2cabe00a5a9bed30a0fd7b60b78b": {
       "data": {
         "units": {
           "return/entry": {
@@ -2779,51 +2819,11 @@
         "loadedSideloads": [],
         "generatedKeyWrites": [],
         "gameSource": {
-          "commit": "e46b8926cfa3fa35503e4b80b15aab7a804314e4",
+          "commit": "293af811c4b37f6dee21188801624e37d3a2cb68",
           "files": []
         }
       },
-      "sha256": "3037328f1fef3cf10ebc07af864c5419b9ed495c81dc8ac92b3ac6a347f9a10c"
-    },
-    "2b5a4254dd500e1498c350f0880cb8dfd3c7d54bf47497f0b2b4be581ac78543/cd89d485aba136b9ad93b1f05faaae802a6abc4e8e86f005604d7034f6dbeac4": {
-      "data": {
-        "units": {
-          "return/entry": {
-            "en": {
-              "$sym": "{\"kind\":\"concat\",\"parts\":[{\"kind\":\"call\",\"name\":\"TextUtils.localize_to_upper\",\"args\":[\"loc_x\"]},\" source\"]}"
-            },
-            "zh-tw": {
-              "$sym": "{\"kind\":\"concat\",\"parts\":[{\"kind\":\"call\",\"name\":\"TextUtils.localize_to_upper\",\"args\":[\"loc_x\"]},\"字面\"]}"
-            }
-          }
-        },
-        "globalStrings": {},
-        "constructionUnits": {
-          "return/entry": {
-            "en": {
-              "$sym": "{\"kind\":\"concat\",\"parts\":[{\"kind\":\"call\",\"name\":\"TextUtils.localize_to_upper\",\"args\":[\"loc_x\"]},\" source\"]}"
-            },
-            "zh-tw": {
-              "$sym": "{\"kind\":\"concat\",\"parts\":[{\"kind\":\"call\",\"name\":\"TextUtils.localize_to_upper\",\"args\":[\"loc_x\"]},\"字面\"]}"
-            }
-          }
-        },
-        "constructionGlobalStrings": {},
-        "calls": [
-          "get_mod(fixture)",
-          "require(scripts/utilities/ui/text)",
-          "TextUtils.localize_to_upper(loc_x)",
-          "TextUtils.localize_to_upper(loc_x)"
-        ],
-        "symbolCount": 4,
-        "loadedSideloads": [],
-        "generatedKeyWrites": [],
-        "gameSource": {
-          "commit": "e46b8926cfa3fa35503e4b80b15aab7a804314e4",
-          "files": []
-        }
-      },
-      "sha256": "4c20fd7574f37df760cda128cefaf4009a7b4b6361bbd07daef2b7d144637118"
+      "sha256": "65ba5d331e90ca750f898b603458e5a35a530783ae462849a4c111adf24e3a74"
     },
     "2baaa012c1864c2138a0341626d43729589d82e01de46f9a802459d4eb32a25b/2d4cb3b15cfd12488206ca244e97c5290d50a4c3e368344fe143e74edb2de5e4": {
       "failure": "execution_unsupported_call:next"
@@ -2927,7 +2927,7 @@
     "3125ab2a4413e4bc3e0dcc33c3da1840bdb5da15dcd95e43d3f58abff06cb5e1/e3cdddca4400045a394b57041d270274826660872a8b29cd29e710cac183103e": {
       "failure": "execution_unsupported_call:getmetatable"
     },
-    "314642b134b4dc86cb66d28a3720e1d6b74d70adef09ad4a3cecea3d36741e55/12732d37a995395c5d3e03ef170d0aac5b201f8919836cd5190234fc6e507872": {
+    "314642b134b4dc86cb66d28a3720e1d6b74d70adef09ad4a3cecea3d36741e55/7c6490a22116c04c5cface62b4b6fc3a093ebac7f7407885c9ca0b728a91c820": {
       "data": {
         "units": {
           "return/entry": {
@@ -2946,13 +2946,13 @@
         "loadedSideloads": [],
         "generatedKeyWrites": [],
         "gameSource": {
-          "commit": "e46b8926cfa3fa35503e4b80b15aab7a804314e4",
+          "commit": "293af811c4b37f6dee21188801624e37d3a2cb68",
           "files": []
         }
       },
-      "sha256": "2da195c4f01a9a7f7a4377faaec09e2f2bbac050c5a6afd226407fc491168d10"
+      "sha256": "378853852be130a124335990c1126c9876e44b00753cbcf0ce09a75004135b33"
     },
-    "314642b134b4dc86cb66d28a3720e1d6b74d70adef09ad4a3cecea3d36741e55/323178fa62dcd1e9b4615dadae5aa669ab6f8f26f07f0ce9846d8211833c0d8c": {
+    "314642b134b4dc86cb66d28a3720e1d6b74d70adef09ad4a3cecea3d36741e55/b0f9df4363ffa23ff9ea277b46f01c7d77da240dc1f85afaae181f24d4f660ec": {
       "data": {
         "units": {
           "return/entry": {
@@ -2973,11 +2973,11 @@
         "loadedSideloads": [],
         "generatedKeyWrites": [],
         "gameSource": {
-          "commit": "e46b8926cfa3fa35503e4b80b15aab7a804314e4",
+          "commit": "293af811c4b37f6dee21188801624e37d3a2cb68",
           "files": []
         }
       },
-      "sha256": "d7026c611d97bba3b167b0c8e1a0e9f0ae5625c582cb732d95aee25c9d1240fc"
+      "sha256": "406e9e9eae4e5d9cfa2a4c9bc3f80f598160ae0654d4e60334b977d94be3cb37"
     },
     "3178eb9de863d8aaf7e02c5547589e025ccd8adde6375dc0d05b113ba29079b4/43ad0d8ef67b134c3c900e83942b0a4b9613409387637461ad6b66998d89ed79": {
       "failure": "execution_unsupported_require:debug"
@@ -9874,12 +9874,12 @@
       "failure": "execution_unsupported_call:Localize"
     },
     "38fe4cf8a0a84ac0623221672b6639ab1a658cdbfebe6070808aff40163e6bad/78b735078ec7388306add3dcba4dc3810227572f9dd98fe5c1ddab32bd70bc77": {
-      "failure": "execution_game_data_mutated:scripts/testmods/freeze_fix8.lua.extra"
+      "failure": "execution_game_data_mutated:scripts/testmods/freeze_fix8.lua.state.extra"
     },
     "3900955747e2f14c2b459f3c683b867befef255fdbabd780a9bdd4466cc47092/b6717d648599b144669181ab9c74b197f775b75aaa9f2478a4cc0c89eb90b459": {
       "failure": "execution_absent_engine_global:Pad1"
     },
-    "392de61f53a7bff1718f0963259d43a3803ada8bc4fa05fb2eb25426ba150b1d/a1adc3be3f9acd150bf3c738eb902551a3ec612439e6ea5c6cc88c1b89b5641a": {
+    "392de61f53a7bff1718f0963259d43a3803ada8bc4fa05fb2eb25426ba150b1d/07ff01da3a0af73e53e6ce7ad058c6ccce2d974fc6219e1743180059842bc6f4": {
       "data": {
         "units": {
           "return/entry": {
@@ -9902,13 +9902,13 @@
         "loadedSideloads": [],
         "generatedKeyWrites": [],
         "gameSource": {
-          "commit": "e46b8926cfa3fa35503e4b80b15aab7a804314e4",
+          "commit": "293af811c4b37f6dee21188801624e37d3a2cb68",
           "files": []
         }
       },
-      "sha256": "6421e000953be852a56baa4dd31efb267574f2162c23365eaa5b705d4a0e3380"
+      "sha256": "04592144f8ccb78c45e59d20a7c5d19c4f3f6d9327cd08f71250f47750666fe4"
     },
-    "392de61f53a7bff1718f0963259d43a3803ada8bc4fa05fb2eb25426ba150b1d/f65ef99e1b14011f3cd744afa219d4ae2a267b89accd94896c6f9c303fff28cf": {
+    "392de61f53a7bff1718f0963259d43a3803ada8bc4fa05fb2eb25426ba150b1d/ef02eb2184719ee03211d389f94a8e3dddb74ec2d660aa44fb9f5bf213f5cf1d": {
       "data": {
         "units": {
           "return/entry": {
@@ -9928,11 +9928,11 @@
         "loadedSideloads": [],
         "generatedKeyWrites": [],
         "gameSource": {
-          "commit": "e46b8926cfa3fa35503e4b80b15aab7a804314e4",
+          "commit": "293af811c4b37f6dee21188801624e37d3a2cb68",
           "files": []
         }
       },
-      "sha256": "8d0e093780aba4bb68bbe9e5fbc217040df8c7a2d21b8bc5fe5a95c94aa8a54d"
+      "sha256": "ede8807d9428cac83b5d23c61398ea2dd89c72f89a9fb0a3ae78ec34e9c62509"
     },
     "3976e45aacc25c03193ec444d22df4da6373d42cf6bea9c1b4ffefee2b44f91a/02d16ee9e2c4fc72881e87c259e3c251f899ffa9d594770f3ed5b155913b7560": {
       "failure": "execution_unit_without_static_location:red"
@@ -10015,7 +10015,37 @@
     "3af9fdf2cdd3f0b38b7730677af996d0346c7d0160ba10f69fc618cca3c3a48e/b06158104840df8f7e5153a0864850005959c7ce3c86b0ab5108bfb61ab5a0e5": {
       "failure": "execution_unsupported_call:setmetatable:__mode"
     },
-    "3b51b9f5750582618d487d0855a22e5793ff078e0736b07148fab84289cc5935/094bb7543dc8b6814cffe1e36cce78920cb5c068b7f675312886f1e89df4e34a": {
+    "3b51b9f5750582618d487d0855a22e5793ff078e0736b07148fab84289cc5935/57299fc8798edb74e5896b3a4b9e5a3a1689c651e4eea3ccde672aaf58a0bf1c": {
+      "data": {
+        "units": {
+          "return/entry": {
+            "en": "source",
+            "zh-tw": "BAD translated"
+          }
+        },
+        "globalStrings": {},
+        "constructionUnits": {
+          "return/entry": {
+            "en": "source",
+            "zh-tw": "BAD translated"
+          }
+        },
+        "constructionGlobalStrings": {},
+        "calls": [
+          "get_mod(fixture)",
+          "require(scripts/utilities/ui/text)"
+        ],
+        "symbolCount": 0,
+        "loadedSideloads": [],
+        "generatedKeyWrites": [],
+        "gameSource": {
+          "commit": "293af811c4b37f6dee21188801624e37d3a2cb68",
+          "files": []
+        }
+      },
+      "sha256": "1facf10510ddbb22f62690cb1bf8ada95302560de1d69b3780fe4cbaa80cad1c"
+    },
+    "3b51b9f5750582618d487d0855a22e5793ff078e0736b07148fab84289cc5935/c771ae1263c538a879f9f72e50276058ac56b8e439237c0254a5bbf702a4d517": {
       "data": {
         "units": {
           "return/entry": {
@@ -10036,41 +10066,11 @@
         "loadedSideloads": [],
         "generatedKeyWrites": [],
         "gameSource": {
-          "commit": "e46b8926cfa3fa35503e4b80b15aab7a804314e4",
+          "commit": "293af811c4b37f6dee21188801624e37d3a2cb68",
           "files": []
         }
       },
-      "sha256": "50372c95f936f774561031e84e8022a9094ee56dc8c384fa87b25f0aa70e8070"
-    },
-    "3b51b9f5750582618d487d0855a22e5793ff078e0736b07148fab84289cc5935/9444af407c01530ba2eb2bc80213bc7e4640ab4561900659a4e4adb0addb2fe2": {
-      "data": {
-        "units": {
-          "return/entry": {
-            "en": "source",
-            "zh-tw": "BAD translated"
-          }
-        },
-        "globalStrings": {},
-        "constructionUnits": {
-          "return/entry": {
-            "en": "source",
-            "zh-tw": "BAD translated"
-          }
-        },
-        "constructionGlobalStrings": {},
-        "calls": [
-          "get_mod(fixture)",
-          "require(scripts/utilities/ui/text)"
-        ],
-        "symbolCount": 0,
-        "loadedSideloads": [],
-        "generatedKeyWrites": [],
-        "gameSource": {
-          "commit": "e46b8926cfa3fa35503e4b80b15aab7a804314e4",
-          "files": []
-        }
-      },
-      "sha256": "bcbd600e8b1dde9baed9cec4a38abb995087b51f1fb8ee1179fb1a6989f18375"
+      "sha256": "a7bfc757b0f81de22c7fa171d45f9b6eb0817e36ead3fa25ce68a443541bca6e"
     },
     "3bcf8a362e51e187245803bd482af1fa1d6bcfe57924513f6e60e01a5bdde729/6fbb6c49eeb68bbf5a0d234a8dc531224506cc716b22aef4515f0cf7ed6fb48d": {
       "failure": "execution_absent_engine_global:Pad1"
@@ -10081,7 +10081,36 @@
     "3ca8fd15ac7dfa2c1786d34f37eda59bec8264053f0c55c5c2d9873c1085b65a/e2793744bd46d4b4d77abc8885054a95d87680a146f0ca371774acbe05927f18": {
       "failure": "execution_game_data_mutated:scripts/testmods/fix15b_data.lua.events[1]"
     },
-    "3d6304efec803abebd4b8984a30c05514bf18c8260984cafba5da40e05a44a8b/3686878243cf6f4577691c1854610a235ca15c7439acfc89ccaaa9bf997aa313": {
+    "3d6304efec803abebd4b8984a30c05514bf18c8260984cafba5da40e05a44a8b/07ff01da3a0af73e53e6ce7ad058c6ccce2d974fc6219e1743180059842bc6f4": {
+      "data": {
+        "units": {
+          "return/entry": {
+            "en": "New source",
+            "zh-tw": "translated text"
+          }
+        },
+        "globalStrings": {},
+        "constructionUnits": {
+          "return/entry": {
+            "en": "New source",
+            "zh-tw": "translated text"
+          }
+        },
+        "constructionGlobalStrings": {},
+        "calls": [
+          "require(scripts/utilities/ui/text)"
+        ],
+        "symbolCount": 0,
+        "loadedSideloads": [],
+        "generatedKeyWrites": [],
+        "gameSource": {
+          "commit": "293af811c4b37f6dee21188801624e37d3a2cb68",
+          "files": []
+        }
+      },
+      "sha256": "04592144f8ccb78c45e59d20a7c5d19c4f3f6d9327cd08f71250f47750666fe4"
+    },
+    "3d6304efec803abebd4b8984a30c05514bf18c8260984cafba5da40e05a44a8b/78b3d4e07685eebb98629d62fc6c35152a3530166651f260ff3a178ccfbd7cac": {
       "data": {
         "units": {
           "return/entry": {
@@ -10101,40 +10130,11 @@
         "loadedSideloads": [],
         "generatedKeyWrites": [],
         "gameSource": {
-          "commit": "e46b8926cfa3fa35503e4b80b15aab7a804314e4",
+          "commit": "293af811c4b37f6dee21188801624e37d3a2cb68",
           "files": []
         }
       },
-      "sha256": "8d0e093780aba4bb68bbe9e5fbc217040df8c7a2d21b8bc5fe5a95c94aa8a54d"
-    },
-    "3d6304efec803abebd4b8984a30c05514bf18c8260984cafba5da40e05a44a8b/a1adc3be3f9acd150bf3c738eb902551a3ec612439e6ea5c6cc88c1b89b5641a": {
-      "data": {
-        "units": {
-          "return/entry": {
-            "en": "New source",
-            "zh-tw": "translated text"
-          }
-        },
-        "globalStrings": {},
-        "constructionUnits": {
-          "return/entry": {
-            "en": "New source",
-            "zh-tw": "translated text"
-          }
-        },
-        "constructionGlobalStrings": {},
-        "calls": [
-          "require(scripts/utilities/ui/text)"
-        ],
-        "symbolCount": 0,
-        "loadedSideloads": [],
-        "generatedKeyWrites": [],
-        "gameSource": {
-          "commit": "e46b8926cfa3fa35503e4b80b15aab7a804314e4",
-          "files": []
-        }
-      },
-      "sha256": "6421e000953be852a56baa4dd31efb267574f2162c23365eaa5b705d4a0e3380"
+      "sha256": "ede8807d9428cac83b5d23c61398ea2dd89c72f89a9fb0a3ae78ec34e9c62509"
     },
     "3df100f8d6deed8b5b94d8d65aebebbc7b4a6918724f2b2f7d4d9ba34379b4f2/0048c108c16131e450c4685ef0274065c7c0dcb93cc91a75dbea21690b7cc170": {
       "failure": "execution_unbound_global:load"
@@ -10344,7 +10344,7 @@
       },
       "sha256": "68a0c434d6fc2ad76cc8adef16523a046ef4bb2fe7b32d26b2a19a9fc147c63f"
     },
-    "3e1d188b0fb1c9d1be6e4bda101fba2b7b6d9ba836e9a5cbaa49a1fa62476cf9/5ba0ff2f5462196240f3cd0f744eea90094f2b7d9ca72aaa3f21da91c8c37396": {
+    "3e1d188b0fb1c9d1be6e4bda101fba2b7b6d9ba836e9a5cbaa49a1fa62476cf9/7ff48e603ca24ebdca2e4a92cee61599c11e2a784d400e970b57f345b9513f57": {
       "data": {
         "units": {
           "return/entry": {
@@ -10371,13 +10371,13 @@
         "loadedSideloads": [],
         "generatedKeyWrites": [],
         "gameSource": {
-          "commit": "e46b8926cfa3fa35503e4b80b15aab7a804314e4",
+          "commit": "293af811c4b37f6dee21188801624e37d3a2cb68",
           "files": []
         }
       },
-      "sha256": "f8ce930f41d471ff4f7f856fef8d8f69837425f3219348ede7be494e10d5b5c3"
+      "sha256": "b3fb818b78dd852739b99a79e72ff4568894d2c1cc3e18653645ee8562da32d7"
     },
-    "3e1d188b0fb1c9d1be6e4bda101fba2b7b6d9ba836e9a5cbaa49a1fa62476cf9/d08d281737adf77ded9456b83dda90b07dd16af01e023e86759d4728171ed7aa": {
+    "3e1d188b0fb1c9d1be6e4bda101fba2b7b6d9ba836e9a5cbaa49a1fa62476cf9/d25b582b72393d7ffabf49439d96432e890101421ead1e5dd1dd074618fffd8f": {
       "data": {
         "units": {
           "return/entry": {
@@ -10400,11 +10400,11 @@
         "loadedSideloads": [],
         "generatedKeyWrites": [],
         "gameSource": {
-          "commit": "e46b8926cfa3fa35503e4b80b15aab7a804314e4",
+          "commit": "293af811c4b37f6dee21188801624e37d3a2cb68",
           "files": []
         }
       },
-      "sha256": "136ceb652b74401ad85a0ca903fdf407113ea81882c51c650806cf3ce4c499c0"
+      "sha256": "44cc08280c24318715c3cc2b862ed427b47cd2435c3479d25669ee3d8ef2870f"
     },
     "3f34f195df90eff5f3af1b1fb12c073cff0b19489e8fdb76bc36eb1eeab1386b/c1d85ba43b784d3fb74df66253c4b48f16f54be2ae3c84e631490ed1d8d5b288": {
       "failure": "execution_unsupported_call:rawget"
@@ -10632,7 +10632,7 @@
     "473e6f821e035c2cdfdc6384a9d42269213694185c9c48dd0dbbd5c39ddfe70c/841a8362537969924cb70f59e7c0c0d4e809fd16e8d9905cc1deabefe43e8473": {
       "failure": "execution_key_collision:return/entry.zh-tw"
     },
-    "47757261887d6eeb8b3d16f17fc67c952b2fb2f14de0dcc990d5de06f3e83449/25bdd25060839fea6c2db7bef254303626cec03e7763397b189aaa8b6037e490": {
+    "47757261887d6eeb8b3d16f17fc67c952b2fb2f14de0dcc990d5de06f3e83449/3a4e35fb7ba6275f9e9710f327a5e35264819f3037ce8a474b44a9e93268ebb4": {
       "data": {
         "units": {
           "return/entry": {
@@ -10653,13 +10653,13 @@
         "loadedSideloads": [],
         "generatedKeyWrites": [],
         "gameSource": {
-          "commit": "e46b8926cfa3fa35503e4b80b15aab7a804314e4",
+          "commit": "293af811c4b37f6dee21188801624e37d3a2cb68",
           "files": []
         }
       },
-      "sha256": "e0c93748a9dbf30aa22291f035221eadf60426f9638444c670e300c946b953f6"
+      "sha256": "8e17dae28239fc0ca45628beabadf8774d331d62e19c9938980fa53c86b3f294"
     },
-    "47757261887d6eeb8b3d16f17fc67c952b2fb2f14de0dcc990d5de06f3e83449/38a8ba94548f4064e4469ff794e68a559e45ca35cfc07dbbc4f41d5731193790": {
+    "47757261887d6eeb8b3d16f17fc67c952b2fb2f14de0dcc990d5de06f3e83449/cc79551474f7021f9b08dc877377a8c3ccaad44d09c015633ecb9fd4b9c43a4b": {
       "data": {
         "units": {
           "return/entry": {
@@ -10678,11 +10678,11 @@
         "loadedSideloads": [],
         "generatedKeyWrites": [],
         "gameSource": {
-          "commit": "e46b8926cfa3fa35503e4b80b15aab7a804314e4",
+          "commit": "293af811c4b37f6dee21188801624e37d3a2cb68",
           "files": []
         }
       },
-      "sha256": "d213b3f6f9af6e92151f7335da24d4a75220d5a08805fde504d045e45e5fecf9"
+      "sha256": "17e55fc900dbd3bb433b429083fd22d327f5b85a8bc2727976528614e93918e9"
     },
     "47eb1bb1fef00e0576de016701b084f650b0371fa36656e0e4412ea4bdfa67b5/f39a0f55987bd51b6a9cbcf3846fa6a7b9149d8a4dd6b52cd6cee080fb9df34d": {
       "failure": "execution_absent_engine_global:Pad1"
@@ -11896,7 +11896,7 @@
       },
       "sha256": "8f9735148473e68173c2777131738fffbd2d6ef54dee0a509c073856b317a2b1"
     },
-    "4e6f154067718df27e78eb76c5a82dc06f77ee16dd24af9190354df7b5015c89/8a5aeb80ae7243a62c489e9d33c58b1ccbdecd4ad2d9a573edc13bde3d83f654": {
+    "4e6f154067718df27e78eb76c5a82dc06f77ee16dd24af9190354df7b5015c89/c7baa83328fe95a71eda98e0bf6e51845f3f325022f019830925bedba7c9c630": {
       "failure": "execution_unsupported_require:test/unknown"
     },
     "4edd53fd69e3de739e595ea92e829de7918ab394a404bc17fbfede9d848aa534/1d888342a9e0cb9493e8c5d7709d1419f7d695652351a46270d20414ae166c58": {
@@ -12141,7 +12141,7 @@
     "57659feccbf73dc33a6afc7e1181b4e3047f89b62f2f177a5dc535f642493df9/33014d50e344e8ec018cdb3b6ef31a450ab4be2c40043cc08b7258b474fb93c1": {
       "failure": "execution_absent_engine_global:Pad1"
     },
-    "57cb5388026706487b6f55a2fd045a0a30f8c269c92d51b3044ea38e81984956/17adb4a2ac9e26b428ec089e084fa7f13b8f6d44d6eb162dc0145e86b14bc3d2": {
+    "57cb5388026706487b6f55a2fd045a0a30f8c269c92d51b3044ea38e81984956/bff6ed50fe8e3d58673b28c0a8c4676670038bb877a89444f4e26f25788aad4a": {
       "data": {
         "units": {
           "return/direct": {
@@ -12207,13 +12207,13 @@
         "loadedSideloads": [],
         "generatedKeyWrites": [],
         "gameSource": {
-          "commit": "e46b8926cfa3fa35503e4b80b15aab7a804314e4",
+          "commit": "293af811c4b37f6dee21188801624e37d3a2cb68",
           "files": []
         }
       },
-      "sha256": "63cf1bbdeb8a0b8d8a483a0ef3092eda17e6b13173794517599a05d079ba938a"
+      "sha256": "1676f0275948152b046073b74fca05f61c63068a9483482d37b431c8f6153fa2"
     },
-    "57cb5388026706487b6f55a2fd045a0a30f8c269c92d51b3044ea38e81984956/1bd5e7d1755997d8895376ba3d6a23b453e80748ac984c97fdb6337d7f916a6c": {
+    "57cb5388026706487b6f55a2fd045a0a30f8c269c92d51b3044ea38e81984956/f70e7bc84b01dc2723ae8f82090c05ff710a3cbdf01a8e5a46e6dd0719930723": {
       "data": {
         "units": {
           "return/direct": {
@@ -12305,11 +12305,11 @@
         "loadedSideloads": [],
         "generatedKeyWrites": [],
         "gameSource": {
-          "commit": "e46b8926cfa3fa35503e4b80b15aab7a804314e4",
+          "commit": "293af811c4b37f6dee21188801624e37d3a2cb68",
           "files": []
         }
       },
-      "sha256": "a3fbd93dbe3f2c63dbd506eb6042f6344d6067c1f1da2701ba9439e088b3e2cf"
+      "sha256": "bdb4d5258e899d0d7ebf9834d59505d4230dee3e5e8a9d75190f8bd76aca1228"
     },
     "580d765b0aa31ec4351920f47ddbbfc04c651e827d7dcbfebd71cce0700843e6/36384452c7d854fed760bedaef30eb432681300e19f3b82d3b0fa237bd758419": {
       "failure": "execution_absent_engine_global:Pad1"
@@ -12326,7 +12326,47 @@
     "58f9dc1ac0eccb4c61417415080714364220d53dbec7d136417ad077e30c72fa/78b6d3ea07bd536427f8e50719c60b36e3a431a9410ab44551487e0555342fc0": {
       "failure": "execution_absent_engine_global:Pad1"
     },
-    "594bd7592c1ad2bd328a5b7968adba1429508bd4a29916ac1cef3abe0e86eff4/18027156ce0757a2f42dc837b4504370ba4c6e13185238f440a417353d25770c": {
+    "594bd7592c1ad2bd328a5b7968adba1429508bd4a29916ac1cef3abe0e86eff4/7519e8418fc7a781af18d660d0b534849d681caf1142dc78ff2b53d7da9de0ab": {
+      "data": {
+        "units": {
+          "return/entry": {
+            "en": {
+              "$sym": "{\"kind\":\"concat\",\"parts\":[{\"kind\":\"call\",\"name\":\"mod:localize\",\"args\":[\"loc_x\"]},\" source\"]}"
+            },
+            "zh-tw": {
+              "$sym": "{\"kind\":\"concat\",\"parts\":[{\"kind\":\"call\",\"name\":\"mod:localize\",\"args\":[\"loc_x\"]},\"字面\"]}"
+            }
+          }
+        },
+        "globalStrings": {},
+        "constructionUnits": {
+          "return/entry": {
+            "en": {
+              "$sym": "{\"kind\":\"concat\",\"parts\":[{\"kind\":\"call\",\"name\":\"mod:localize\",\"args\":[\"loc_x\"]},\" source\"]}"
+            },
+            "zh-tw": {
+              "$sym": "{\"kind\":\"concat\",\"parts\":[{\"kind\":\"call\",\"name\":\"mod:localize\",\"args\":[\"loc_x\"]},\"字面\"]}"
+            }
+          }
+        },
+        "constructionGlobalStrings": {},
+        "calls": [
+          "get_mod(fixture)",
+          "require(scripts/utilities/ui/text)",
+          "mod:localize(loc_x)",
+          "mod:localize(loc_x)"
+        ],
+        "symbolCount": 4,
+        "loadedSideloads": [],
+        "generatedKeyWrites": [],
+        "gameSource": {
+          "commit": "293af811c4b37f6dee21188801624e37d3a2cb68",
+          "files": []
+        }
+      },
+      "sha256": "1236cb31dca0a9b7fca83f3803afbfec3a8acef96b7519509216a41d1db3ea58"
+    },
+    "594bd7592c1ad2bd328a5b7968adba1429508bd4a29916ac1cef3abe0e86eff4/b5137debf5d8c33c749739e4fce91dfb83dd5c48b3daf819fefea0ccf7b68e0d": {
       "data": {
         "units": {
           "return/entry": {
@@ -12353,56 +12393,16 @@
         "loadedSideloads": [],
         "generatedKeyWrites": [],
         "gameSource": {
-          "commit": "e46b8926cfa3fa35503e4b80b15aab7a804314e4",
+          "commit": "293af811c4b37f6dee21188801624e37d3a2cb68",
           "files": []
         }
       },
-      "sha256": "8cfd14309b814ae94619b4f902ebb496c8eb3e96e2b9b9957795b3bfb7e96c47"
-    },
-    "594bd7592c1ad2bd328a5b7968adba1429508bd4a29916ac1cef3abe0e86eff4/33252e1e9532cae85d2ad67eefa28d6b25c11e5c3b9fe4136d2cb909b00dfb17": {
-      "data": {
-        "units": {
-          "return/entry": {
-            "en": {
-              "$sym": "{\"kind\":\"concat\",\"parts\":[{\"kind\":\"call\",\"name\":\"mod:localize\",\"args\":[\"loc_x\"]},\" source\"]}"
-            },
-            "zh-tw": {
-              "$sym": "{\"kind\":\"concat\",\"parts\":[{\"kind\":\"call\",\"name\":\"mod:localize\",\"args\":[\"loc_x\"]},\"字面\"]}"
-            }
-          }
-        },
-        "globalStrings": {},
-        "constructionUnits": {
-          "return/entry": {
-            "en": {
-              "$sym": "{\"kind\":\"concat\",\"parts\":[{\"kind\":\"call\",\"name\":\"mod:localize\",\"args\":[\"loc_x\"]},\" source\"]}"
-            },
-            "zh-tw": {
-              "$sym": "{\"kind\":\"concat\",\"parts\":[{\"kind\":\"call\",\"name\":\"mod:localize\",\"args\":[\"loc_x\"]},\"字面\"]}"
-            }
-          }
-        },
-        "constructionGlobalStrings": {},
-        "calls": [
-          "get_mod(fixture)",
-          "require(scripts/utilities/ui/text)",
-          "mod:localize(loc_x)",
-          "mod:localize(loc_x)"
-        ],
-        "symbolCount": 4,
-        "loadedSideloads": [],
-        "generatedKeyWrites": [],
-        "gameSource": {
-          "commit": "e46b8926cfa3fa35503e4b80b15aab7a804314e4",
-          "files": []
-        }
-      },
-      "sha256": "f53d4fb1e4946b5807b800c5a51b4f3fc6d14dd5ce217f38bb95d294f82ab174"
+      "sha256": "93bcece551addc84df62851763dbe2dbb20281d4866c8e1c501c32a99dc5e493"
     },
     "59729e5f18759450f2d9d78b255feea608ac6b077582011aba72d4a74b32a0e1/f156a7c79243de23848c9a6bf6eec05e256c0b3cc495ff1f4d6380d0a4c594d2": {
       "failure": "execution_absent_engine_global:Pad1"
     },
-    "5a87791976ca227ee56c8dc9d13b04662643b5f4bbbafcdf8888d1c08e10d1ea/bbda314d5b3e42c0251d7c20f09c5adb25d19fc970a821d0b4dd684eab984ed0": {
+    "5a87791976ca227ee56c8dc9d13b04662643b5f4bbbafcdf8888d1c08e10d1ea/97a9071e837f9cddb397050c9c32737dde99d4e51d06ef87347747ff4edb0ad2": {
       "data": {
         "units": {
           "return/extra": {
@@ -12430,13 +12430,13 @@
         "loadedSideloads": [],
         "generatedKeyWrites": [],
         "gameSource": {
-          "commit": "e46b8926cfa3fa35503e4b80b15aab7a804314e4",
+          "commit": "293af811c4b37f6dee21188801624e37d3a2cb68",
           "files": []
         }
       },
-      "sha256": "e02100904f6e430ec9b39571bf4d968bb25ac313344efad00c1a68ca67c2ab40"
+      "sha256": "c67eafafde363433c142cd973b974d198c8494ee5160f2ddf67eec1a8b8f5fae"
     },
-    "5a87791976ca227ee56c8dc9d13b04662643b5f4bbbafcdf8888d1c08e10d1ea/f7407067a5b2d83173c15d1b37aad16b4c1252f23e9c90a0394918cba2dbd5d7": {
+    "5a87791976ca227ee56c8dc9d13b04662643b5f4bbbafcdf8888d1c08e10d1ea/fe8145db12abdf16e8198ed776d187194c8c53f0c351d9c34b27108aba585fa4": {
       "data": {
         "units": {
           "return/extra": {
@@ -12472,11 +12472,11 @@
         "loadedSideloads": [],
         "generatedKeyWrites": [],
         "gameSource": {
-          "commit": "e46b8926cfa3fa35503e4b80b15aab7a804314e4",
+          "commit": "293af811c4b37f6dee21188801624e37d3a2cb68",
           "files": []
         }
       },
-      "sha256": "2708b2e8b71a4e902a19f29d34b3e9946971c71dd3d49c98471fdf7851a95eca"
+      "sha256": "bb86df26a3599deae68233b14174e7d5e90684d08ee230f326412a1a33c09a0a"
     },
     "5b31db5a2c34ae7935c697c93b5f8bf2ee90f66716e24c24ca5991dc9d366015/2fff97ab64255603fc42d4c03726342cf214435567163fd781acde28c2967e53": {
       "data": {
@@ -12727,7 +12727,7 @@
     "5efc7c91692c33dab9196dc9d666c1986988a4077ff725ea9b2e95777ea6ecb5/f9d26908fb9a71be8fc0dca54202c36a8effff4a5b6f0b70e376ad0810ce4737": {
       "failure": "execution_absent_engine_global:Pad1"
     },
-    "5fbf9a22bc59d7f4256d13ed46d9b4a83f6c744cf5912449a0ec77ea12ec2366/4d9d3d2512e622619422708f39bc626b4fc2eb1bb6428e4f9ec6fd6b8a6312a7": {
+    "5fbf9a22bc59d7f4256d13ed46d9b4a83f6c744cf5912449a0ec77ea12ec2366/388b912df6dcc9bb02ee4e06fa51bb1c08c3c50d605243845087312df35dc925": {
       "data": {
         "units": {
           "return/pending": {
@@ -12744,13 +12744,13 @@
         "loadedSideloads": [],
         "generatedKeyWrites": [],
         "gameSource": {
-          "commit": "e46b8926cfa3fa35503e4b80b15aab7a804314e4",
+          "commit": "293af811c4b37f6dee21188801624e37d3a2cb68",
           "files": []
         }
       },
-      "sha256": "01e7613964ac823d84bd85aeb9a2c6948b9f649aa35bca3f7fec4d17e4980c28"
+      "sha256": "5b7e344b940660b0e129572f3b23e49feafef146955ad92fca89d86c34c78baa"
     },
-    "5fbf9a22bc59d7f4256d13ed46d9b4a83f6c744cf5912449a0ec77ea12ec2366/93938d372505f6083b22a3b47ce3ec61a122261d83be115e327f0bb2fb68110d": {
+    "5fbf9a22bc59d7f4256d13ed46d9b4a83f6c744cf5912449a0ec77ea12ec2366/ee06582905fefeb404c904dd34773933ce45fdc12da6984395f45589fb44e5cd": {
       "data": {
         "units": {
           "return/pending": {
@@ -12769,11 +12769,11 @@
         "loadedSideloads": [],
         "generatedKeyWrites": [],
         "gameSource": {
-          "commit": "e46b8926cfa3fa35503e4b80b15aab7a804314e4",
+          "commit": "293af811c4b37f6dee21188801624e37d3a2cb68",
           "files": []
         }
       },
-      "sha256": "6945f397ace8e21dcfbf20261fa5a0e9625502044b970a176c9f2c18b06432c0"
+      "sha256": "3539735d45547ce42d6f509e62c5a4291033f789dd311a7f1eddb018c79412e3"
     },
     "5ffa0b69736d6b1dece4c85dff7332fb3e453ab7f3d78b9aa8e24f09e9a1520b/33d57f5f06f31b23ab6865e7383ca9cb137b442feaaaf1bf70b5007572bd168f": {
       "data": {
@@ -12933,7 +12933,7 @@
     "6418a426a6b2e34aa4e409d378bf1f3e4dc1bfdc5157683fc61e1561a01cc139/a001facd9ec3fea024123b8b7b39666e27d0ce8a839159b15522fa2c8153e683": {
       "failure": "execution_game_argument_mutated:scripts/testmods/fix8b.lua.fill"
     },
-    "644506f7a526e7b9a27a561ea2091e0e8f64e920137bacafd30eb49ebbe92e47/6d9f26d2d381d7811c485d2992dfe3fcd5ab6d02f0fe39710198e1fb3a0cd3bb": {
+    "644506f7a526e7b9a27a561ea2091e0e8f64e920137bacafd30eb49ebbe92e47/8bd65f5c51fbce20bfb310f45ebace487dcc7261e49d2223a26ca9eca9d59424": {
       "data": {
         "units": {
           "return/entry": {
@@ -12951,11 +12951,38 @@
         "loadedSideloads": [],
         "generatedKeyWrites": [],
         "gameSource": {
-          "commit": "e46b8926cfa3fa35503e4b80b15aab7a804314e4",
+          "commit": "293af811c4b37f6dee21188801624e37d3a2cb68",
           "files": []
         }
       },
-      "sha256": "b5698c69c3b87c31d3737c48bd6cba9202e62a1b96858eca2b20c1d14d4467a6"
+      "sha256": "1e35b402738cf8ce0ec22a1b20c7f79814dcf2b4076941195150800e0c25f89d"
+    },
+    "644506f7a526e7b9a27a561ea2091e0e8f64e920137bacafd30eb49ebbe92e47/a0294283a204a5a8292d176c5e2e183bb4cc937f2e97659430659dd86cf6ca3a": {
+      "data": {
+        "units": {
+          "return/entry": {
+            "en": "Same",
+            "zh-tw": "saved"
+          }
+        },
+        "globalStrings": {},
+        "constructionUnits": {
+          "return/entry": {
+            "en": "Same",
+            "zh-tw": "saved"
+          }
+        },
+        "constructionGlobalStrings": {},
+        "calls": [],
+        "symbolCount": 0,
+        "loadedSideloads": [],
+        "generatedKeyWrites": [],
+        "gameSource": {
+          "commit": "293af811c4b37f6dee21188801624e37d3a2cb68",
+          "files": []
+        }
+      },
+      "sha256": "7179071a1d11a3852bc27359d2556f5243ed36b800e64ac80365e0e390ade2aa"
     },
     "644506f7a526e7b9a27a561ea2091e0e8f64e920137bacafd30eb49ebbe92e47/c0bc0e179e36391ddf52d3f60dd2763e58ff8370f1fa7ec571b5f03e71dcbdea": {
       "data": {
@@ -12984,33 +13011,6 @@
       },
       "sha256": "d6e1f716ef0774323735aa9e12bff67fc19a3f368ed703550027d2f5b8ab2573"
     },
-    "644506f7a526e7b9a27a561ea2091e0e8f64e920137bacafd30eb49ebbe92e47/c38148bb23889347742b8431774f230b0698d9cbf8dd8dae98510a70cd8768c3": {
-      "data": {
-        "units": {
-          "return/entry": {
-            "en": "Same",
-            "zh-tw": "saved"
-          }
-        },
-        "globalStrings": {},
-        "constructionUnits": {
-          "return/entry": {
-            "en": "Same",
-            "zh-tw": "saved"
-          }
-        },
-        "constructionGlobalStrings": {},
-        "calls": [],
-        "symbolCount": 0,
-        "loadedSideloads": [],
-        "generatedKeyWrites": [],
-        "gameSource": {
-          "commit": "e46b8926cfa3fa35503e4b80b15aab7a804314e4",
-          "files": []
-        }
-      },
-      "sha256": "ee77f6bf58b95ef9693d7e6c3afeddf6de804cfbf3bfea35a839d42914592ce6"
-    },
     "644506f7a526e7b9a27a561ea2091e0e8f64e920137bacafd30eb49ebbe92e47/f1009f6924ff06fe7e0c87a007a4ae2031b58220da84f2b80c98186caed2d1c3": {
       "data": {
         "units": {
@@ -13038,7 +13038,7 @@
     "6466c717a8ce24cb9a1b246f02a842e794b557bf9fd8959dd2e26471b8fa4bcf/6b04ea74f8470a80c2fc827b739d2444307760fe346692787d600af03e1c2b82": {
       "failure": "execution_unsupported_call:getmetatable"
     },
-    "64dc9b47e5aacf1580b8a9a20e69d8dd562a77f7d7654aba584853143361be18/22a39e6268eb45b7d62ee040e6855e9f364aa94650613e20261519a25739d6f8": {
+    "64dc9b47e5aacf1580b8a9a20e69d8dd562a77f7d7654aba584853143361be18/6c0c70cc4082e0ef3efe53263b625d7d34d69189164ab2427e372c1744757c3d": {
       "data": {
         "units": {
           "return/entry": {
@@ -13072,13 +13072,13 @@
         "loadedSideloads": [],
         "generatedKeyWrites": [],
         "gameSource": {
-          "commit": "e46b8926cfa3fa35503e4b80b15aab7a804314e4",
+          "commit": "293af811c4b37f6dee21188801624e37d3a2cb68",
           "files": []
         }
       },
-      "sha256": "1a8f886990a76df86442a8739c0d9f9c10e66e04286be00d0e2a0ed891063b4c"
+      "sha256": "90f811db22b6b037aa3bc74366fbc21e5e828b45460ac571344212701f49e428"
     },
-    "64dc9b47e5aacf1580b8a9a20e69d8dd562a77f7d7654aba584853143361be18/9e2cc06386487a26c65cad46d364d22ccdb890aec5a6b2550fbfdbe5b6aaa516": {
+    "64dc9b47e5aacf1580b8a9a20e69d8dd562a77f7d7654aba584853143361be18/96c768a5d13d6a3f0e976bbf6bf224e417eddcd4f979d3f47a291dec9def6d18": {
       "data": {
         "units": {
           "return/entry": {
@@ -13105,11 +13105,11 @@
         "loadedSideloads": [],
         "generatedKeyWrites": [],
         "gameSource": {
-          "commit": "e46b8926cfa3fa35503e4b80b15aab7a804314e4",
+          "commit": "293af811c4b37f6dee21188801624e37d3a2cb68",
           "files": []
         }
       },
-      "sha256": "f691093ce466165fd3b94b2a48fc29d5181ad42132827225ef5b414fefd40480"
+      "sha256": "e7f06d5d9f429b14107a5199a4ca2c93a81c84e6a1530ed6cb47af54f3ccfa55"
     },
     "64ee4609906d1b34a071b91b9a8cb0f5bfc47f78cc0549d9e6cc6db4dffb0ed1/696ce1bf9228314a39853201538e9c02ee155e4ecc0f125c72f778b9dc2e722c": {
       "failure": "execution_absent_engine_global:Pad1"
@@ -13722,7 +13722,40 @@
       },
       "sha256": "aa1b3a0e60eb96ebd6e5432044f372604c1053e453e88a7120942f3446122352"
     },
-    "6a908cab552df3d3de8e21375e5781947191f9694b9f0e3fe471c0b592ddaf9c/6328454049656e507b79a809156c35923bc23a1edf0b6db61465b773d123e9b2": {
+    "6a908cab552df3d3de8e21375e5781947191f9694b9f0e3fe471c0b592ddaf9c/5994aafb47ca18a15917b521e64a1eb9fc3dfa0607f629c6c0cfeae5fd1f8eca": {
+      "data": {
+        "units": {
+          "return/entry": {
+            "en": {
+              "$sym": "{\"kind\":\"concat\",\"parts\":[{\"kind\":\"call\",\"name\":\"mod:localize\",\"args\":[\"mod_key\"]},\" source\"]}"
+            }
+          }
+        },
+        "globalStrings": {},
+        "constructionUnits": {
+          "return/entry": {
+            "en": {
+              "$sym": "{\"kind\":\"concat\",\"parts\":[{\"kind\":\"call\",\"name\":\"mod:localize\",\"args\":[\"mod_key\"]},\" source\"]}"
+            }
+          }
+        },
+        "constructionGlobalStrings": {},
+        "calls": [
+          "get_mod(fixture)",
+          "require(scripts/utilities/ui/text)",
+          "mod:localize(mod_key)"
+        ],
+        "symbolCount": 2,
+        "loadedSideloads": [],
+        "generatedKeyWrites": [],
+        "gameSource": {
+          "commit": "293af811c4b37f6dee21188801624e37d3a2cb68",
+          "files": []
+        }
+      },
+      "sha256": "6f6d883d50ac1d80ba3c45fcf3f426d216d97c7dc5980371bb70d44f17daacfc"
+    },
+    "6a908cab552df3d3de8e21375e5781947191f9694b9f0e3fe471c0b592ddaf9c/cf5c7f1b137cc38725861e6ec4d598792c97d6c0785cd2825d52d9a7048a2d27": {
       "data": {
         "units": {
           "return/entry": {
@@ -13745,44 +13778,11 @@
         "loadedSideloads": [],
         "generatedKeyWrites": [],
         "gameSource": {
-          "commit": "e46b8926cfa3fa35503e4b80b15aab7a804314e4",
+          "commit": "293af811c4b37f6dee21188801624e37d3a2cb68",
           "files": []
         }
       },
-      "sha256": "f03b1f7c9ae6dced379ca5ba0d47e6a18e8444842b9eb2d5474769ab166072e4"
-    },
-    "6a908cab552df3d3de8e21375e5781947191f9694b9f0e3fe471c0b592ddaf9c/97f6cb6a1589dcac4393e67ed5f2379ca947a3d656ce7dd3b12a7de463a876e3": {
-      "data": {
-        "units": {
-          "return/entry": {
-            "en": {
-              "$sym": "{\"kind\":\"concat\",\"parts\":[{\"kind\":\"call\",\"name\":\"mod:localize\",\"args\":[\"mod_key\"]},\" source\"]}"
-            }
-          }
-        },
-        "globalStrings": {},
-        "constructionUnits": {
-          "return/entry": {
-            "en": {
-              "$sym": "{\"kind\":\"concat\",\"parts\":[{\"kind\":\"call\",\"name\":\"mod:localize\",\"args\":[\"mod_key\"]},\" source\"]}"
-            }
-          }
-        },
-        "constructionGlobalStrings": {},
-        "calls": [
-          "get_mod(fixture)",
-          "require(scripts/utilities/ui/text)",
-          "mod:localize(mod_key)"
-        ],
-        "symbolCount": 2,
-        "loadedSideloads": [],
-        "generatedKeyWrites": [],
-        "gameSource": {
-          "commit": "e46b8926cfa3fa35503e4b80b15aab7a804314e4",
-          "files": []
-        }
-      },
-      "sha256": "2eac9a53ceda77896f2183e5f21c1340d9e4ac4b93eaad1a0409791eb78c84b6"
+      "sha256": "832b40e7df316c6e950362b757e91e941671250daa6c49383d8ec3eadf795c93"
     },
     "6b06b78e5aeedfe56489673510a39db767b37d820e86a043d6cc93a8cb632bf6/04a71d4b995d53be2027f40a3536c1faa3d575a5c3308f7375d412640de207b4": {
       "data": {
@@ -14282,40 +14282,7 @@
       },
       "sha256": "e84eb4b0bbe2c3afe42f19cb73a8d868f8e09ebea6e028cc73b6cfa1bcb729df"
     },
-    "70e7b11e584bb6b3f68adde0e79e3c0c893f2d3b75c9333450587d29de85deed/86d4efa8f2ae222880307e9299027d5d73644b4110b8e21aca75d5d6937980f2": {
-      "data": {
-        "units": {
-          "return/entry": {
-            "en": {
-              "$sym": "{\"kind\":\"concat\",\"parts\":[{\"kind\":\"call\",\"name\":\"mod:localize\",\"args\":[\"loc_x\"]},\" source\"]}"
-            }
-          }
-        },
-        "globalStrings": {},
-        "constructionUnits": {
-          "return/entry": {
-            "en": {
-              "$sym": "{\"kind\":\"concat\",\"parts\":[{\"kind\":\"call\",\"name\":\"mod:localize\",\"args\":[\"loc_x\"]},\" source\"]}"
-            }
-          }
-        },
-        "constructionGlobalStrings": {},
-        "calls": [
-          "get_mod(fixture)",
-          "require(scripts/utilities/ui/text)",
-          "mod:localize(loc_x)"
-        ],
-        "symbolCount": 2,
-        "loadedSideloads": [],
-        "generatedKeyWrites": [],
-        "gameSource": {
-          "commit": "e46b8926cfa3fa35503e4b80b15aab7a804314e4",
-          "files": []
-        }
-      },
-      "sha256": "cd05c122dcbcdfcecb6efe0af2873c9378f1219aa5b07ac845b802be216caea5"
-    },
-    "70e7b11e584bb6b3f68adde0e79e3c0c893f2d3b75c9333450587d29de85deed/db8f60767eae101ebbab16cabb82386dbb5c3d8f5efb1b65d335a78a08ab1941": {
+    "70e7b11e584bb6b3f68adde0e79e3c0c893f2d3b75c9333450587d29de85deed/47649a2d21eb0af64085302eb9e771c2ed4cc10f5b1218f7fce00b31cfa51108": {
       "data": {
         "units": {
           "return/entry": {
@@ -14338,11 +14305,44 @@
         "loadedSideloads": [],
         "generatedKeyWrites": [],
         "gameSource": {
-          "commit": "e46b8926cfa3fa35503e4b80b15aab7a804314e4",
+          "commit": "293af811c4b37f6dee21188801624e37d3a2cb68",
           "files": []
         }
       },
-      "sha256": "bb122ed617c1f346cb0c3390c07c9c7e9d0f55f3e7083444405e1cd936567660"
+      "sha256": "f8ac2d8f819b48b1966145da09a04555f95017104b31fe40dc307a91d7783447"
+    },
+    "70e7b11e584bb6b3f68adde0e79e3c0c893f2d3b75c9333450587d29de85deed/d1b71762a3848b3d0f1e96d51024d1de3f0e5dc22cd77494db25f3a1dd314e41": {
+      "data": {
+        "units": {
+          "return/entry": {
+            "en": {
+              "$sym": "{\"kind\":\"concat\",\"parts\":[{\"kind\":\"call\",\"name\":\"mod:localize\",\"args\":[\"loc_x\"]},\" source\"]}"
+            }
+          }
+        },
+        "globalStrings": {},
+        "constructionUnits": {
+          "return/entry": {
+            "en": {
+              "$sym": "{\"kind\":\"concat\",\"parts\":[{\"kind\":\"call\",\"name\":\"mod:localize\",\"args\":[\"loc_x\"]},\" source\"]}"
+            }
+          }
+        },
+        "constructionGlobalStrings": {},
+        "calls": [
+          "get_mod(fixture)",
+          "require(scripts/utilities/ui/text)",
+          "mod:localize(loc_x)"
+        ],
+        "symbolCount": 2,
+        "loadedSideloads": [],
+        "generatedKeyWrites": [],
+        "gameSource": {
+          "commit": "293af811c4b37f6dee21188801624e37d3a2cb68",
+          "files": []
+        }
+      },
+      "sha256": "6a3cf177c7a37c8abe36e808f9e50a89d5b2d8b81f597e1633bf41df6054cde6"
     },
     "70f7c276b5e02c6f7bbefef1110ac46bd3aedb4c3f3c156a2d8a779ab632ee0c/74e25cb38c4d7ddcf6a8ea256a3f6fd1dcfe5ef4b36d9d059498f5b46388d91a": {
       "failure": "execution_absent_engine_global:Pad1"
@@ -14504,7 +14504,7 @@
     "72e38fb43932c61fa28c1513a5397c475223f9de7cdd80bacb7c5bd88a48b24c/fd3392650ebc3d02415896054985726132b53a51e4b7eddeb35b738de2a78627": {
       "failure": "execution_game_data_mutated:scripts/testmods/proxy_suite.lua.state"
     },
-    "73571bd03dfd32fed8c3f3ab291f7aeae0e287dee179a902881f62556140dd2b/461b767e867dfac59a578e52dbf1d33c6a0645b5f58214ce985acf95475ebab0": {
+    "73571bd03dfd32fed8c3f3ab291f7aeae0e287dee179a902881f62556140dd2b/9aa1d9a24c2a70af4f7535a21263b9f2317741e93eaa20a675cf73e35736efa8": {
       "data": {
         "units": {
           "return/entry": {
@@ -14529,13 +14529,13 @@
         "loadedSideloads": [],
         "generatedKeyWrites": [],
         "gameSource": {
-          "commit": "e46b8926cfa3fa35503e4b80b15aab7a804314e4",
+          "commit": "293af811c4b37f6dee21188801624e37d3a2cb68",
           "files": []
         }
       },
-      "sha256": "ea6df0f3867cfeece79d4d1b876ef959d981ee38773cf04e73afb0767b81cd88"
+      "sha256": "6f3fef98ea19137680848422c5a899cb125b93f87f96bd8473b37e5129a1c182"
     },
-    "73571bd03dfd32fed8c3f3ab291f7aeae0e287dee179a902881f62556140dd2b/ad9a7b9e6c302602e10095cef9f0111fd365323af086e2b7b599540d0b895b1b": {
+    "73571bd03dfd32fed8c3f3ab291f7aeae0e287dee179a902881f62556140dd2b/d39fbb08eaece4250f7a4dd105da6da392f04690854da876ab48f74e4cc037e1": {
       "data": {
         "units": {
           "return/entry": {
@@ -14556,11 +14556,11 @@
         "loadedSideloads": [],
         "generatedKeyWrites": [],
         "gameSource": {
-          "commit": "e46b8926cfa3fa35503e4b80b15aab7a804314e4",
+          "commit": "293af811c4b37f6dee21188801624e37d3a2cb68",
           "files": []
         }
       },
-      "sha256": "2b8b54e67d7c056a5b6ba45269b296979c8f83055eea43c2f8a90234ea2b1d99"
+      "sha256": "adfa2a7e968c7c53486ef92dbbf8d3371652d7cb9c955a9663d1971c21cf88e8"
     },
     "73d3831d9183342c987f780ff6c13a6eb2adfc6a187edecde7ce54aef6be1fa6/1b4333dc9235f65051b09a5cf85d6e5aa3dc39ccb544d5f720ac5d47827e3762": {
       "data": {
@@ -14841,47 +14841,7 @@
     "770cd6ec5863fb3875a45aace8c3cf578930a71ca3e0f140e387093a61060095/8af766851ad7d80c6ffaae6e4806fc012b4a2c33f3a0fe4487eaafee82f9a481": {
       "failure": "execution_absent_engine_global:Pad1"
     },
-    "7769c14c25e0ad5a6a48c0f3274a7db66e35fa49f3ae7c4b5d18dbcbca1f5647/3422a6ad9c97b2bf17bb8c7b0520fbd3de6f8bf4092ef00bdaf843a187638f1a": {
-      "data": {
-        "units": {
-          "return/entry": {
-            "en": {
-              "$sym": "{\"kind\":\"concat\",\"parts\":[{\"kind\":\"call\",\"name\":\"mod:localize\",\"args\":[\"mod_key\"]},\" source\"]}"
-            },
-            "zh-tw": {
-              "$sym": "{\"kind\":\"concat\",\"parts\":[{\"kind\":\"call\",\"name\":\"mod:localize\",\"args\":[\"mod_key\"]},\"字面\"]}"
-            }
-          }
-        },
-        "globalStrings": {},
-        "constructionUnits": {
-          "return/entry": {
-            "en": {
-              "$sym": "{\"kind\":\"concat\",\"parts\":[{\"kind\":\"call\",\"name\":\"mod:localize\",\"args\":[\"mod_key\"]},\" source\"]}"
-            },
-            "zh-tw": {
-              "$sym": "{\"kind\":\"concat\",\"parts\":[{\"kind\":\"call\",\"name\":\"mod:localize\",\"args\":[\"mod_key\"]},\"字面\"]}"
-            }
-          }
-        },
-        "constructionGlobalStrings": {},
-        "calls": [
-          "get_mod(fixture)",
-          "require(scripts/utilities/ui/text)",
-          "mod:localize(mod_key)",
-          "mod:localize(mod_key)"
-        ],
-        "symbolCount": 4,
-        "loadedSideloads": [],
-        "generatedKeyWrites": [],
-        "gameSource": {
-          "commit": "e46b8926cfa3fa35503e4b80b15aab7a804314e4",
-          "files": []
-        }
-      },
-      "sha256": "1d14306b2c9d78173132e8e56d6c2b3f624044a642485bd21927f2061041864c"
-    },
-    "7769c14c25e0ad5a6a48c0f3274a7db66e35fa49f3ae7c4b5d18dbcbca1f5647/f75f902f7eac354689584267ca19bbd6b731f0f8ac99539f810f840dd1eea591": {
+    "7769c14c25e0ad5a6a48c0f3274a7db66e35fa49f3ae7c4b5d18dbcbca1f5647/999cfc5fefcbc9a5cef9c89b7abf8efed519988186bca8b907c862c8b9ed74c4": {
       "data": {
         "units": {
           "return/entry": {
@@ -14908,11 +14868,51 @@
         "loadedSideloads": [],
         "generatedKeyWrites": [],
         "gameSource": {
-          "commit": "e46b8926cfa3fa35503e4b80b15aab7a804314e4",
+          "commit": "293af811c4b37f6dee21188801624e37d3a2cb68",
           "files": []
         }
       },
-      "sha256": "ebe45e3ac1097ebb7d20826dfab0c344d45f2653d0c406a61eb59bba17705fa0"
+      "sha256": "1045242f473b0cbf6669f7be0dbf9eb1abcf0112e6dbbbfe0829c095a60b4e7d"
+    },
+    "7769c14c25e0ad5a6a48c0f3274a7db66e35fa49f3ae7c4b5d18dbcbca1f5647/b4f27ed6cfb7cba55df766410e681972cf0125bbae8eb77d70b5feee16b6cb0d": {
+      "data": {
+        "units": {
+          "return/entry": {
+            "en": {
+              "$sym": "{\"kind\":\"concat\",\"parts\":[{\"kind\":\"call\",\"name\":\"mod:localize\",\"args\":[\"mod_key\"]},\" source\"]}"
+            },
+            "zh-tw": {
+              "$sym": "{\"kind\":\"concat\",\"parts\":[{\"kind\":\"call\",\"name\":\"mod:localize\",\"args\":[\"mod_key\"]},\"字面\"]}"
+            }
+          }
+        },
+        "globalStrings": {},
+        "constructionUnits": {
+          "return/entry": {
+            "en": {
+              "$sym": "{\"kind\":\"concat\",\"parts\":[{\"kind\":\"call\",\"name\":\"mod:localize\",\"args\":[\"mod_key\"]},\" source\"]}"
+            },
+            "zh-tw": {
+              "$sym": "{\"kind\":\"concat\",\"parts\":[{\"kind\":\"call\",\"name\":\"mod:localize\",\"args\":[\"mod_key\"]},\"字面\"]}"
+            }
+          }
+        },
+        "constructionGlobalStrings": {},
+        "calls": [
+          "get_mod(fixture)",
+          "require(scripts/utilities/ui/text)",
+          "mod:localize(mod_key)",
+          "mod:localize(mod_key)"
+        ],
+        "symbolCount": 4,
+        "loadedSideloads": [],
+        "generatedKeyWrites": [],
+        "gameSource": {
+          "commit": "293af811c4b37f6dee21188801624e37d3a2cb68",
+          "files": []
+        }
+      },
+      "sha256": "1934589007c1ecc63de5822e28094095ecb88cbc5d2df06548fab2b0e67ebd28"
     },
     "7783fcfd9a56ed3873e416fe2b9a123fa648ae57a59252eb4639539f2fe48b1d/7abb1d12f78533f0360dd0fa1b41b3e2b267d26cd10364abf9312375f628745e": {
       "failure": "execution_unsupported_value:return/entry.en"
@@ -15283,7 +15283,7 @@
     "7c0900abc11378aed258e66f088bbdc0e467ab5d5ebaeeaff5fba5c8c4996532/6abec4dd201d785896b502a9efc8ca43ca59ae7cd7ddfb87312b2868bfa17c48": {
       "failure": "execution_unsupported_value:scripts/testmods/proxy_suite.lua"
     },
-    "7c0d30c1f7b8ca35d1ebd5dd6df250253f3c054514b9ae04cab977357e026c37/25546bf9e0a152d45bd2852f77a0f52cfe52128cafefaf371c8666790d871338": {
+    "7c0d30c1f7b8ca35d1ebd5dd6df250253f3c054514b9ae04cab977357e026c37/662bea85150cfde6e03e28d309b2b443a3c9b2840eac56c1a639a5707969c3d9": {
       "data": {
         "units": {
           "return/entry": {
@@ -15317,13 +15317,13 @@
         "loadedSideloads": [],
         "generatedKeyWrites": [],
         "gameSource": {
-          "commit": "e46b8926cfa3fa35503e4b80b15aab7a804314e4",
+          "commit": "293af811c4b37f6dee21188801624e37d3a2cb68",
           "files": []
         }
       },
-      "sha256": "5d011566c6368bee592db88c00d9717330b5d523de1bd66e58f0fa2b4ec94731"
+      "sha256": "6e178ad2b0f1bf61bf18a4dfc2f35587888c050fcdd73416f79460defe79d0b6"
     },
-    "7c0d30c1f7b8ca35d1ebd5dd6df250253f3c054514b9ae04cab977357e026c37/6fa901db83c07da6b3e73a626d6e90c98a6bee9e86d90bf92fae7c5c6668a5f1": {
+    "7c0d30c1f7b8ca35d1ebd5dd6df250253f3c054514b9ae04cab977357e026c37/cefdef0fff279f1d069f7af772630e3cddf3748fd4f0f9603adbd4e3cbb953cf": {
       "data": {
         "units": {
           "return/entry": {
@@ -15350,11 +15350,11 @@
         "loadedSideloads": [],
         "generatedKeyWrites": [],
         "gameSource": {
-          "commit": "e46b8926cfa3fa35503e4b80b15aab7a804314e4",
+          "commit": "293af811c4b37f6dee21188801624e37d3a2cb68",
           "files": []
         }
       },
-      "sha256": "748f543f193bcd190ced9177214994ed565f53f5cb1bc11d4e044a04f4252122"
+      "sha256": "1e2f4327e4903a3e59c4b4ab86d231799153b0f2d227f23bd715f9c129071df3"
     },
     "7c2928276e2a1687ffdd28c227b8b5b647b744ac99804b99d456615ecc5ecce5/33584bf210ee9ce255f0588e85cf6110bf0f4d9bf85403fd6f3b6b3b50367ad1": {
       "data": {
@@ -15820,36 +15820,7 @@
       },
       "sha256": "f96f80e7c155676e8cd0ab0bcd29e410ec3227a45d68df01f509c78fb8663c83"
     },
-    "7fce6b8280522d1f002ebf78684b2558d5b9fa8d6c7cd7f845790b61e2e797fb/245de1d608333e31ec3475f1adcf2e9cec7a8913889761a2fb0e7eed405e9fd0": {
-      "data": {
-        "units": {
-          "return/entry": {
-            "en": "New source",
-            "zh-tw": "upstream"
-          }
-        },
-        "globalStrings": {},
-        "constructionUnits": {
-          "return/entry": {
-            "en": "New source",
-            "zh-tw": "upstream"
-          }
-        },
-        "constructionGlobalStrings": {},
-        "calls": [
-          "require(scripts/utilities/ui/text)"
-        ],
-        "symbolCount": 0,
-        "loadedSideloads": [],
-        "generatedKeyWrites": [],
-        "gameSource": {
-          "commit": "e46b8926cfa3fa35503e4b80b15aab7a804314e4",
-          "files": []
-        }
-      },
-      "sha256": "3bbd0fba841b9ddf0cfc04c9d88c9be830b37daa8de9bd402aea0c763b7c1c4a"
-    },
-    "7fce6b8280522d1f002ebf78684b2558d5b9fa8d6c7cd7f845790b61e2e797fb/dd1703f1fedeea251c3b7da2f92df296d8cb4ce8c11a4e8fe967507b4e2b7553": {
+    "7fce6b8280522d1f002ebf78684b2558d5b9fa8d6c7cd7f845790b61e2e797fb/398748d9cf996e30957b3f02c624c34511e21d081568323dc3809d695c344196": {
       "data": {
         "units": {
           "return/entry": {
@@ -15869,11 +15840,40 @@
         "loadedSideloads": [],
         "generatedKeyWrites": [],
         "gameSource": {
-          "commit": "e46b8926cfa3fa35503e4b80b15aab7a804314e4",
+          "commit": "293af811c4b37f6dee21188801624e37d3a2cb68",
           "files": []
         }
       },
-      "sha256": "d6fe16b429a0adfb167cae32d4b28afb2422afe525f2a836027d8887acb32dbf"
+      "sha256": "c8f472a28689a66c77569b6c24260986843a75227846e74ca4102026df476a97"
+    },
+    "7fce6b8280522d1f002ebf78684b2558d5b9fa8d6c7cd7f845790b61e2e797fb/bf10660f8d555d319f06c319cfb8744e7f6ac7d24d15f083ad238aeb95d300a3": {
+      "data": {
+        "units": {
+          "return/entry": {
+            "en": "New source",
+            "zh-tw": "upstream"
+          }
+        },
+        "globalStrings": {},
+        "constructionUnits": {
+          "return/entry": {
+            "en": "New source",
+            "zh-tw": "upstream"
+          }
+        },
+        "constructionGlobalStrings": {},
+        "calls": [
+          "require(scripts/utilities/ui/text)"
+        ],
+        "symbolCount": 0,
+        "loadedSideloads": [],
+        "generatedKeyWrites": [],
+        "gameSource": {
+          "commit": "293af811c4b37f6dee21188801624e37d3a2cb68",
+          "files": []
+        }
+      },
+      "sha256": "9da1a91abab14ac1283251cb59d199c33226378e4d46fcc255c50984e75231cf"
     },
     "817c4a542ae254c8d2da4eb688dfd9e00ef0e7e2b872aad0e32a3da8639a0335/12f54a49c2fed930dc0dd9b0cb02652b4488b2ac53352d2d878236b50297ea82": {
       "failure": "execution_absent_engine_global:Pad1"
@@ -15887,7 +15887,35 @@
     "826ba926acb98fec64a40642a04917a23363d34082370bae0ec04b06d66f8caf/8c2a0ef62cbec52d816a42c461e587e628decf27bd4639cb7d242f87c8329230": {
       "failure": "execution_absent_engine_global:Pad1"
     },
-    "82940bb3607e6707d9132af17ec19de9419191474ad551ee121c4a167aa4d8ca/2641a6bd362eff47979c007c88ead9472839cddaec4e56b0018dc2c119985293": {
+    "82940bb3607e6707d9132af17ec19de9419191474ad551ee121c4a167aa4d8ca/540bccd396aa65c5a6c7bed1fcdaa5376b03743c7f8046df4e2525b33f208235": {
+      "data": {
+        "units": {
+          "return/entry": {
+            "en": "source"
+          }
+        },
+        "globalStrings": {},
+        "constructionUnits": {
+          "return/entry": {
+            "en": "source"
+          }
+        },
+        "constructionGlobalStrings": {},
+        "calls": [
+          "get_mod(fixture)",
+          "require(scripts/utilities/ui/text)"
+        ],
+        "symbolCount": 0,
+        "loadedSideloads": [],
+        "generatedKeyWrites": [],
+        "gameSource": {
+          "commit": "293af811c4b37f6dee21188801624e37d3a2cb68",
+          "files": []
+        }
+      },
+      "sha256": "81a9855f8e6b4b5bf81bbbeecd91f55a36e22af42a4dde7692c74b77a649886a"
+    },
+    "82940bb3607e6707d9132af17ec19de9419191474ad551ee121c4a167aa4d8ca/d07db1a5ead27e5f8232fc758fac474245f8b208392c36ded0e3834b1b31e5fd": {
       "data": {
         "units": {
           "return/entry": {
@@ -15907,41 +15935,13 @@
         "loadedSideloads": [],
         "generatedKeyWrites": [],
         "gameSource": {
-          "commit": "e46b8926cfa3fa35503e4b80b15aab7a804314e4",
+          "commit": "293af811c4b37f6dee21188801624e37d3a2cb68",
           "files": []
         }
       },
-      "sha256": "f6a449a564bf84cc5b868cca3b1aa1845108b99244711d56c960f96c95adc17a"
+      "sha256": "4ec55b379f510e609f61d06f43de5322dfe0517d6f1342895ab9c0d3db99f510"
     },
-    "82940bb3607e6707d9132af17ec19de9419191474ad551ee121c4a167aa4d8ca/c5ad9612c6fccf577d9620ce7249ccd66d50f0ea459b7ddb6e6985ae001fa3f5": {
-      "data": {
-        "units": {
-          "return/entry": {
-            "en": "source"
-          }
-        },
-        "globalStrings": {},
-        "constructionUnits": {
-          "return/entry": {
-            "en": "source"
-          }
-        },
-        "constructionGlobalStrings": {},
-        "calls": [
-          "get_mod(fixture)",
-          "require(scripts/utilities/ui/text)"
-        ],
-        "symbolCount": 0,
-        "loadedSideloads": [],
-        "generatedKeyWrites": [],
-        "gameSource": {
-          "commit": "e46b8926cfa3fa35503e4b80b15aab7a804314e4",
-          "files": []
-        }
-      },
-      "sha256": "2a02883a79be5b26f8e71ab71b56d1c103c82d2cbad0e7f5ffdf1a91dd7a991a"
-    },
-    "82fd24c07122927e2be1f2ee9d95698aabaf50e9fd6dc7ff9d7443aa3ab0a54b/910fdff9a47aaeeb9184a7b6b198a2ef41e928b7403763a0e8c6f27f483c4db5": {
+    "82fd24c07122927e2be1f2ee9d95698aabaf50e9fd6dc7ff9d7443aa3ab0a54b/5ebee35c1aaae07b16f851d12954af7b72fee22097fe00124cd81d9df3b801e7": {
       "data": {
         "units": {
           "return/extra": {
@@ -15976,13 +15976,13 @@
         "loadedSideloads": [],
         "generatedKeyWrites": [],
         "gameSource": {
-          "commit": "e46b8926cfa3fa35503e4b80b15aab7a804314e4",
+          "commit": "293af811c4b37f6dee21188801624e37d3a2cb68",
           "files": []
         }
       },
-      "sha256": "ea388f201e47ee51bc6b78373e87f15fef3b4aef213f6ebdde1dab9c7bb39b26"
+      "sha256": "78eca97a6dec1c137e3c7d2002fea54788ec85c3f5eaceb202867fdbbe8c4eb8"
     },
-    "82fd24c07122927e2be1f2ee9d95698aabaf50e9fd6dc7ff9d7443aa3ab0a54b/ff052142e3c96c29874feaa99cd44100a5cf1a5ffbfea1c49eda41f9f7fcc48c": {
+    "82fd24c07122927e2be1f2ee9d95698aabaf50e9fd6dc7ff9d7443aa3ab0a54b/f744ecf0a2457d81ccb1466a4b2912cca31d005a1321d1bbc66bda0b09c770a1": {
       "data": {
         "units": {
           "return/extra": {
@@ -16009,11 +16009,11 @@
         "loadedSideloads": [],
         "generatedKeyWrites": [],
         "gameSource": {
-          "commit": "e46b8926cfa3fa35503e4b80b15aab7a804314e4",
+          "commit": "293af811c4b37f6dee21188801624e37d3a2cb68",
           "files": []
         }
       },
-      "sha256": "a6051704d3a2d40ed04f07d130c935375b8216ce27276a9960dbf0b2635edb0f"
+      "sha256": "f6756ae81fcb7c78e0fb590b620e28af1f2b85884dca5b0577a31ffc47345eaa"
     },
     "8377fe8b1bf0a8d241b1b809f3a473fec326b80b07b5ee93efc00ea80b63b965/b0da80ac48b66b1c2fb2bb3925349e585cc21878b4b1a7a396533c7f3d1471eb": {
       "failure": "execution_absent_engine_global:Pad1"
@@ -16308,7 +16308,7 @@
       },
       "sha256": "b1d57c6689fa77d2dbbf4a2fe5eaee486a659722d5523483f16853e6a390def5"
     },
-    "886bd6b383272aa2066b4b851b3ce1a84c04ca76f258d04bea1890be9418be56/6e67c37b5816333f66009679169250bf1f2470f238f7da5005db278fc86809c6": {
+    "886bd6b383272aa2066b4b851b3ce1a84c04ca76f258d04bea1890be9418be56/4c970ee7331cdb8184998fe217469308c05cf49870684aabb4f8995bbb68be57": {
       "data": {
         "units": {
           "return/entry": {
@@ -16329,13 +16329,13 @@
         "loadedSideloads": [],
         "generatedKeyWrites": [],
         "gameSource": {
-          "commit": "e46b8926cfa3fa35503e4b80b15aab7a804314e4",
+          "commit": "293af811c4b37f6dee21188801624e37d3a2cb68",
           "files": []
         }
       },
-      "sha256": "cf152671cce9f87c76a3b66919df8d2b6f0b9b7dfcfd17c52237dbc8a3cb4ed9"
+      "sha256": "9671dd11082f57fbd1c6da5a8677af760fbdc809bfe978c5b8e0b62493c37745"
     },
-    "886bd6b383272aa2066b4b851b3ce1a84c04ca76f258d04bea1890be9418be56/c9945593827a2cbfdf2416f19a0ebe185cabdaab6f18c661eed3f14e30fca1aa": {
+    "886bd6b383272aa2066b4b851b3ce1a84c04ca76f258d04bea1890be9418be56/d9258eb25794bb1a7777a8a8944a441853ec2cb968a7170b26e259c80a428c2d": {
       "data": {
         "units": {
           "return/entry": {
@@ -16359,11 +16359,11 @@
         "loadedSideloads": [],
         "generatedKeyWrites": [],
         "gameSource": {
-          "commit": "e46b8926cfa3fa35503e4b80b15aab7a804314e4",
+          "commit": "293af811c4b37f6dee21188801624e37d3a2cb68",
           "files": []
         }
       },
-      "sha256": "377c7f8d8e92ce66996fdef8754bbd9e7862acbfe8e0e576acd4cff1853b8926"
+      "sha256": "d8d13f39941360f0521c678a8a343a56346cfcc4175c1b960d61b2df97db6fd3"
     },
     "886ef80e76c2350243580842b8d430a6c86e8a4e0dd08864bbb927f9d9ddf136/e0595fbef863994ee55e228e1aff616e4f89dfce04ae38ab5a44506b97b9149c": {
       "failure": "execution_game_data_mutated:scripts/testmods/fix15_data.lua.events"
@@ -16766,39 +16766,7 @@
     "8e1fa109dff1f6f3694f185fcdaafc267b7a28c4b6125c101d7d33a9a3e527ee/7f5c66d458f40d86ad846dfd9d073713552edada3f068208664496cae8f630ee": {
       "failure": "execution_absent_engine_global:Pad1"
     },
-    "8e4baeed92458e114d33b76fb035e823e8c168a1ff1285272266056a19589f13/1a93dfcfc7703cebcb07b4813a8f5951c7f188218082732abfce8198f068220a": {
-      "data": {
-        "units": {
-          "return/entry": {
-            "en": {
-              "$sym": "{\"kind\":\"concat\",\"parts\":[{\"kind\":\"call\",\"name\":\"Localize\",\"args\":[\"loc_x\"]},\" source\"]}"
-            }
-          }
-        },
-        "globalStrings": {},
-        "constructionUnits": {
-          "return/entry": {
-            "en": {
-              "$sym": "{\"kind\":\"concat\",\"parts\":[{\"kind\":\"call\",\"name\":\"Localize\",\"args\":[\"loc_x\"]},\" source\"]}"
-            }
-          }
-        },
-        "constructionGlobalStrings": {},
-        "calls": [
-          "require(scripts/utilities/ui/text)",
-          "Localize(loc_x)"
-        ],
-        "symbolCount": 2,
-        "loadedSideloads": [],
-        "generatedKeyWrites": [],
-        "gameSource": {
-          "commit": "e46b8926cfa3fa35503e4b80b15aab7a804314e4",
-          "files": []
-        }
-      },
-      "sha256": "fc86baf6694add948ab3b702f208c6aa1b072f101fd23d544a67139c3acf3bec"
-    },
-    "8e4baeed92458e114d33b76fb035e823e8c168a1ff1285272266056a19589f13/87946aa881b9e965c894c3933ce261943d8bae8ce9d2dbeebbb9db4c86ea7a4d": {
+    "8e4baeed92458e114d33b76fb035e823e8c168a1ff1285272266056a19589f13/447289cc2cbe8e7d5410abd96f7523687c813c5a50955acd6817a412c039a96c": {
       "data": {
         "units": {
           "return/entry": {
@@ -16820,11 +16788,43 @@
         "loadedSideloads": [],
         "generatedKeyWrites": [],
         "gameSource": {
-          "commit": "e46b8926cfa3fa35503e4b80b15aab7a804314e4",
+          "commit": "293af811c4b37f6dee21188801624e37d3a2cb68",
           "files": []
         }
       },
-      "sha256": "96407c29c3f7cc13c7cfca4a655ee2f2d73c8278dee6feeadaeb07863ed7fe28"
+      "sha256": "f628d69bb02d5b0c4ca2c6c9091d2d91b80b54ee293c2bdfc1f8c5484eb705fe"
+    },
+    "8e4baeed92458e114d33b76fb035e823e8c168a1ff1285272266056a19589f13/73db1f6be8e42a0ecee90743cec8ac82d1397f9e2b573895aca7e39b2b7e36ed": {
+      "data": {
+        "units": {
+          "return/entry": {
+            "en": {
+              "$sym": "{\"kind\":\"concat\",\"parts\":[{\"kind\":\"call\",\"name\":\"Localize\",\"args\":[\"loc_x\"]},\" source\"]}"
+            }
+          }
+        },
+        "globalStrings": {},
+        "constructionUnits": {
+          "return/entry": {
+            "en": {
+              "$sym": "{\"kind\":\"concat\",\"parts\":[{\"kind\":\"call\",\"name\":\"Localize\",\"args\":[\"loc_x\"]},\" source\"]}"
+            }
+          }
+        },
+        "constructionGlobalStrings": {},
+        "calls": [
+          "require(scripts/utilities/ui/text)",
+          "Localize(loc_x)"
+        ],
+        "symbolCount": 2,
+        "loadedSideloads": [],
+        "generatedKeyWrites": [],
+        "gameSource": {
+          "commit": "293af811c4b37f6dee21188801624e37d3a2cb68",
+          "files": []
+        }
+      },
+      "sha256": "2cfa53357e707b18b541f71a462b64f8b7f3ce16ce16f56b91e2d7d700873711"
     },
     "8e8cf7f8342de0e7517a69f7d68b3189b5b838a6c279b3e00c0933a9a4b1ec2b/0abb6441b4c42f15017299dfa69fe2cb7dcb2fad4534d4ee0998b3b8880d4aeb": {
       "data": {
@@ -18296,38 +18296,7 @@
     "a75d50f35fd2c293ce76cbb3c6479f90af146a15655cee4f60b99b6f9412ff1a/9917d3fb6b683d5f77d730a846a25ed0d11c378e5db324b54b90292d2aac52c6": {
       "failure": "execution_absent_engine_global:Pad1"
     },
-    "a76ccd728755155b86698d47fa36e1f9d1bc8dcc5f64ce6190309fb08ab60679/dfd7be3c27f8c63a9001128c0106f9865dcf56ca925545f5e0ac9f475d0a1529": {
-      "data": {
-        "units": {
-          "return/entry": {
-            "en": {
-              "$sym": "{\"kind\":\"concat\",\"parts\":[{\"kind\":\"call\",\"name\":\"Localize\",\"args\":[\"loc_x\"]},\" source\"]}"
-            }
-          }
-        },
-        "globalStrings": {},
-        "constructionUnits": {
-          "return/entry": {
-            "en": {
-              "$sym": "{\"kind\":\"concat\",\"parts\":[{\"kind\":\"call\",\"name\":\"Localize\",\"args\":[\"loc_x\"]},\" source\"]}"
-            }
-          }
-        },
-        "constructionGlobalStrings": {},
-        "calls": [
-          "Localize(loc_x)"
-        ],
-        "symbolCount": 2,
-        "loadedSideloads": [],
-        "generatedKeyWrites": [],
-        "gameSource": {
-          "commit": "e46b8926cfa3fa35503e4b80b15aab7a804314e4",
-          "files": []
-        }
-      },
-      "sha256": "ea6df0f3867cfeece79d4d1b876ef959d981ee38773cf04e73afb0767b81cd88"
-    },
-    "a76ccd728755155b86698d47fa36e1f9d1bc8dcc5f64ce6190309fb08ab60679/ee7d634b42b7a8bbe3cf22199afce62f678283007d70a093dfaa95d0d6c2e372": {
+    "a76ccd728755155b86698d47fa36e1f9d1bc8dcc5f64ce6190309fb08ab60679/46e533465b9fc36af76c6167c97460b8a1746e651cd6a1d0a086a158075fbeca": {
       "data": {
         "units": {
           "return/entry": {
@@ -18348,11 +18317,42 @@
         "loadedSideloads": [],
         "generatedKeyWrites": [],
         "gameSource": {
-          "commit": "e46b8926cfa3fa35503e4b80b15aab7a804314e4",
+          "commit": "293af811c4b37f6dee21188801624e37d3a2cb68",
           "files": []
         }
       },
-      "sha256": "2b8b54e67d7c056a5b6ba45269b296979c8f83055eea43c2f8a90234ea2b1d99"
+      "sha256": "adfa2a7e968c7c53486ef92dbbf8d3371652d7cb9c955a9663d1971c21cf88e8"
+    },
+    "a76ccd728755155b86698d47fa36e1f9d1bc8dcc5f64ce6190309fb08ab60679/661b64393c711f71b902a6cef0632cb7fbc1726f884a269753194e67628cf41f": {
+      "data": {
+        "units": {
+          "return/entry": {
+            "en": {
+              "$sym": "{\"kind\":\"concat\",\"parts\":[{\"kind\":\"call\",\"name\":\"Localize\",\"args\":[\"loc_x\"]},\" source\"]}"
+            }
+          }
+        },
+        "globalStrings": {},
+        "constructionUnits": {
+          "return/entry": {
+            "en": {
+              "$sym": "{\"kind\":\"concat\",\"parts\":[{\"kind\":\"call\",\"name\":\"Localize\",\"args\":[\"loc_x\"]},\" source\"]}"
+            }
+          }
+        },
+        "constructionGlobalStrings": {},
+        "calls": [
+          "Localize(loc_x)"
+        ],
+        "symbolCount": 2,
+        "loadedSideloads": [],
+        "generatedKeyWrites": [],
+        "gameSource": {
+          "commit": "293af811c4b37f6dee21188801624e37d3a2cb68",
+          "files": []
+        }
+      },
+      "sha256": "6f3fef98ea19137680848422c5a899cb125b93f87f96bd8473b37e5129a1c182"
     },
     "a7ca26736796311163328a5eab8975915eee9a0c64c3a3883a761b541e72532d/4e8cac87cb60f1d2eb47738f06607c23bfe0ad7155942555db42ef96dc06956e": {
       "failure": "execution_absent_engine_global:Pad1"
@@ -19589,7 +19589,7 @@
     "b5df904e29b95b4d013d69f2102de7b8f957090e1c8792124a40de496e6f5938/de236ccbcc716c2200152eff996aeb6b27745b8a76cb5a175ef0eb4b02b0658e": {
       "failure": "execution_unsupported_value:pcall_error"
     },
-    "b60c3736ebbf2f1beb5f12d1f20f63b8821bbfea8d40fcec8e4203cd5486f16d/8a0ac2d3e9172646709a8bee6834623e85c925c46609e66a545088f8f601992b": {
+    "b60c3736ebbf2f1beb5f12d1f20f63b8821bbfea8d40fcec8e4203cd5486f16d/6fa85b9fb058676123e5d7427054ee8eb9b31c40dd6b027f7340f8f194d7f035": {
       "data": {
         "units": {
           "return/entry": {
@@ -19611,13 +19611,13 @@
         "loadedSideloads": [],
         "generatedKeyWrites": [],
         "gameSource": {
-          "commit": "e46b8926cfa3fa35503e4b80b15aab7a804314e4",
+          "commit": "293af811c4b37f6dee21188801624e37d3a2cb68",
           "files": []
         }
       },
-      "sha256": "9fafce04e0fe086b156224b28073e6c0cc9bd5a7a9648fc220defb8c02011b20"
+      "sha256": "f81577d6a8214c9e9ef0d7d038fa14c41a52f2181838042fedfd42298616e432"
     },
-    "b60c3736ebbf2f1beb5f12d1f20f63b8821bbfea8d40fcec8e4203cd5486f16d/a6a49cb17829d163c0d96ee3ebdf238a55ea3797e028d50d21c245d6eb6f987b": {
+    "b60c3736ebbf2f1beb5f12d1f20f63b8821bbfea8d40fcec8e4203cd5486f16d/b95237ca01f8490debd4386fb308890c2fb102541ba7f5c7f135c2e6566c4c0c": {
       "data": {
         "units": {
           "return/entry": {
@@ -19637,11 +19637,11 @@
         "loadedSideloads": [],
         "generatedKeyWrites": [],
         "gameSource": {
-          "commit": "e46b8926cfa3fa35503e4b80b15aab7a804314e4",
+          "commit": "293af811c4b37f6dee21188801624e37d3a2cb68",
           "files": []
         }
       },
-      "sha256": "eb48bce4cf564752c01566fa9dcd0d8731ea30f12ff075d5025ae28e866a4659"
+      "sha256": "c0de9c7d8ecc919ded4d67edc38d42526cf609ebd36cde7fdefae739de127d04"
     },
     "b619a83e77a69bd28aa6ada34140092a5ccc877816ae5352193bbfefa637a03d/7214be431a4c6ecf6bd55999c070691e259f431e831a9fa64c8081e6733eaf0a": {
       "data": {
@@ -20216,7 +20216,7 @@
       },
       "sha256": "2ba78acd8b26a5ae21d5a2347a24949b9987149198d42225c2ef5b535252dbbb"
     },
-    "bc5ad3e71498801c3d4bbdc2a785c6206da5a26797ca4f367504fd1c0ffbb041/967ee99eb2854d3ae5877fd6fc5af066804add04508aee973c9f6e0a3c140218": {
+    "bc5ad3e71498801c3d4bbdc2a785c6206da5a26797ca4f367504fd1c0ffbb041/acadbfb16e311c21cbc45d2df7f1186523b1f6dd04b6f00797fc92db90d92bee": {
       "data": {
         "units": {
           "return/entry": {
@@ -20238,13 +20238,13 @@
         "loadedSideloads": [],
         "generatedKeyWrites": [],
         "gameSource": {
-          "commit": "e46b8926cfa3fa35503e4b80b15aab7a804314e4",
+          "commit": "293af811c4b37f6dee21188801624e37d3a2cb68",
           "files": []
         }
       },
-      "sha256": "96407c29c3f7cc13c7cfca4a655ee2f2d73c8278dee6feeadaeb07863ed7fe28"
+      "sha256": "f628d69bb02d5b0c4ca2c6c9091d2d91b80b54ee293c2bdfc1f8c5484eb705fe"
     },
-    "bc5ad3e71498801c3d4bbdc2a785c6206da5a26797ca4f367504fd1c0ffbb041/c71c3aaffc3a130a4c9a612277513c8a405a131e19f165a205e03f46504313e2": {
+    "bc5ad3e71498801c3d4bbdc2a785c6206da5a26797ca4f367504fd1c0ffbb041/df8c6a02c8fa33f9b73493d44f56ac6a456f995b77d6faf3b5c96c95c77ce398": {
       "data": {
         "units": {
           "return/entry": {
@@ -20270,13 +20270,13 @@
         "loadedSideloads": [],
         "generatedKeyWrites": [],
         "gameSource": {
-          "commit": "e46b8926cfa3fa35503e4b80b15aab7a804314e4",
+          "commit": "293af811c4b37f6dee21188801624e37d3a2cb68",
           "files": []
         }
       },
-      "sha256": "fc86baf6694add948ab3b702f208c6aa1b072f101fd23d544a67139c3acf3bec"
+      "sha256": "2cfa53357e707b18b541f71a462b64f8b7f3ce16ce16f56b91e2d7d700873711"
     },
-    "bc9a0ee1a3a0150db9c864bfa0e6d56c59130ccb1dae188caa9fd9e6313b2ceb/07e847383e7e84f56a82e203a7be3d9365004079da0d87e30cc5e8ab32bcdaa7": {
+    "bc9a0ee1a3a0150db9c864bfa0e6d56c59130ccb1dae188caa9fd9e6313b2ceb/5945e0693bcc757eceba5ac76773d804e2d7e5f7933443cc879b686e09bcb46e": {
       "data": {
         "units": {
           "return/extra": {
@@ -20310,13 +20310,13 @@
         "loadedSideloads": [],
         "generatedKeyWrites": [],
         "gameSource": {
-          "commit": "e46b8926cfa3fa35503e4b80b15aab7a804314e4",
+          "commit": "293af811c4b37f6dee21188801624e37d3a2cb68",
           "files": []
         }
       },
-      "sha256": "a4580b9d3818a6c1b1e5a289744957dd1393676a52130bc9d43363defa4a2cb6"
+      "sha256": "19a21fbc82bb5a2658ff57735fed2fbe591185463629be861ebcdeac4ebce967"
     },
-    "bc9a0ee1a3a0150db9c864bfa0e6d56c59130ccb1dae188caa9fd9e6313b2ceb/cc81065c6cbb4008011f46eb4e172a8b528f9e45604210862e0a67b2fe998b22": {
+    "bc9a0ee1a3a0150db9c864bfa0e6d56c59130ccb1dae188caa9fd9e6313b2ceb/e0efa461888ae75f60227ac04ef3b4a363cbec155d08bf196a8d0ddb227a4e9e": {
       "data": {
         "units": {
           "return/extra": {
@@ -20343,13 +20343,43 @@
         "loadedSideloads": [],
         "generatedKeyWrites": [],
         "gameSource": {
-          "commit": "e46b8926cfa3fa35503e4b80b15aab7a804314e4",
+          "commit": "293af811c4b37f6dee21188801624e37d3a2cb68",
           "files": []
         }
       },
-      "sha256": "2f99446621b691af18b9add7918273b21f59deaa0de40ed2736358a48018ad82"
+      "sha256": "139c00c9db56c75bfd343d57e405752a77644b7013c1227eaedbcb5e22529b20"
     },
-    "bd3bd393d2d9f3b15c4bbb62d405e2acb9a21277bdaec55584acffdbaa820344/11b0bee641b991d47cbf5a99bcea49fc7c5e521285a85eca2ce73b90b66f7eea": {
+    "bd3bd393d2d9f3b15c4bbb62d405e2acb9a21277bdaec55584acffdbaa820344/596aaefc4baa3a830c169715f202ea599b3eca10b650eaf90cb2faafe4ceb679": {
+      "data": {
+        "units": {
+          "return/entry": {
+            "en": "source",
+            "zh-tw": "BAD translated"
+          }
+        },
+        "globalStrings": {},
+        "constructionUnits": {
+          "return/entry": {
+            "en": "source",
+            "zh-tw": "BAD translated"
+          }
+        },
+        "constructionGlobalStrings": {},
+        "calls": [
+          "get_mod(fixture)",
+          "require(scripts/utilities/ui/text)"
+        ],
+        "symbolCount": 0,
+        "loadedSideloads": [],
+        "generatedKeyWrites": [],
+        "gameSource": {
+          "commit": "293af811c4b37f6dee21188801624e37d3a2cb68",
+          "files": []
+        }
+      },
+      "sha256": "1facf10510ddbb22f62690cb1bf8ada95302560de1d69b3780fe4cbaa80cad1c"
+    },
+    "bd3bd393d2d9f3b15c4bbb62d405e2acb9a21277bdaec55584acffdbaa820344/9cb32e8d324e0ae882a05140dc2ef89c8f187bc51bb1229d242542b3e91f3994": {
       "data": {
         "units": {
           "return/entry": {
@@ -20370,41 +20400,11 @@
         "loadedSideloads": [],
         "generatedKeyWrites": [],
         "gameSource": {
-          "commit": "e46b8926cfa3fa35503e4b80b15aab7a804314e4",
+          "commit": "293af811c4b37f6dee21188801624e37d3a2cb68",
           "files": []
         }
       },
-      "sha256": "50372c95f936f774561031e84e8022a9094ee56dc8c384fa87b25f0aa70e8070"
-    },
-    "bd3bd393d2d9f3b15c4bbb62d405e2acb9a21277bdaec55584acffdbaa820344/ad47f221819d1cf7a075ed4b125eea6140cd075a771b1e0267c7dba11cff7ec2": {
-      "data": {
-        "units": {
-          "return/entry": {
-            "en": "source",
-            "zh-tw": "BAD translated"
-          }
-        },
-        "globalStrings": {},
-        "constructionUnits": {
-          "return/entry": {
-            "en": "source",
-            "zh-tw": "BAD translated"
-          }
-        },
-        "constructionGlobalStrings": {},
-        "calls": [
-          "get_mod(fixture)",
-          "require(scripts/utilities/ui/text)"
-        ],
-        "symbolCount": 0,
-        "loadedSideloads": [],
-        "generatedKeyWrites": [],
-        "gameSource": {
-          "commit": "e46b8926cfa3fa35503e4b80b15aab7a804314e4",
-          "files": []
-        }
-      },
-      "sha256": "bcbd600e8b1dde9baed9cec4a38abb995087b51f1fb8ee1179fb1a6989f18375"
+      "sha256": "a7bfc757b0f81de22c7fa171d45f9b6eb0817e36ead3fa25ce68a443541bca6e"
     },
     "bdac60dcb577d2c46136a257667c8d4c324a4c4eff82afe8c9d281a9d1d7f7e7/5073d1befb6661f17cb5f3f75ccb45ea0c0b8c3fa6253115444c4299c6824103": {
       "failure": "execution_game_data_mutated:scripts/testmods/fix15_data.lua.events"
@@ -20966,40 +20966,7 @@
       },
       "sha256": "707a7747b57329a036ba3598944997d49ef3eab1d32ed37cc26cc98aaf65f4cc"
     },
-    "c45d9c1848d7dcefd13eee770e18214115910c8be95ece2df2f5a834533bee24/510572ed6ad185481e427f57f92aaaaaf96e25b53180eb193dde4266cf6e11dd": {
-      "data": {
-        "units": {
-          "return/entry": {
-            "en": {
-              "$sym": "{\"kind\":\"concat\",\"parts\":[{\"kind\":\"call\",\"name\":\"mod:localize\",\"args\":[\"mod_key\"]},\" source\"]}"
-            },
-            "zh-tw": {
-              "$sym": "{\"kind\":\"concat\",\"parts\":[{\"kind\":\"call\",\"name\":\"mod:localize\",\"args\":[\"wrong_key\"]},\"字面\"]}"
-            }
-          }
-        },
-        "globalStrings": {},
-        "constructionUnits": {
-          "return/entry": {}
-        },
-        "constructionGlobalStrings": {},
-        "calls": [
-          "get_mod(fixture)",
-          "require(scripts/utilities/ui/text)",
-          "mod:localize(wrong_key)",
-          "mod:localize(mod_key)"
-        ],
-        "symbolCount": 4,
-        "loadedSideloads": [],
-        "generatedKeyWrites": [],
-        "gameSource": {
-          "commit": "e46b8926cfa3fa35503e4b80b15aab7a804314e4",
-          "files": []
-        }
-      },
-      "sha256": "00f7404a503f2e4933c55461e81fdedd9ca23cca1ee8fdc18de33ecd228cda58"
-    },
-    "c45d9c1848d7dcefd13eee770e18214115910c8be95ece2df2f5a834533bee24/64497897c25ce4761011c7891758a5e04b26641a089060ccaa14fe418fc8c1f0": {
+    "c45d9c1848d7dcefd13eee770e18214115910c8be95ece2df2f5a834533bee24/9192a3b3e25df1f7a5c3193c4d5d167a1bd2aa3c5eb2c4b6c05e78d1a8499ca2": {
       "data": {
         "units": {
           "return/entry": {
@@ -21033,13 +21000,46 @@
         "loadedSideloads": [],
         "generatedKeyWrites": [],
         "gameSource": {
-          "commit": "e46b8926cfa3fa35503e4b80b15aab7a804314e4",
+          "commit": "293af811c4b37f6dee21188801624e37d3a2cb68",
           "files": []
         }
       },
-      "sha256": "02d3adfbe78f2973867b68e0f2307e83922ca9f90a6f9607f99f05849a5483b1"
+      "sha256": "9e7f4d0e7ce672721685c4443d277061fa41407cdfa4f3f99cddba7385dd35a6"
     },
-    "c4740b50a3e4bb0b4562fa834d735ba1c97d3afa812f020dee3dfcd2af3be8d1/3fd7bb3920b0ff08494559f01ddfc1d0382d89cfec7098265d05e4488bf78a8d": {
+    "c45d9c1848d7dcefd13eee770e18214115910c8be95ece2df2f5a834533bee24/b129f9a0fa00020e512b68bbc980e26a0d732c250d20a68653a7e123945e8a2d": {
+      "data": {
+        "units": {
+          "return/entry": {
+            "en": {
+              "$sym": "{\"kind\":\"concat\",\"parts\":[{\"kind\":\"call\",\"name\":\"mod:localize\",\"args\":[\"mod_key\"]},\" source\"]}"
+            },
+            "zh-tw": {
+              "$sym": "{\"kind\":\"concat\",\"parts\":[{\"kind\":\"call\",\"name\":\"mod:localize\",\"args\":[\"wrong_key\"]},\"字面\"]}"
+            }
+          }
+        },
+        "globalStrings": {},
+        "constructionUnits": {
+          "return/entry": {}
+        },
+        "constructionGlobalStrings": {},
+        "calls": [
+          "get_mod(fixture)",
+          "require(scripts/utilities/ui/text)",
+          "mod:localize(wrong_key)",
+          "mod:localize(mod_key)"
+        ],
+        "symbolCount": 4,
+        "loadedSideloads": [],
+        "generatedKeyWrites": [],
+        "gameSource": {
+          "commit": "293af811c4b37f6dee21188801624e37d3a2cb68",
+          "files": []
+        }
+      },
+      "sha256": "9f826fda85e882efde47e8b69e23d1640aad06fe6ee90d82733f0a0141c2cf28"
+    },
+    "c4740b50a3e4bb0b4562fa834d735ba1c97d3afa812f020dee3dfcd2af3be8d1/7d40b2b74161f7d4dc441921658f249fe28e511735d0137c0d21219f6abaa449": {
       "data": {
         "units": {
           "return/entry": {
@@ -21072,13 +21072,13 @@
         "loadedSideloads": [],
         "generatedKeyWrites": [],
         "gameSource": {
-          "commit": "e46b8926cfa3fa35503e4b80b15aab7a804314e4",
+          "commit": "293af811c4b37f6dee21188801624e37d3a2cb68",
           "files": []
         }
       },
-      "sha256": "f10087f01b8646f1fb58be04b86e6a60c65b9088ccf904bee1a87441c3b47e09"
+      "sha256": "439a18dcdad08b2fe83f26ea30a31efd52040bda04f36d54ba715734a6b329b0"
     },
-    "c4740b50a3e4bb0b4562fa834d735ba1c97d3afa812f020dee3dfcd2af3be8d1/8240f66223c7875d09a34e8625cb99cf546fc74343a518b967dcd23d2c72ab3f": {
+    "c4740b50a3e4bb0b4562fa834d735ba1c97d3afa812f020dee3dfcd2af3be8d1/80a00ebae862b2f513469382fa526d0a34b4dc8341f12770acc09a6e29863656": {
       "data": {
         "units": {
           "return/entry": {
@@ -21104,11 +21104,11 @@
         "loadedSideloads": [],
         "generatedKeyWrites": [],
         "gameSource": {
-          "commit": "e46b8926cfa3fa35503e4b80b15aab7a804314e4",
+          "commit": "293af811c4b37f6dee21188801624e37d3a2cb68",
           "files": []
         }
       },
-      "sha256": "67f5881a046cd7e60a6ca4c70eaaa322438798a77fbf80544b4d6a17e6d84de8"
+      "sha256": "e7f746b156a09259200fa31e6676f01319ce2da2b0b4787d0a9ee053ee357c6b"
     },
     "c4b580d8a0386f3e02be64c4d55e861598210abe9359d46d3aca4e9f62a8b83c/36fb1ca710de8d33858746614cd04e984a23b1f88a6db773c05906e4a54b4eed": {
       "failure": "execution_game_data_mutated:scripts/testmods/proxy_suite.lua.value"
@@ -21168,7 +21168,34 @@
       },
       "sha256": "245c11b6a0c4c3534e1ba99b4f97fcd7fdea1e52b2b4d74158947ac41adfac2e"
     },
-    "c4ff070b3dac4bad7f227eefc950b1eb5aa9886aa8bb96f09e8964e9f2151eab/b6834e80406606e3b075435393e155c3c6d73b7b47aa2c6ba6fd18fe0aca6e37": {
+    "c4ff070b3dac4bad7f227eefc950b1eb5aa9886aa8bb96f09e8964e9f2151eab/8b4186b8b9fe8d49c02e2c5ac66d5957a331c50e6704f91a66a4079826aca6dd": {
+      "data": {
+        "units": {
+          "return/entry": {
+            "en": "BAD english"
+          }
+        },
+        "globalStrings": {},
+        "constructionUnits": {
+          "return/entry": {
+            "en": "BAD english"
+          }
+        },
+        "constructionGlobalStrings": {},
+        "calls": [
+          "get_mod(fixture)"
+        ],
+        "symbolCount": 0,
+        "loadedSideloads": [],
+        "generatedKeyWrites": [],
+        "gameSource": {
+          "commit": "293af811c4b37f6dee21188801624e37d3a2cb68",
+          "files": []
+        }
+      },
+      "sha256": "be2f6d3f58cc2a495fd466b5460370a29b23dbd1508a5dddbbc806461bc88de5"
+    },
+    "c4ff070b3dac4bad7f227eefc950b1eb5aa9886aa8bb96f09e8964e9f2151eab/b9b70254786ea1d630aa24a20644b0a720d799e209835e158d373358d6b07d01": {
       "data": {
         "units": {
           "return/entry": {
@@ -21187,38 +21214,11 @@
         "loadedSideloads": [],
         "generatedKeyWrites": [],
         "gameSource": {
-          "commit": "e46b8926cfa3fa35503e4b80b15aab7a804314e4",
+          "commit": "293af811c4b37f6dee21188801624e37d3a2cb68",
           "files": []
         }
       },
-      "sha256": "07832b3275b15fe9d4bbff3ee1c1299506e261a0f43c3df090f82641625c5751"
-    },
-    "c4ff070b3dac4bad7f227eefc950b1eb5aa9886aa8bb96f09e8964e9f2151eab/de69655a99bde702693ad7ce8c47ba5aa7a1cca69cbf6f653c0c4df44d4e07db": {
-      "data": {
-        "units": {
-          "return/entry": {
-            "en": "BAD english"
-          }
-        },
-        "globalStrings": {},
-        "constructionUnits": {
-          "return/entry": {
-            "en": "BAD english"
-          }
-        },
-        "constructionGlobalStrings": {},
-        "calls": [
-          "get_mod(fixture)"
-        ],
-        "symbolCount": 0,
-        "loadedSideloads": [],
-        "generatedKeyWrites": [],
-        "gameSource": {
-          "commit": "e46b8926cfa3fa35503e4b80b15aab7a804314e4",
-          "files": []
-        }
-      },
-      "sha256": "e65e0ef6aac961721b6e077b846a5ff5272f78bc0df2c18a9f8b61865c85c897"
+      "sha256": "9875f0c89b78f565caeca9e342d1f79e2010693f78e082487635518385adb7c0"
     },
     "c5cb027abcedc6081d064c3a213663d92113e6106bc2f6f23e660436bf76b81e/3a08c2ebba154419eb6f6b00247ae8364c14fbf0ec5704844ee4ab733f12d6cf": {
       "failure": "execution_game_data_mutated:scripts/testmods/fix15b_data.lua.events[1]"
@@ -22209,7 +22209,7 @@
       },
       "sha256": "a53a2aa4e475a402619494878e93a80f329748e47a0f8a2bd10198693797d69f"
     },
-    "c68ebf861303d27a2acfa2278dac1c5c3ccde52e4c8261a3b7c431890bc1066d/774e7b9e905a4875930f602f65892502a871fb5fa090a859e6a1214c378d50dc": {
+    "c68ebf861303d27a2acfa2278dac1c5c3ccde52e4c8261a3b7c431890bc1066d/5261a65e8f4c70efbc8f569f23ec190796bb531f3ef1f91212967aba96e0d44c": {
       "data": {
         "units": {
           "return/entry": {
@@ -22232,13 +22232,13 @@
         "loadedSideloads": [],
         "generatedKeyWrites": [],
         "gameSource": {
-          "commit": "e46b8926cfa3fa35503e4b80b15aab7a804314e4",
+          "commit": "293af811c4b37f6dee21188801624e37d3a2cb68",
           "files": []
         }
       },
-      "sha256": "e1c552cc44121258e77f5762682a778e2906b2b8bb88e1aa004c6559ae9e4725"
+      "sha256": "cedf92d9525675c0c90398bbd5b483e2573ccfc69b0506c2a3b8919a92609cfd"
     },
-    "c68ebf861303d27a2acfa2278dac1c5c3ccde52e4c8261a3b7c431890bc1066d/bb039d5ac2f0c1d4a8855014e4e44f0e1c7a43bbb514460e7f6eb781db4a4b8e": {
+    "c68ebf861303d27a2acfa2278dac1c5c3ccde52e4c8261a3b7c431890bc1066d/d27f01b438f8fd8dd16d80eb3a6f59d975b788a6126f1a4cae66e94fea1c35fc": {
       "data": {
         "units": {
           "return/entry": {
@@ -22258,123 +22258,16 @@
         "loadedSideloads": [],
         "generatedKeyWrites": [],
         "gameSource": {
-          "commit": "e46b8926cfa3fa35503e4b80b15aab7a804314e4",
+          "commit": "293af811c4b37f6dee21188801624e37d3a2cb68",
           "files": []
         }
       },
-      "sha256": "3ef8500da7185c460a8511e5457ad430a3cf66c7416b3f8a1261e6917843ba40"
+      "sha256": "9d261b8ccc855107e45ff9bf48bf3292042a32832afa313159f70cc0e696240a"
     },
     "c79fadf3430f43810b9603890758e04a693e6cff4c2512f52e62ff4435768a7a/6d50f4cf8e0c9afd26ae662cbe103e2d759954ef43d4bd64249067a3f23e7f0c": {
       "failure": "execution_absent_engine_global:Pad1"
     },
-    "c7b29092644b7fc349aa67f43c3699fb4ac9ec6c2f7e3dcfedf5d7a6000240dc/2d356ca33dba5837510b2b7101fc2100c676306a926fdd4275eb8cd08038ffab": {
-      "data": {
-        "units": {
-          "return/direct": {
-            "en": {
-              "$sym": "{\"kind\":\"call\",\"name\":\"Localize\",\"args\":[\"loc_menu\"]}"
-            }
-          },
-          "return/duration": {
-            "en": {
-              "$sym": "{\"kind\":\"concat\",\"parts\":[{\"kind\":\"call\",\"name\":\"Localize\",\"args\":[\"loc_duration\"]},\": %s today\"]}"
-            },
-            "zh-tw": {
-              "$sym": "{\"kind\":\"concat\",\"parts\":[{\"kind\":\"call\",\"name\":\"Localize\",\"args\":[\"loc_duration\"]},\"：%s 天\"]}"
-            }
-          },
-          "return/loading_overlay_hotkey": {
-            "en": {
-              "$sym": "{\"kind\":\"concat\",\"parts\":[{\"kind\":\"call\",\"name\":\"Localize\",\"args\":[\"loc_ingame_tactical_overlay\"]},{\"kind\":\"concat\",\"parts\":[\": \",{\"kind\":\"call\",\"name\":\"Localize\",\"args\":[\"loc_wait_reason_other_player\"]}]}]}"
-            }
-          },
-          "return/loc_loading_circumstances": {
-            "en": {
-              "$sym": "{\"kind\":\"call\",\"name\":\"TextUtils.localize_to_upper\",\"args\":[\"loc_eor_card_circumstance_xp\"]}"
-            }
-          },
-          "return/loc_loading_difficulty": {
-            "en": {
-              "$sym": "{\"kind\":\"concat\",\"parts\":[{\"kind\":\"call\",\"name\":\"TextUtils.localize_to_upper\",\"args\":[\"loc_group_finder_category_option_difficulty\"]},\":\"]}"
-            }
-          },
-          "return/loc_loading_mission": {
-            "en": {
-              "$sym": "{\"kind\":\"call\",\"name\":\"TextUtils.localize_to_upper\",\"args\":[\"loc_eor_card_base_xp\"]}"
-            }
-          }
-        },
-        "globalStrings": {
-          "global/heading": {
-            "en": "Heading",
-            "zh-tw": "saved"
-          }
-        },
-        "constructionUnits": {
-          "return/direct": {
-            "en": {
-              "$sym": "{\"kind\":\"call\",\"name\":\"Localize\",\"args\":[\"loc_menu\"]}"
-            }
-          },
-          "return/duration": {
-            "en": {
-              "$sym": "{\"kind\":\"concat\",\"parts\":[{\"kind\":\"call\",\"name\":\"Localize\",\"args\":[\"loc_duration\"]},\": %s today\"]}"
-            },
-            "zh-tw": {
-              "$sym": "{\"kind\":\"concat\",\"parts\":[{\"kind\":\"call\",\"name\":\"Localize\",\"args\":[\"loc_duration\"]},\"：%s 天\"]}"
-            }
-          },
-          "return/loading_overlay_hotkey": {
-            "en": {
-              "$sym": "{\"kind\":\"concat\",\"parts\":[{\"kind\":\"call\",\"name\":\"Localize\",\"args\":[\"loc_ingame_tactical_overlay\"]},{\"kind\":\"concat\",\"parts\":[\": \",{\"kind\":\"call\",\"name\":\"Localize\",\"args\":[\"loc_wait_reason_other_player\"]}]}]}"
-            }
-          },
-          "return/loc_loading_circumstances": {
-            "en": {
-              "$sym": "{\"kind\":\"call\",\"name\":\"TextUtils.localize_to_upper\",\"args\":[\"loc_eor_card_circumstance_xp\"]}"
-            }
-          },
-          "return/loc_loading_difficulty": {
-            "en": {
-              "$sym": "{\"kind\":\"concat\",\"parts\":[{\"kind\":\"call\",\"name\":\"TextUtils.localize_to_upper\",\"args\":[\"loc_group_finder_category_option_difficulty\"]},\":\"]}"
-            }
-          },
-          "return/loc_loading_mission": {
-            "en": {
-              "$sym": "{\"kind\":\"call\",\"name\":\"TextUtils.localize_to_upper\",\"args\":[\"loc_eor_card_base_xp\"]}"
-            }
-          }
-        },
-        "constructionGlobalStrings": {
-          "global/heading": {
-            "en": "Heading",
-            "zh-tw": "saved"
-          }
-        },
-        "calls": [
-          "get_mod(fixture)",
-          "require(scripts/utilities/ui/text)",
-          "mod:add_global_localize_strings()",
-          "Localize(loc_menu)",
-          "Localize(loc_duration)",
-          "Localize(loc_duration)",
-          "Localize(loc_ingame_tactical_overlay)",
-          "Localize(loc_wait_reason_other_player)",
-          "TextUtils.localize_to_upper(loc_eor_card_base_xp)",
-          "TextUtils.localize_to_upper(loc_group_finder_category_option_difficulty)",
-          "TextUtils.localize_to_upper(loc_eor_card_circumstance_xp)"
-        ],
-        "symbolCount": 13,
-        "loadedSideloads": [],
-        "generatedKeyWrites": [],
-        "gameSource": {
-          "commit": "e46b8926cfa3fa35503e4b80b15aab7a804314e4",
-          "files": []
-        }
-      },
-      "sha256": "973a25dfb935aec9e9f902cf735553de968447b4adc051e6964f5a71bf3a7d45"
-    },
-    "c7b29092644b7fc349aa67f43c3699fb4ac9ec6c2f7e3dcfedf5d7a6000240dc/fd1b33e74f243460b0c7d734749503889f3e2ca9cbd30a9847eec1bd9ff574d5": {
+    "c7b29092644b7fc349aa67f43c3699fb4ac9ec6c2f7e3dcfedf5d7a6000240dc/2227cc2eb641cdf5e4b891f48cdac903057574d21e3375f5b41366d2b1e315b0": {
       "data": {
         "units": {
           "return/direct": {
@@ -22445,11 +22338,118 @@
         "loadedSideloads": [],
         "generatedKeyWrites": [],
         "gameSource": {
-          "commit": "e46b8926cfa3fa35503e4b80b15aab7a804314e4",
+          "commit": "293af811c4b37f6dee21188801624e37d3a2cb68",
           "files": []
         }
       },
-      "sha256": "ec618ae8fa8db02f9971e01be16d60bef0c8797c65b002b0959e4c47c38c7b79"
+      "sha256": "d23b6845e0259508b432df4bd29baaee895695c4fe8a9153959eaf5acc7dcb31"
+    },
+    "c7b29092644b7fc349aa67f43c3699fb4ac9ec6c2f7e3dcfedf5d7a6000240dc/ecc5a2714cf4893dfc2a7cb6064ec4053322bd7cb14b1017e6fe9f60da66b5bd": {
+      "data": {
+        "units": {
+          "return/direct": {
+            "en": {
+              "$sym": "{\"kind\":\"call\",\"name\":\"Localize\",\"args\":[\"loc_menu\"]}"
+            }
+          },
+          "return/duration": {
+            "en": {
+              "$sym": "{\"kind\":\"concat\",\"parts\":[{\"kind\":\"call\",\"name\":\"Localize\",\"args\":[\"loc_duration\"]},\": %s today\"]}"
+            },
+            "zh-tw": {
+              "$sym": "{\"kind\":\"concat\",\"parts\":[{\"kind\":\"call\",\"name\":\"Localize\",\"args\":[\"loc_duration\"]},\"：%s 天\"]}"
+            }
+          },
+          "return/loading_overlay_hotkey": {
+            "en": {
+              "$sym": "{\"kind\":\"concat\",\"parts\":[{\"kind\":\"call\",\"name\":\"Localize\",\"args\":[\"loc_ingame_tactical_overlay\"]},{\"kind\":\"concat\",\"parts\":[\": \",{\"kind\":\"call\",\"name\":\"Localize\",\"args\":[\"loc_wait_reason_other_player\"]}]}]}"
+            }
+          },
+          "return/loc_loading_circumstances": {
+            "en": {
+              "$sym": "{\"kind\":\"call\",\"name\":\"TextUtils.localize_to_upper\",\"args\":[\"loc_eor_card_circumstance_xp\"]}"
+            }
+          },
+          "return/loc_loading_difficulty": {
+            "en": {
+              "$sym": "{\"kind\":\"concat\",\"parts\":[{\"kind\":\"call\",\"name\":\"TextUtils.localize_to_upper\",\"args\":[\"loc_group_finder_category_option_difficulty\"]},\":\"]}"
+            }
+          },
+          "return/loc_loading_mission": {
+            "en": {
+              "$sym": "{\"kind\":\"call\",\"name\":\"TextUtils.localize_to_upper\",\"args\":[\"loc_eor_card_base_xp\"]}"
+            }
+          }
+        },
+        "globalStrings": {
+          "global/heading": {
+            "en": "Heading",
+            "zh-tw": "saved"
+          }
+        },
+        "constructionUnits": {
+          "return/direct": {
+            "en": {
+              "$sym": "{\"kind\":\"call\",\"name\":\"Localize\",\"args\":[\"loc_menu\"]}"
+            }
+          },
+          "return/duration": {
+            "en": {
+              "$sym": "{\"kind\":\"concat\",\"parts\":[{\"kind\":\"call\",\"name\":\"Localize\",\"args\":[\"loc_duration\"]},\": %s today\"]}"
+            },
+            "zh-tw": {
+              "$sym": "{\"kind\":\"concat\",\"parts\":[{\"kind\":\"call\",\"name\":\"Localize\",\"args\":[\"loc_duration\"]},\"：%s 天\"]}"
+            }
+          },
+          "return/loading_overlay_hotkey": {
+            "en": {
+              "$sym": "{\"kind\":\"concat\",\"parts\":[{\"kind\":\"call\",\"name\":\"Localize\",\"args\":[\"loc_ingame_tactical_overlay\"]},{\"kind\":\"concat\",\"parts\":[\": \",{\"kind\":\"call\",\"name\":\"Localize\",\"args\":[\"loc_wait_reason_other_player\"]}]}]}"
+            }
+          },
+          "return/loc_loading_circumstances": {
+            "en": {
+              "$sym": "{\"kind\":\"call\",\"name\":\"TextUtils.localize_to_upper\",\"args\":[\"loc_eor_card_circumstance_xp\"]}"
+            }
+          },
+          "return/loc_loading_difficulty": {
+            "en": {
+              "$sym": "{\"kind\":\"concat\",\"parts\":[{\"kind\":\"call\",\"name\":\"TextUtils.localize_to_upper\",\"args\":[\"loc_group_finder_category_option_difficulty\"]},\":\"]}"
+            }
+          },
+          "return/loc_loading_mission": {
+            "en": {
+              "$sym": "{\"kind\":\"call\",\"name\":\"TextUtils.localize_to_upper\",\"args\":[\"loc_eor_card_base_xp\"]}"
+            }
+          }
+        },
+        "constructionGlobalStrings": {
+          "global/heading": {
+            "en": "Heading",
+            "zh-tw": "saved"
+          }
+        },
+        "calls": [
+          "get_mod(fixture)",
+          "require(scripts/utilities/ui/text)",
+          "mod:add_global_localize_strings()",
+          "Localize(loc_menu)",
+          "Localize(loc_duration)",
+          "Localize(loc_duration)",
+          "Localize(loc_ingame_tactical_overlay)",
+          "Localize(loc_wait_reason_other_player)",
+          "TextUtils.localize_to_upper(loc_eor_card_base_xp)",
+          "TextUtils.localize_to_upper(loc_group_finder_category_option_difficulty)",
+          "TextUtils.localize_to_upper(loc_eor_card_circumstance_xp)"
+        ],
+        "symbolCount": 13,
+        "loadedSideloads": [],
+        "generatedKeyWrites": [],
+        "gameSource": {
+          "commit": "293af811c4b37f6dee21188801624e37d3a2cb68",
+          "files": []
+        }
+      },
+      "sha256": "8693e4ad383822d2a04d4f382646a70bb4d9ce0577db68509b2b1483ec67e22a"
     },
     "c7b90e41385e5b4a3053d53774b96e83b0bcdcd31d9b40607e942f0dbd850423/56dedc81a59ed257af1411e13a5b7914835a29525019985d94aa1c5c78a31faa": {
       "data": {
@@ -22609,7 +22609,7 @@
     "cade91cb12743515cd46842dd5cfdfc920184be0c3871e755587f943f1ca8716/6afb83101b6ef18d9b015d75abc5b2ce8a6983a0f6dc6eb847d909e5b4117244": {
       "failure": "execution_unbound_global:setfenv"
     },
-    "cc00e3b484b21e5dc80276e1ce25b62ef6a46989a44a20d85f3533be6197a240/35ca228d8045d0d44f8de69b92806f11b3dd2187e61967db40b3bc126ebe89d3": {
+    "cc00e3b484b21e5dc80276e1ce25b62ef6a46989a44a20d85f3533be6197a240/ae7b021b001544bd12b3bdeb95c8a80be7bccbb25c236d080bf6e7916b56096b": {
       "data": {
         "units": {
           "return/entry": {
@@ -22635,13 +22635,13 @@
         "loadedSideloads": [],
         "generatedKeyWrites": [],
         "gameSource": {
-          "commit": "e46b8926cfa3fa35503e4b80b15aab7a804314e4",
+          "commit": "293af811c4b37f6dee21188801624e37d3a2cb68",
           "files": []
         }
       },
-      "sha256": "67f5881a046cd7e60a6ca4c70eaaa322438798a77fbf80544b4d6a17e6d84de8"
+      "sha256": "e7f746b156a09259200fa31e6676f01319ce2da2b0b4787d0a9ee053ee357c6b"
     },
-    "cc00e3b484b21e5dc80276e1ce25b62ef6a46989a44a20d85f3533be6197a240/d9ba9808e431f7342ab9f5f4d86dae473fb2f5067573806dc0ab2551718dabc1": {
+    "cc00e3b484b21e5dc80276e1ce25b62ef6a46989a44a20d85f3533be6197a240/fb20691fcf1dbf3a3b364465f056dbe2404f3d0e6b49c371d130e366f734399d": {
       "data": {
         "units": {
           "return/entry": {
@@ -22674,13 +22674,42 @@
         "loadedSideloads": [],
         "generatedKeyWrites": [],
         "gameSource": {
-          "commit": "e46b8926cfa3fa35503e4b80b15aab7a804314e4",
+          "commit": "293af811c4b37f6dee21188801624e37d3a2cb68",
           "files": []
         }
       },
-      "sha256": "f10087f01b8646f1fb58be04b86e6a60c65b9088ccf904bee1a87441c3b47e09"
+      "sha256": "439a18dcdad08b2fe83f26ea30a31efd52040bda04f36d54ba715734a6b329b0"
     },
-    "cc1b7c2fa68bbd83f3e26c1c899d6507420417a1d30ef788fdf0812eb0a90a4f/93743b7454ac39b6df7726bba6090861bd6ee70c778cc779c7ab150477f04fbd": {
+    "cc1b7c2fa68bbd83f3e26c1c899d6507420417a1d30ef788fdf0812eb0a90a4f/10afb1f668c6e98072e69821f7869bc7d42c9bcbdf506803bd11bb8d617efe6f": {
+      "data": {
+        "units": {
+          "return/entry": {
+            "en": {
+              "$sym": "{\"kind\":\"concat\",\"parts\":[{\"kind\":\"call\",\"name\":\"TextUtils.localize_to_upper\",\"args\":[\"loc_x\"]},\" source\"]}"
+            }
+          }
+        },
+        "globalStrings": {},
+        "constructionUnits": {
+          "return/entry": {}
+        },
+        "constructionGlobalStrings": {},
+        "calls": [
+          "get_mod(fixture)",
+          "require(scripts/utilities/ui/text)",
+          "TextUtils.localize_to_upper(loc_x)"
+        ],
+        "symbolCount": 2,
+        "loadedSideloads": [],
+        "generatedKeyWrites": [],
+        "gameSource": {
+          "commit": "293af811c4b37f6dee21188801624e37d3a2cb68",
+          "files": []
+        }
+      },
+      "sha256": "3ccfd2cfe4b7aa6b281ffce76c690c6eaa412f4dc89fa6f9eb90042598ad43b5"
+    },
+    "cc1b7c2fa68bbd83f3e26c1c899d6507420417a1d30ef788fdf0812eb0a90a4f/189c279115617b8829cf6027f2c5c0a3a7c7fe7812cb4baaaa3acfcd4d9fa95e": {
       "data": {
         "units": {
           "return/entry": {
@@ -22707,45 +22736,16 @@
         "loadedSideloads": [],
         "generatedKeyWrites": [],
         "gameSource": {
-          "commit": "e46b8926cfa3fa35503e4b80b15aab7a804314e4",
+          "commit": "293af811c4b37f6dee21188801624e37d3a2cb68",
           "files": []
         }
       },
-      "sha256": "ee8b52b41ff99f47d1898b62193143e615e38830d48b4e0f5db637bd9fe98ca3"
-    },
-    "cc1b7c2fa68bbd83f3e26c1c899d6507420417a1d30ef788fdf0812eb0a90a4f/abc0d848bf0a0233d070c56a1adb7f77940caf4108117ff95a5389e040996cce": {
-      "data": {
-        "units": {
-          "return/entry": {
-            "en": {
-              "$sym": "{\"kind\":\"concat\",\"parts\":[{\"kind\":\"call\",\"name\":\"TextUtils.localize_to_upper\",\"args\":[\"loc_x\"]},\" source\"]}"
-            }
-          }
-        },
-        "globalStrings": {},
-        "constructionUnits": {
-          "return/entry": {}
-        },
-        "constructionGlobalStrings": {},
-        "calls": [
-          "get_mod(fixture)",
-          "require(scripts/utilities/ui/text)",
-          "TextUtils.localize_to_upper(loc_x)"
-        ],
-        "symbolCount": 2,
-        "loadedSideloads": [],
-        "generatedKeyWrites": [],
-        "gameSource": {
-          "commit": "e46b8926cfa3fa35503e4b80b15aab7a804314e4",
-          "files": []
-        }
-      },
-      "sha256": "2ba56a3150b22215311922ef3b1b969efe917c4e244e66c458f5541ce0ac9520"
+      "sha256": "98f24bb0a3df63f3381a62af989094716bbd9923f62ac213ae0918a991ae79d9"
     },
     "ccfea0ad2baba64794ffbca6ab8142d30f073b8e858331d206c8959530b231aa/0fb8815e03c1ec5142f27507d9787a476267790276ee7a642c3be88edc636a31": {
       "failure": "execution_unsupported_call:get_mod:optional"
     },
-    "cd092dbaa2bb053a4e70dddb376193a706bb43153f4dd5f6fe5d540b5ed7bb49/0f45ee642318f1a3027a31d91ff68058e19ed7e86fae57a4603e3fe842add79a": {
+    "cd092dbaa2bb053a4e70dddb376193a706bb43153f4dd5f6fe5d540b5ed7bb49/7620441f60067425ce919ea7449d3c5fcc1937b3304df588d31715171188a589": {
       "data": {
         "units": {
           "return/entry": {
@@ -22768,13 +22768,13 @@
         "loadedSideloads": [],
         "generatedKeyWrites": [],
         "gameSource": {
-          "commit": "e46b8926cfa3fa35503e4b80b15aab7a804314e4",
+          "commit": "293af811c4b37f6dee21188801624e37d3a2cb68",
           "files": []
         }
       },
-      "sha256": "60f0d21902ca05f8796b7874edc9ea264301deac1a1a125481645b26ab7a1752"
+      "sha256": "c711eb86e696bb3dc09bfb9e8e316cbe25409975e8739c29f141569c207dab96"
     },
-    "cd092dbaa2bb053a4e70dddb376193a706bb43153f4dd5f6fe5d540b5ed7bb49/b6704c4a68b667cfbedc578ec738fef60a0d4c1fecd24246453f904107b81f63": {
+    "cd092dbaa2bb053a4e70dddb376193a706bb43153f4dd5f6fe5d540b5ed7bb49/daadce049cf4be607df4f13d420b5134d5f83e2e920f1b2aec9e1f7da93c9360": {
       "data": {
         "units": {
           "return/entry": {
@@ -22794,40 +22794,13 @@
         "loadedSideloads": [],
         "generatedKeyWrites": [],
         "gameSource": {
-          "commit": "e46b8926cfa3fa35503e4b80b15aab7a804314e4",
+          "commit": "293af811c4b37f6dee21188801624e37d3a2cb68",
           "files": []
         }
       },
-      "sha256": "aaffc305f271bb6bfc613858dec83585d1b718619ff5b69cc6631797336f55c0"
+      "sha256": "8a330cbbb46c4415b54168d3157847eaef1cc68d7b102bd352ed77a22d17bc68"
     },
-    "cd8ea0e914a63aaf605ce6f92386e50175f4b2a4af038054b93dd0e6e75ba940/0c51ebd4f19c055bdbb1869adaf95e59dabc64186dc6ed3cb482505915ef26e0": {
-      "data": {
-        "units": {
-          "return/entry": {
-            "en": "Same",
-            "zh-tw": "saved"
-          }
-        },
-        "globalStrings": {},
-        "constructionUnits": {
-          "return/entry": {}
-        },
-        "constructionGlobalStrings": {},
-        "calls": [
-          "Localize(loc_dynamic)",
-          "require(scripts/utilities/ui/text)"
-        ],
-        "symbolCount": 1,
-        "loadedSideloads": [],
-        "generatedKeyWrites": [],
-        "gameSource": {
-          "commit": "e46b8926cfa3fa35503e4b80b15aab7a804314e4",
-          "files": []
-        }
-      },
-      "sha256": "bffd26c72c25be3de26239583cc02468471546ed6c8cb352c21e16841b152c3b"
-    },
-    "cd8ea0e914a63aaf605ce6f92386e50175f4b2a4af038054b93dd0e6e75ba940/3eec0bbf9a13b6b381d6c317c55ee39e2ac4420ac9f3a95549f5a154afa1d73e": {
+    "cd8ea0e914a63aaf605ce6f92386e50175f4b2a4af038054b93dd0e6e75ba940/0699e2abc3c0f0bc9eede84a1e41c052849e233441d1c548798de119da938a24": {
       "data": {
         "units": {
           "return/entry": {
@@ -22851,11 +22824,38 @@
         "loadedSideloads": [],
         "generatedKeyWrites": [],
         "gameSource": {
-          "commit": "e46b8926cfa3fa35503e4b80b15aab7a804314e4",
+          "commit": "293af811c4b37f6dee21188801624e37d3a2cb68",
           "files": []
         }
       },
-      "sha256": "58dbfc92f402ffe4b093acd2bae3ec3a5be385b8c5999264c6e8d91a31ac2940"
+      "sha256": "522eddd2b73e503f707a5b55e1c071f9827af64f9061fc6cdaa5919004c86f49"
+    },
+    "cd8ea0e914a63aaf605ce6f92386e50175f4b2a4af038054b93dd0e6e75ba940/dd10331698a31e5edf94281491b8984b9890cedf9d3f8034c7d14b05d1bddaa9": {
+      "data": {
+        "units": {
+          "return/entry": {
+            "en": "Same",
+            "zh-tw": "saved"
+          }
+        },
+        "globalStrings": {},
+        "constructionUnits": {
+          "return/entry": {}
+        },
+        "constructionGlobalStrings": {},
+        "calls": [
+          "Localize(loc_dynamic)",
+          "require(scripts/utilities/ui/text)"
+        ],
+        "symbolCount": 1,
+        "loadedSideloads": [],
+        "generatedKeyWrites": [],
+        "gameSource": {
+          "commit": "293af811c4b37f6dee21188801624e37d3a2cb68",
+          "files": []
+        }
+      },
+      "sha256": "04b7160a26947deee86305f84c55c7b0bfb05bab24a7cbc77f368c7bbf9a1ff5"
     },
     "ceea9a493e5cfa08acf925447807497b74912cbc3dd6b44a0b6defcbce3c9f17/22b4932303e90bd6cb98151f9873cf88f72560e71606de543c2deb9b57f6ce78": {
       "failure": "execution_absent_engine_global:Pad1"
@@ -23054,7 +23054,7 @@
       },
       "sha256": "daab358a6aec015940507060398ae6d299b88eb33b9144ae8f193bfac0cf25a8"
     },
-    "cf805adffdbb0af3af5bbbe8985ea0a8a3bea410db0cae22c8df2c6a9a68148b/13d325a726b1dba939d21e5dc0037a73c99dacbbcca2b23ce86c5a02faa6ef21": {
+    "cf805adffdbb0af3af5bbbe8985ea0a8a3bea410db0cae22c8df2c6a9a68148b/1749fd453ba6c0ecfab4c423a319a3020fa075a6cb5b912833e6dae5844458e8": {
       "data": {
         "units": {
           "return/direct": {
@@ -23102,13 +23102,13 @@
         "loadedSideloads": [],
         "generatedKeyWrites": [],
         "gameSource": {
-          "commit": "e46b8926cfa3fa35503e4b80b15aab7a804314e4",
+          "commit": "293af811c4b37f6dee21188801624e37d3a2cb68",
           "files": []
         }
       },
-      "sha256": "29fb8159f1bb7c326c31975e3b747a89644b94eb0b557b8b3826d358b5daf59a"
+      "sha256": "c3f0f52e77a6b6110e17d64316b11cc8a85cf0d61786a56ee9a871b5707f64a9"
     },
-    "cf805adffdbb0af3af5bbbe8985ea0a8a3bea410db0cae22c8df2c6a9a68148b/d928f6abe9d44dd288f8489dd5fcae045401b017c4a2ab60fdd97059c20ccf93": {
+    "cf805adffdbb0af3af5bbbe8985ea0a8a3bea410db0cae22c8df2c6a9a68148b/78faad52c1c477905429668974fa580128d5bd1f48f8b89919672d986d7deb04": {
       "data": {
         "units": {
           "return/direct": {
@@ -23145,11 +23145,11 @@
         "loadedSideloads": [],
         "generatedKeyWrites": [],
         "gameSource": {
-          "commit": "e46b8926cfa3fa35503e4b80b15aab7a804314e4",
+          "commit": "293af811c4b37f6dee21188801624e37d3a2cb68",
           "files": []
         }
       },
-      "sha256": "b4eccd581447a2131554a629e43ab8cbd7c8c75ea00919d00975bdc5bab7a2de"
+      "sha256": "ade52963f5939eee4ce98bf6f9941254734a0bd3fd6e160372072dd2d7a9f91e"
     },
     "cf8ed55ddeed32673ec86e3efef1df86caf73f64abb563f20246544c31ce9e77/0705822c32cd92e2495cfa7e35ae69198162073a53ad2793f28227edba92b0e6": {
       "data": {
@@ -23189,6 +23189,31 @@
     "d00134030c544f0599f249994c858860d2171696e877550e1ae39d48a9879165/5ea70384717245acbc47fc48e703ac58b520cd17c42a25e5336ecd3401d67130": {
       "failure": "execution_unbound_global:xpcall"
     },
+    "d00cc1e88b3c9ba5321967493f0dc09c9c065db5303ac3ab1704d29a8389674d/47107992583b1a620a7dc4e1b97a55ce7d66826aaa31e320789f7fbe97af5532": {
+      "data": {
+        "units": {
+          "return/entry": {
+            "en": "Old"
+          }
+        },
+        "globalStrings": {},
+        "constructionUnits": {
+          "return/entry": {
+            "en": "Old"
+          }
+        },
+        "constructionGlobalStrings": {},
+        "calls": [],
+        "symbolCount": 0,
+        "loadedSideloads": [],
+        "generatedKeyWrites": [],
+        "gameSource": {
+          "commit": "293af811c4b37f6dee21188801624e37d3a2cb68",
+          "files": []
+        }
+      },
+      "sha256": "e7d5ef6cca714a028137b170d7fe0b9f198e0027f58db5978e4b0490d40f89b2"
+    },
     "d00cc1e88b3c9ba5321967493f0dc09c9c065db5303ac3ab1704d29a8389674d/576b301a80aecd301c13882c5e57d2c11a4a9068e2d194b1539242bc50495a7b": {
       "data": {
         "units": {
@@ -23212,7 +23237,7 @@
       },
       "sha256": "b321dcbf3fd64943c2ad7211c9b0a13d995951d4d799e8824f91724e4bc554a3"
     },
-    "d00cc1e88b3c9ba5321967493f0dc09c9c065db5303ac3ab1704d29a8389674d/6c2c69450d7acff12d5805e3a87842f8b54cb627454663e91f0a0fe41e42a740": {
+    "d00cc1e88b3c9ba5321967493f0dc09c9c065db5303ac3ab1704d29a8389674d/7012b4a51df9a44e88caa6878c5b3489ca9ae8f16d999799132866ea1b2b4793": {
       "data": {
         "units": {
           "return/entry": {
@@ -23221,9 +23246,7 @@
         },
         "globalStrings": {},
         "constructionUnits": {
-          "return/entry": {
-            "en": "Old"
-          }
+          "return/entry": {}
         },
         "constructionGlobalStrings": {},
         "calls": [],
@@ -23231,11 +23254,11 @@
         "loadedSideloads": [],
         "generatedKeyWrites": [],
         "gameSource": {
-          "commit": "e46b8926cfa3fa35503e4b80b15aab7a804314e4",
+          "commit": "293af811c4b37f6dee21188801624e37d3a2cb68",
           "files": []
         }
       },
-      "sha256": "772a2a9d9cccecfe87c8969570fab158d980481abfb841ce8a16f1ba666ad258"
+      "sha256": "ba5b531a17326a10084e13569925fc8c2281d319723174e7a10fcf9bc1cda415"
     },
     "d00cc1e88b3c9ba5321967493f0dc09c9c065db5303ac3ab1704d29a8389674d/98f2a87ac9b1f1ea50d5cdd1833ed10bb1e27bd7bf2ef7b96323d6f23c58c208": {
       "data": {
@@ -23261,29 +23284,6 @@
         }
       },
       "sha256": "0f369caa9f39ce9cd904f0113c12ece67cb1e0d2b0ca54fe6f2a464be4ea231d"
-    },
-    "d00cc1e88b3c9ba5321967493f0dc09c9c065db5303ac3ab1704d29a8389674d/bf4b155656b6f00469d825be609dd5b6bcb66e649be55fee7cd5a4df882ab971": {
-      "data": {
-        "units": {
-          "return/entry": {
-            "en": "Old"
-          }
-        },
-        "globalStrings": {},
-        "constructionUnits": {
-          "return/entry": {}
-        },
-        "constructionGlobalStrings": {},
-        "calls": [],
-        "symbolCount": 0,
-        "loadedSideloads": [],
-        "generatedKeyWrites": [],
-        "gameSource": {
-          "commit": "e46b8926cfa3fa35503e4b80b15aab7a804314e4",
-          "files": []
-        }
-      },
-      "sha256": "cec5166816605b9823159a21ef82cc21598ee8a58d152dd020fa58b91f00e0d7"
     },
     "d1078017d8e103ae894e66bbf33e92a5a13876211995639a0e8e16f52f64073c/094f538c94838e55d3300bcc3e6eed398ddfb71889cae68b87111e3f9e2e12ae": {
       "failure": "execution_game_argument_mutated:scripts/testmods/fix8d_arg_mutations.lua.nested_metatable"
@@ -30678,34 +30678,7 @@
       },
       "sha256": "889bb60f79f3fcad75500d2d00ab3bc2e1cb4679ce9488eab5fed4af1adedb23"
     },
-    "d70e8a908de787194adb5207670c2977a70d4b86ece805e9de334b1cf38b6a3e/83186fdbe843d5cce2792de4ce5c980afe4319a1f9c960c00b2afb60d997aadc": {
-      "data": {
-        "units": {
-          "return/pending": {
-            "en": "Same"
-          }
-        },
-        "globalStrings": {},
-        "constructionUnits": {
-          "return/pending": {
-            "en": "Same"
-          }
-        },
-        "constructionGlobalStrings": {},
-        "calls": [
-          "require(scripts/utilities/ui/text)"
-        ],
-        "symbolCount": 0,
-        "loadedSideloads": [],
-        "generatedKeyWrites": [],
-        "gameSource": {
-          "commit": "e46b8926cfa3fa35503e4b80b15aab7a804314e4",
-          "files": []
-        }
-      },
-      "sha256": "7f1596bda91056ea5e644b5ebe04fbc907769166c3ec206793a9178ee8591fd0"
-    },
-    "d70e8a908de787194adb5207670c2977a70d4b86ece805e9de334b1cf38b6a3e/c4ee24600641696294dd4b048a62cda4ab83393e68cb04cfb15cd3bff8204ecf": {
+    "d70e8a908de787194adb5207670c2977a70d4b86ece805e9de334b1cf38b6a3e/4571dfdcaf322cc06cbdb087a6c2db6faac1cdc6bebc6b1798cf2593f9c292ee": {
       "data": {
         "units": {
           "return/pending": {
@@ -30724,11 +30697,38 @@
         "loadedSideloads": [],
         "generatedKeyWrites": [],
         "gameSource": {
-          "commit": "e46b8926cfa3fa35503e4b80b15aab7a804314e4",
+          "commit": "293af811c4b37f6dee21188801624e37d3a2cb68",
           "files": []
         }
       },
-      "sha256": "5f9c1bea354fbab492348992561799deb049c3020745ff851892e782870b23fc"
+      "sha256": "b45491612e2652421e3fdfa50b4c810fa891105523d4b45a619f37d30900280e"
+    },
+    "d70e8a908de787194adb5207670c2977a70d4b86ece805e9de334b1cf38b6a3e/b9cc72ff545aafa3fa43bb840708c624a4e867618e2ab65d7ef4600bf2b2c8fd": {
+      "data": {
+        "units": {
+          "return/pending": {
+            "en": "Same"
+          }
+        },
+        "globalStrings": {},
+        "constructionUnits": {
+          "return/pending": {
+            "en": "Same"
+          }
+        },
+        "constructionGlobalStrings": {},
+        "calls": [
+          "require(scripts/utilities/ui/text)"
+        ],
+        "symbolCount": 0,
+        "loadedSideloads": [],
+        "generatedKeyWrites": [],
+        "gameSource": {
+          "commit": "293af811c4b37f6dee21188801624e37d3a2cb68",
+          "files": []
+        }
+      },
+      "sha256": "e5a455b26ce483a0538726a1ff916aabc2971a807df033cbfa632e1a97a9f129"
     },
     "d7349ba9bf07a7942bb0ca0417f4b6d78b9d6ca44e79901435a396c4632b8c12/9f6149c92039aab58ebf84567bec82262ee6ddcee3f245e6c3bf300fde7bc56f": {
       "failure": "execution_game_data_mutated:scripts/testmods/fix15b_data.lua.events"
@@ -31386,69 +31386,7 @@
     "df14333d4ee87b454dc32370130924152db7d48a457dda18811f87ba51bbb25a/4ed36d0047ce1c00332109d09253aa3996fd6d3312a3ae87fab0777dd849c52a": {
       "failure": "execution_game_argument_mutated:scripts/testmods/proxy_suite.lua.format"
     },
-    "df58779cfdda345c821ce7b41fba688782ea8dc916e8708b057993795ae4f579/2792d6434530dbd01ee7e063e8fb6712e459aedf80e568d2ee5a4360f4bd95c3": {
-      "data": {
-        "units": {
-          "return/age": {
-            "en": "Week"
-          },
-          "return/button": {
-            "en": {
-              "$sym": "{\"kind\":\"concat\",\"parts\":[\"Go \",{\"kind\":\"call\",\"name\":\"Localize\",\"args\":[\"loc_near\"]}]}"
-            },
-            "zh-tw": "前往"
-          },
-          "return/extra": {
-            "en": {
-              "$sym": "{\"kind\":\"concat\",\"parts\":[{\"kind\":\"call\",\"name\":\"TextUtils.localize_to_upper\",\"args\":[\"orbit\"]},{\"kind\":\"call\",\"name\":\"Localize\",\"args\":[\"loc_far\"]}]}"
-            }
-          }
-        },
-        "globalStrings": {
-          "global/planet": {
-            "en": "Planet"
-          }
-        },
-        "constructionUnits": {
-          "return/age": {
-            "en": "Week"
-          },
-          "return/button": {
-            "en": {
-              "$sym": "{\"kind\":\"concat\",\"parts\":[\"Go \",{\"kind\":\"call\",\"name\":\"Localize\",\"args\":[\"loc_near\"]}]}"
-            },
-            "zh-tw": "前往"
-          },
-          "return/extra": {
-            "en": {
-              "$sym": "{\"kind\":\"concat\",\"parts\":[{\"kind\":\"call\",\"name\":\"TextUtils.localize_to_upper\",\"args\":[\"orbit\"]},{\"kind\":\"call\",\"name\":\"Localize\",\"args\":[\"loc_far\"]}]}"
-            }
-          }
-        },
-        "constructionGlobalStrings": {
-          "global/planet": {
-            "en": "Planet"
-          }
-        },
-        "calls": [
-          "get_mod(example)",
-          "require(scripts/utilities/ui/text)",
-          "mod:add_global_localize_strings()",
-          "Localize(loc_near)",
-          "TextUtils.localize_to_upper(orbit)",
-          "Localize(loc_far)"
-        ],
-        "symbolCount": 5,
-        "loadedSideloads": [],
-        "generatedKeyWrites": [],
-        "gameSource": {
-          "commit": "e46b8926cfa3fa35503e4b80b15aab7a804314e4",
-          "files": []
-        }
-      },
-      "sha256": "f6462944b802650371d31fb6495744af0f0a45b250d3c3d5f07a07beca93ef13"
-    },
-    "df58779cfdda345c821ce7b41fba688782ea8dc916e8708b057993795ae4f579/4b259217487346f0562d953cfd1ddd92beea0478fbd933dc46043a030b10a5ee": {
+    "df58779cfdda345c821ce7b41fba688782ea8dc916e8708b057993795ae4f579/756ff1df51a457be4cdd9388f1fc1b93681cc57a6b1fad7cb555da2224645906": {
       "data": {
         "units": {
           "return/age": {
@@ -31491,11 +31429,73 @@
         "loadedSideloads": [],
         "generatedKeyWrites": [],
         "gameSource": {
-          "commit": "e46b8926cfa3fa35503e4b80b15aab7a804314e4",
+          "commit": "293af811c4b37f6dee21188801624e37d3a2cb68",
           "files": []
         }
       },
-      "sha256": "16cb08db1a5f08169e72f30c7385c5edebadf537b456a91783ceafc7c6be5e88"
+      "sha256": "4ae27031a56de626532224a1e626528d548565b0e4333dae7b73d07a84b0a551"
+    },
+    "df58779cfdda345c821ce7b41fba688782ea8dc916e8708b057993795ae4f579/c79e5709541a42d25512ec25190d2e801d2a0ec3117ff5c210ab548c0ae0fe70": {
+      "data": {
+        "units": {
+          "return/age": {
+            "en": "Week"
+          },
+          "return/button": {
+            "en": {
+              "$sym": "{\"kind\":\"concat\",\"parts\":[\"Go \",{\"kind\":\"call\",\"name\":\"Localize\",\"args\":[\"loc_near\"]}]}"
+            },
+            "zh-tw": "前往"
+          },
+          "return/extra": {
+            "en": {
+              "$sym": "{\"kind\":\"concat\",\"parts\":[{\"kind\":\"call\",\"name\":\"TextUtils.localize_to_upper\",\"args\":[\"orbit\"]},{\"kind\":\"call\",\"name\":\"Localize\",\"args\":[\"loc_far\"]}]}"
+            }
+          }
+        },
+        "globalStrings": {
+          "global/planet": {
+            "en": "Planet"
+          }
+        },
+        "constructionUnits": {
+          "return/age": {
+            "en": "Week"
+          },
+          "return/button": {
+            "en": {
+              "$sym": "{\"kind\":\"concat\",\"parts\":[\"Go \",{\"kind\":\"call\",\"name\":\"Localize\",\"args\":[\"loc_near\"]}]}"
+            },
+            "zh-tw": "前往"
+          },
+          "return/extra": {
+            "en": {
+              "$sym": "{\"kind\":\"concat\",\"parts\":[{\"kind\":\"call\",\"name\":\"TextUtils.localize_to_upper\",\"args\":[\"orbit\"]},{\"kind\":\"call\",\"name\":\"Localize\",\"args\":[\"loc_far\"]}]}"
+            }
+          }
+        },
+        "constructionGlobalStrings": {
+          "global/planet": {
+            "en": "Planet"
+          }
+        },
+        "calls": [
+          "get_mod(example)",
+          "require(scripts/utilities/ui/text)",
+          "mod:add_global_localize_strings()",
+          "Localize(loc_near)",
+          "TextUtils.localize_to_upper(orbit)",
+          "Localize(loc_far)"
+        ],
+        "symbolCount": 5,
+        "loadedSideloads": [],
+        "generatedKeyWrites": [],
+        "gameSource": {
+          "commit": "293af811c4b37f6dee21188801624e37d3a2cb68",
+          "files": []
+        }
+      },
+      "sha256": "34468c4778d065bc435c6e0a6843f156cc71911fccb1109087b66c5b4e4fc92c"
     },
     "df937cc85a7c2df0ca2f64ca56b7b777c2239f21cec4bef49598d1818c232b4f/02798cbe8c977e473a3cc1c77730c96a5c5d13b53c28d9c74a086d5b92896706": {
       "data": {
@@ -32503,6 +32503,31 @@
     "e6d5e1d5e230c6e3636c9d1e225abbd5221271cc8765e6118aadd75ba358b46d/7bed2597bbc4b3fded57a3d0dc7956df5cdc42ffd10b5a472e1a6ded87cf125e": {
       "failure": "execution_absent_engine_global:Pad1"
     },
+    "e834127d9795f9a7689e4f988d34e9b88125908385a22b00835377fc4a426b07/52f573af7a7de101a097421013362e4958089305b9be86d12c2e220b0d049c53": {
+      "data": {
+        "units": {
+          "return/entry": {
+            "en": "BAD english"
+          }
+        },
+        "globalStrings": {},
+        "constructionUnits": {
+          "return/entry": {}
+        },
+        "constructionGlobalStrings": {},
+        "calls": [
+          "get_mod(fixture)"
+        ],
+        "symbolCount": 0,
+        "loadedSideloads": [],
+        "generatedKeyWrites": [],
+        "gameSource": {
+          "commit": "293af811c4b37f6dee21188801624e37d3a2cb68",
+          "files": []
+        }
+      },
+      "sha256": "9875f0c89b78f565caeca9e342d1f79e2010693f78e082487635518385adb7c0"
+    },
     "e834127d9795f9a7689e4f988d34e9b88125908385a22b00835377fc4a426b07/596f76cc9dbdf6818a8a5a72b36d5b9483f9dc07ef48e3f023136aec4070a41a": {
       "data": {
         "units": {
@@ -32555,32 +32580,7 @@
       },
       "sha256": "c5f6d3c056eaf20d8b0e4b8b99d03c726a73137f38f0e639e1f69e7c1e8fc997"
     },
-    "e834127d9795f9a7689e4f988d34e9b88125908385a22b00835377fc4a426b07/cd9e552b446d48314811ef4325afceb524229676bd2df88fc5e157c97f75963b": {
-      "data": {
-        "units": {
-          "return/entry": {
-            "en": "BAD english"
-          }
-        },
-        "globalStrings": {},
-        "constructionUnits": {
-          "return/entry": {}
-        },
-        "constructionGlobalStrings": {},
-        "calls": [
-          "get_mod(fixture)"
-        ],
-        "symbolCount": 0,
-        "loadedSideloads": [],
-        "generatedKeyWrites": [],
-        "gameSource": {
-          "commit": "e46b8926cfa3fa35503e4b80b15aab7a804314e4",
-          "files": []
-        }
-      },
-      "sha256": "07832b3275b15fe9d4bbff3ee1c1299506e261a0f43c3df090f82641625c5751"
-    },
-    "e834127d9795f9a7689e4f988d34e9b88125908385a22b00835377fc4a426b07/f47cd6b7ce31c9736775bfdcafcb5e153b4b19ca9470a245ac9e2df39b9f3117": {
+    "e834127d9795f9a7689e4f988d34e9b88125908385a22b00835377fc4a426b07/8642d30a6f8d5978db677f5467145caf589c1786e27270a0611cfc4fe7d0301a": {
       "data": {
         "units": {
           "return/entry": {
@@ -32601,11 +32601,11 @@
         "loadedSideloads": [],
         "generatedKeyWrites": [],
         "gameSource": {
-          "commit": "e46b8926cfa3fa35503e4b80b15aab7a804314e4",
+          "commit": "293af811c4b37f6dee21188801624e37d3a2cb68",
           "files": []
         }
       },
-      "sha256": "e65e0ef6aac961721b6e077b846a5ff5272f78bc0df2c18a9f8b61865c85c897"
+      "sha256": "be2f6d3f58cc2a495fd466b5460370a29b23dbd1508a5dddbbc806461bc88de5"
     },
     "e946e20301bb5bc3a8e495ee0847187f07c7201cad0e800751060d316baf9fad/2583816b0956eea917fe31d1ebfbdb396aac7b0f90f23973ee888abba1a019b4": {
       "data": {
@@ -32853,7 +32853,7 @@
         "pureTaintedTouches": 0
       }
     },
-    "edaffce5868e9cab08d8a1e518ebde4593237a087ec4abc4cb9f8806a5f5106b/2bf61f56c7002dc4cf14f30ae575a14d54d172471ba838dbe072838de0843a3d": {
+    "edaffce5868e9cab08d8a1e518ebde4593237a087ec4abc4cb9f8806a5f5106b/31796c68952a2b4939afb6b8b9c29ea6497cfb822197714486a27516d9a0bcdf": {
       "data": {
         "units": {
           "return/entry": {
@@ -32872,13 +32872,13 @@
         "loadedSideloads": [],
         "generatedKeyWrites": [],
         "gameSource": {
-          "commit": "e46b8926cfa3fa35503e4b80b15aab7a804314e4",
+          "commit": "293af811c4b37f6dee21188801624e37d3a2cb68",
           "files": []
         }
       },
-      "sha256": "f548b2c9d7967a77857cf6418bb0a4d49c3aede6cf6852379d22d10e19f99697"
+      "sha256": "87d8263a12baf0a29d3774c55e26762feaa5d43fd5b63e72cca087e1f86eef8a"
     },
-    "edaffce5868e9cab08d8a1e518ebde4593237a087ec4abc4cb9f8806a5f5106b/ab325871f7b2b3adf646c6d54698ffde843847a629cfe0ebe3e5756a76930268": {
+    "edaffce5868e9cab08d8a1e518ebde4593237a087ec4abc4cb9f8806a5f5106b/c2716c6dc8277d90176c48bb7cd8751e2f4c54527904e8b0a58876cb0ec6c974": {
       "data": {
         "units": {
           "return/entry": {
@@ -32899,11 +32899,11 @@
         "loadedSideloads": [],
         "generatedKeyWrites": [],
         "gameSource": {
-          "commit": "e46b8926cfa3fa35503e4b80b15aab7a804314e4",
+          "commit": "293af811c4b37f6dee21188801624e37d3a2cb68",
           "files": []
         }
       },
-      "sha256": "ae0d370df6e8f88a239ce6ab09856b81603bc6fb7e4f7efb1d966e52c3796a5b"
+      "sha256": "ec0604ee851abadc464eb1c6194caf0f545d5f29211bd2ab78a859a4b3522b27"
     },
     "ee4f78cad5873f58609fcf55c4db543026cd36791daca68c25c6e00b12d93e49/9eaf151e9affeda8119e8758eb231d8402201268e2556ebd85b56269ebd8aeab": {
       "failure": "execution_unsupported_require:dofile"
@@ -33097,10 +33097,10 @@
       "failure": "execution_game_argument_mutated:scripts/testmods/fix15b_builtin.lua.move"
     },
     "f21cfb1a9610c16c19a89ab28b49e931cbc2f94a70913a13e396bc0b0a1fe0dd/1460fca9bff6c55ad88819659b28f9edc54567cba18f9cf5aa896c00850c609a": {
-      "failure": "execution_game_data_mutated:scripts/testmods/fix12_mut.lua.alpha"
+      "failure": "execution_game_data_mutated:scripts/testmods/fix12_mut.lua.state.alpha"
     },
     "f21cfb1a9610c16c19a89ab28b49e931cbc2f94a70913a13e396bc0b0a1fe0dd/6a3162501601999a7f0ec3b7d01c4c0ff675c541f3f5d548b45b10950376aca0": {
-      "failure": "execution_game_data_mutated:scripts/testmods/fix12_mut.lua.alpha"
+      "failure": "execution_game_data_mutated:scripts/testmods/fix12_mut.lua.state.alpha"
     },
     "f21cfb1a9610c16c19a89ab28b49e931cbc2f94a70913a13e396bc0b0a1fe0dd/6fb7df421e62517aa2d9ec0a00644030d61aa6025e35b1a61851da7592c6f3a4": {
       "data": {
