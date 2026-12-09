@@ -2916,15 +2916,19 @@ return locr
 Describe 'Localization string library inventory' -Tag 'ExecutionRuntime' {
     BeforeAll {
         . "$PSScriptRoot/LocalizationStringInventorySupport.ps1"
+        . "$PSScriptRoot/LocalizationRuntimeIdentitySupport.ps1"
         $inventoryPath = "$PSScriptRoot/fixtures/localization-execution/string-library-inventory.json"
         $recordPath = "$PSScriptRoot/fixtures/localization-execution/string-library-recorded.json"
     }
 
     It 'InterT743Fix14b_StringLibraryNamesAndIdentityGroupsMatchPinnedRuntime' {
         $expected = Get-Content -Raw -LiteralPath $inventoryPath | ConvertFrom-Json -AsHashtable
-        $expected.luaJitSha256 | Should -BeExactly 'a37113849fb56ad62db727a252bcd02abfd5a2ae8b1bbec6216ac2ee535f99ea'
+        Assert-LocalizationRuntimeSha256 $expected.luaJitSha256
         if ($ExecutionTestRuntime) {
             $observed = Get-LocalizationStringInventory -LuaJitPath $ExecutionTestRuntime.LuaJitPath
+            Assert-LocalizationRuntimeSha256 $observed.luaJitSha256 -Runtime $ExecutionTestRuntime
+            # A receipt-verified pinned build may differ in bytes; names and identity groups may not.
+            $expected.luaJitSha256 = $observed.luaJitSha256
             if ($null -ne $ExecutionStringInventoryCapture) {
                 $ExecutionStringInventoryCapture.Clear()
                 foreach ($key in $observed.Keys) { $ExecutionStringInventoryCapture[$key] = $observed[$key] }
@@ -2940,18 +2944,21 @@ Describe 'Localization string library inventory' -Tag 'ExecutionRuntime' {
 Describe 'Localization Lua builtin inventory' -Tag 'ExecutionRuntime' {
     BeforeAll {
         . "$PSScriptRoot/LocalizationBuiltinInventorySupport.ps1"
+        . "$PSScriptRoot/LocalizationRuntimeIdentitySupport.ps1"
         . "$PSScriptRoot/LocalizationFix15bCases.ps1"
         $inventoryPath = "$PSScriptRoot/fixtures/localization-execution/lua-builtins-inventory.json"
         $recordPath = "$PSScriptRoot/fixtures/localization-execution/lua-builtins-recorded.json"
     }
     It 'InterT743Fix15b_AllLuaBuiltinsMatchPinnedRuntimeAndHaveCoverage' {
         $inventory = Get-Content -Raw -LiteralPath $inventoryPath | ConvertFrom-Json -AsHashtable
-        $inventory.luaJitSha256 | Should -BeExactly 'a37113849fb56ad62db727a252bcd02abfd5a2ae8b1bbec6216ac2ee535f99ea'
+        Assert-LocalizationRuntimeSha256 $inventory.luaJitSha256
         $expected = [ordered]@{ luaJitSha256=$inventory.luaJitSha256; functions=@(foreach ($item in $inventory.functions) {
             [ordered]@{ name=$item.name; library=$item.library; source=$item.source; lineDefined=$item.lineDefined }
         }) }
         if ($ExecutionTestRuntime) {
             $observed = Get-LocalizationBuiltinInventory -LuaJitPath $ExecutionTestRuntime.LuaJitPath
+            Assert-LocalizationRuntimeSha256 $observed.luaJitSha256 -Runtime $ExecutionTestRuntime
+            $expected.luaJitSha256 = $observed.luaJitSha256
             if ($null -ne $ExecutionBuiltinInventoryCapture) {
                 $ExecutionBuiltinInventoryCapture.Clear()
                 foreach ($key in $observed.Keys) { $ExecutionBuiltinInventoryCapture[$key] = $observed[$key] }
@@ -2981,7 +2988,13 @@ Describe 'Localization Lua builtin inventory' -Tag 'ExecutionRuntime' {
             $probePath = "$PSScriptRoot/fixtures/localization-execution/lua-builtins-probes-recorded.json"
             $observed = Get-Content -Raw -LiteralPath $probePath | ConvertFrom-Json -AsHashtable
         }
-        $observed.luaJitSha256 | Should -BeExactly 'a37113849fb56ad62db727a252bcd02abfd5a2ae8b1bbec6216ac2ee535f99ea'
+        if ($ExecutionTestRuntime) {
+            Assert-LocalizationRuntimeSha256 $observed.luaJitSha256 -Runtime $ExecutionTestRuntime
+        } else {
+            Assert-LocalizationRuntimeSha256 $observed.luaJitSha256
+            $inventoryPath = "$PSScriptRoot/fixtures/localization-execution/lua-builtins-inventory.json"
+            $observed.luaJitSha256 | Should -BeExactly (Get-Content -Raw -LiteralPath $inventoryPath | ConvertFrom-Json -AsHashtable).luaJitSha256
+        }
         $driver = "$PSScriptRoot/../skills/auto-update-darktide-mod/assets/localization-exec-driver.lua"
         $observed.driverSha256 | Should -BeExactly (Get-FileHash -LiteralPath $driver -Algorithm SHA256).Hash.ToLowerInvariant()
         $observed.results.Count | Should -Be 3
@@ -2994,6 +3007,112 @@ Describe 'Localization Lua builtin inventory' -Tag 'ExecutionRuntime' {
         foreach ($probe in $observed.results) {
             $probe.sha256 | Should -BeExactly (Get-FileHash -LiteralPath "$PSScriptRoot/runtime/$($probe.name)" -Algorithm SHA256).Hash.ToLowerInvariant()
         }
+    }
+}
+
+Describe 'Localization runtime inventory identity' {
+    BeforeAll {
+        . "$PSScriptRoot/LocalizationRuntimeIdentitySupport.ps1"
+        $scannerModule = Import-Module "$PSScriptRoot/../skills/auto-update-darktide-mod/scripts/LuaLocalizationScanner.psm1" -PassThru
+        function New-RuntimeIdentityFixture {
+            $commit = '3bfb8fa4ab970b36d42d108ead04e92341c49998'
+            $root = Join-Path $TestDrive ([guid]::NewGuid().ToString('N'))
+            $install = Join-Path $root "luajit/$commit"
+            $null = [IO.Directory]::CreateDirectory($install)
+            $executable = Join-Path $install $(if ($IsWindows) { 'luajit.exe' } else { 'luajit' })
+            [IO.File]::WriteAllBytes($executable, [byte[]]@(0, 1, 2, 255))
+            $receipt = [ordered]@{ luajit = [ordered]@{
+                commit = $commit
+                version = 'LuaJIT 2.1.1795687819 -- Copyright'
+                sha256 = (Get-FileHash -LiteralPath $executable -Algorithm SHA256).Hash.ToLowerInvariant()
+                installedAtUtc = '2026-12-09T00:00:00Z'
+            } }
+            $receiptPath = Join-Path $root 'install-receipt.json'
+            [IO.File]::WriteAllText($receiptPath, ($receipt | ConvertTo-Json -Depth 5))
+            @{ receipt = $receipt; receiptPath = $receiptPath; sha256 = $receipt.luajit.sha256
+                runtime = @{ LuaJitPath = $executable; LuaJitReceiptPath = $receiptPath } }
+        }
+    }
+    BeforeEach {
+        Mock -ModuleName LuaLocalizationScanner Get-LuaJitVersion { 'LuaJIT 2.1.1795687819 -- Copyright (C) 2005-2026 Mike Pall.' }
+    }
+
+    It 'InterT743Fix22_AcceptsTheBinaryNamedByAVerifiedReceipt' {
+        $fixture = New-RuntimeIdentityFixture
+        { Assert-LocalizationRuntimeSha256 $fixture.sha256 -Runtime $fixture.runtime } | Should -Not -Throw
+        { Assert-LocalizationRuntimeSha256 $fixture.sha256 } | Should -Not -Throw
+    }
+
+    It 'InterT743Fix22_RejectsNonCanonicalRecordedHashes' -ForEach @(
+        @{ Value = '' }, @{ Value = 'A' * 64 }, @{ Value = 'a' * 63 }, @{ Value = 'g' * 64 }
+    ) {
+        { Assert-LocalizationRuntimeSha256 $Value } | Should -Throw '*not canonical*'
+    }
+
+    It 'InterT743Fix22_RejectsAnUnverifiedRuntime (<Case>)' -ForEach @(
+        @{ Case = 'wrong receipt version'; Pattern = '*not receipt-verified: integrity_receipt_version_mismatch*' }
+        @{ Case = 'wrong binary version'; Pattern = '*not receipt-verified: syntax_unverified_luajit_version_mismatch*' }
+        @{ Case = 'wrong source commit'; Pattern = '*not receipt-verified: integrity_receipt_commit_mismatch*' }
+        @{ Case = 'missing receipt'; Pattern = '*not receipt-verified: integrity_receipt_unreadable*' }
+        @{ Case = 'no receipt argument'; Pattern = '*requires a managed-install receipt*' }
+        @{ Case = 'invalid receipt JSON'; Pattern = '*not receipt-verified: integrity_receipt_invalid_json*' }
+        @{ Case = 'receipt hash differs from binary'; Pattern = '*not receipt-verified: integrity_receipt_sha256_mismatch*' }
+        @{ Case = 'observed hash differs from receipt'; Pattern = '*differs from the verified receipt*' }
+    ) {
+        $fixture = New-RuntimeIdentityFixture
+        $sha = $fixture.sha256
+        switch ($Case) {
+            'wrong receipt version' {
+                $fixture.receipt.luajit.version = 'LuaJIT 2.1.1795687818 -- Copyright'
+                [IO.File]::WriteAllText($fixture.receiptPath, ($fixture.receipt | ConvertTo-Json -Depth 5))
+            }
+            'wrong binary version' {
+                Mock -ModuleName LuaLocalizationScanner Get-LuaJitVersion { 'LuaJIT 2.1.1795687818 -- Copyright' }
+            }
+            'wrong source commit' {
+                $fixture.receipt.luajit.commit = '0' * 40
+                [IO.File]::WriteAllText($fixture.receiptPath, ($fixture.receipt | ConvertTo-Json -Depth 5))
+            }
+            'missing receipt' { [IO.File]::Delete($fixture.receiptPath) }
+            'no receipt argument' { $fixture.runtime.LuaJitReceiptPath = '' }
+            'invalid receipt JSON' { [IO.File]::WriteAllText($fixture.receiptPath, '{"luajit":') }
+            'receipt hash differs from binary' { [IO.File]::AppendAllText($fixture.runtime.LuaJitPath, 'changed') }
+            'observed hash differs from receipt' { $sha = 'f' * 64 }
+        }
+        { Assert-LocalizationRuntimeSha256 $sha -Runtime $fixture.runtime } | Should -Throw $Pattern
+    }
+
+    It 'InterT743Fix22_CommittedFixturesShareOneRecordedRuntimeHash' {
+        $root = "$PSScriptRoot/fixtures/localization-execution"
+        { Assert-LocalizationRecordedRuntimeIdentity -FixtureRoot $root } | Should -Not -Throw
+    }
+
+    It 'InterT743Fix22_RejectsFixturesRecordedByDifferentRuntimes (<File>)' -ForEach @(
+        @{ File = 'string-library-inventory.json' }
+        @{ File = 'string-library-recorded.json' }
+        @{ File = 'lua-builtins-inventory.json' }
+        @{ File = 'lua-builtins-recorded.json' }
+        @{ File = 'lua-builtins-probes-recorded.json' }
+    ) {
+        $root = Join-Path $TestDrive ([guid]::NewGuid().ToString('N'))
+        $null = [IO.Directory]::CreateDirectory($root)
+        foreach ($name in Get-LocalizationRecordedRuntimeFixtureNames) {
+            [IO.File]::WriteAllText((Join-Path $root $name), (@{ luaJitSha256 = 'a' * 64 } | ConvertTo-Json))
+        }
+        { Assert-LocalizationRecordedRuntimeIdentity -FixtureRoot $root } | Should -Not -Throw
+        [IO.File]::WriteAllText((Join-Path $root $File), (@{ luaJitSha256 = 'b' * 64 } | ConvertTo-Json))
+        { Assert-LocalizationRecordedRuntimeIdentity -FixtureRoot $root } | Should -Throw "*$File*"
+    }
+
+    It 'InterT743Fix22_RejectsAMissingOrNonCanonicalRecordedRuntimeHash' {
+        $root = Join-Path $TestDrive ([guid]::NewGuid().ToString('N'))
+        $null = [IO.Directory]::CreateDirectory($root)
+        foreach ($name in Get-LocalizationRecordedRuntimeFixtureNames) {
+            [IO.File]::WriteAllText((Join-Path $root $name), (@{ luaJitSha256 = 'A' * 64 } | ConvertTo-Json))
+        }
+        { Assert-LocalizationRecordedRuntimeIdentity -FixtureRoot $root } | Should -Throw '*not canonical*'
+        [IO.File]::Delete((Join-Path $root 'lua-builtins-recorded.json'))
+        { Assert-LocalizationRecordedRuntimeIdentity -FixtureRoot $root } | Should -Throw
     }
 }
 
