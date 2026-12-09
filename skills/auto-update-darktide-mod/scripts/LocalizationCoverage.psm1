@@ -179,7 +179,7 @@ function Get-ExecutionRowKey([string] $ContainerPath, [string] $Key) {
 function Get-ExecutionDuplicateGroups($Document, $Run) {
     $reported = [Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
     if ($Run.output.Contains('constructorDuplicates')) {
-        foreach ($path in @($Run.output.constructorDuplicates)) { $null = $reported.Add([string]$path) }
+        foreach ($path in @($Run.output.constructorDuplicates | Where-Object { $null -ne $_ })) { $null = $reported.Add([string]$path) }
     }
     $groups = [Collections.Generic.Dictionary[string,object]]::new([StringComparer]::Ordinal)
     $evidence = if ($Document.Contains('duplicateKeyEvidence')) { @($Document.duplicateKeyEvidence) } else { @() }

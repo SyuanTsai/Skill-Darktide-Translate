@@ -222,6 +222,16 @@ Describe 'Duplicate constructor keys (Markers font_type_tooltip, Investigation, 
         if ($Ok) { $call | Should -Not -Throw } else { $call | Should -Throw 'execution_survival_failed:duplicate_zh_tw_differs:a' }
     }
 
+    # Scenario: Given a run whose duplicate report is empty or null and a document without duplicates, When rows are built, Then nothing is reported.
+    # Purpose: an absent report never becomes an empty reported path (execution_key_collision:).
+    It 'UnitT7473_empty duplicate report <Name>' -ForEach @(@{Name='null'; Value=$null}, @{Name='empty'; Value=@()}) {
+        InModuleScope LocalizationCoverage -Parameters @{ Value = $Value } {
+            param($Value)
+            $groups = Get-ExecutionDuplicateGroups ([ordered]@{ units = @() }) @{ output = [ordered]@{ constructorDuplicates = $Value } }
+            $groups.Count | Should -Be 0
+        }
+    }
+
     # Scenario: Given a duplicate unit whose action would remove or insert its zh-tw, When the apply plan is built, Then it is rejected.
     # Purpose: write-back never adds or removes a language field of any occurrence.
     It 'UnitT7472_apply plan language-field guard <Name>' -ForEach @(

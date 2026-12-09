@@ -611,9 +611,11 @@ A duplicate key is one unit only when all of these hold:
 - The audit run reports the row path in `constructorDuplicates`. The driver
   reports a key only when both values written in the constructor are tables;
   the later table replaces the earlier one, as in the raw run, and the raw and
-  audit rows must match. A duplicate language field, a table-valued duplicate
-  inside a language row, and an assignment after the constructor still raise
-  `execution_key_collision`.
+  audit rows must match. Other duplicates stay blocked: a duplicate language
+  field raises `execution_key_collision`, a table-valued field inside a
+  language row raises `execution_unsupported_value`, and a row replaced after
+  the constructor raises `execution_unit_without_static_location`. An empty
+  or missing report contains no path.
 - The observed row equals one static occurrence exactly under the existing
   `en` and `zh-tw` checks. The last matching occurrence is the effective unit.
   If none matches, the run raises `execution_static_mismatch:<path>`.

@@ -433,9 +433,11 @@ function Invoke-ExecutionProcess($Executable, $Driver, [byte[]] $Packet) {
             # Sorted row paths of constant-key duplicates in one table constructor
             # (audit run only); the coverage host accepts only scanner-proven ones.
             $duplicatesElement = [Text.Json.JsonElement]::new()
-            $output.constructorDuplicates = if ($document.RootElement.TryGetProperty('constructorDuplicates', [ref]$duplicatesElement)) {
-                @($duplicatesElement.EnumerateArray() | ForEach-Object { $_.GetString() })
-            } else { @() }
+            # Assign arrays directly: an if-expression would turn an empty one into $null.
+            $output.constructorDuplicates = @()
+            if ($document.RootElement.TryGetProperty('constructorDuplicates', [ref]$duplicatesElement)) {
+                $output.constructorDuplicates = @($duplicatesElement.EnumerateArray() | ForEach-Object { $_.GetString() })
+            }
         $output.generatedKeyWrites = @($document.RootElement.GetProperty('generatedKeyWrites').EnumerateArray() | ForEach-Object { $_.GetString() })
         $gameSourceElement = $document.RootElement.GetProperty('gameSource')
         $output.gameSource = [ordered]@{

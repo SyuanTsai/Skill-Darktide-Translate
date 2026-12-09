@@ -208,8 +208,8 @@ Describe 'Markers runtime rules' -Tag 'RuntimeWorkset' {
         @{Name='identical tables'; Body='return { a = { en = "A", ["zh-tw"] = "甲" }, a = { en = "A", ["zh-tw"] = "甲" } }'; Row='{"en":"A","zh-tw":"甲"}'; Construction='{"en":"A","zh-tw":"甲"}'; Duplicates='return/a'; Failure=$null}
         @{Name='nested container'; Body='return { g = { a = { en = "A1" }, a = { en = "A2" } } }'; Row=$null; Construction=$null; Duplicates='return/g.a'; Failure=$null; RowKey='return/g.a'; NestedRow='{"en":"A2"}'}
         @{Name='duplicate language string'; Body='return { a = { en = "A1", en = "A2" } }'; Failure='execution_key_collision:return/a.en'}
-        @{Name='table value in a language row'; Body='return { a = { en = "A", t = {}, t = {} } }'; Failure='execution_key_collision:*'}
-        @{Name='assignment after the constructor'; Body='local t = { a = { en = "A1" } }; t.a = { en = "A2" }; return t'; Failure='execution_key_collision:return/.a'}
+        @{Name='table value in a language row'; Body='return { a = { en = "A", t = {}, t = {} } }'; Failure='execution_unsupported_value:return/a.t'}
+        @{Name='assignment after the constructor'; Body='local t = { a = { en = "A1" } }; t.a = { en = "A2" }; return t'; Failure='execution_unit_without_static_location:a'}
     ) {
         $run = Invoke-LuaLocalizationExecution -Bytes ([Text.Encoding]::UTF8.GetBytes($Body)) -LuaJitPath $LuaJitPath -LuaJitReceiptPath $LuaJitReceiptPath
         if ($null -eq $Failure) {
