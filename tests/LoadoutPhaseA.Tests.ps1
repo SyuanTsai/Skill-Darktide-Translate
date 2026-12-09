@@ -514,6 +514,29 @@ Describe 'Loadout Phase A：靜態單元層（無 runtime 證明）' {
             if ($Pass) { $resolved | Should -Be @($reason) } else { $resolved.Count | Should -Be 0 } # Then
         }
     }
+    # Scenario：Given 執行證明已解除或未解除未證明來源欄位，When 產生 coverage，Then 結構化缺口清單隨之清空或保留。
+    # Purpose：workset 由 coverage.unprovenFields 產生結構化阻擋；解除後須清空並另存稽核紀錄。
+    It 'UnitT88_解除後的結構化缺口 <Name>' -ForEach @(
+        @{Name='已解除'; Resolved=$true}
+        @{Name='未解除'; Resolved=$false}
+        @{Name='只解除其他原因'; Resolved=$false; Other=$true}
+    ) {
+        $source = 'local h = function(n) return n end' + "`nreturn { title = { en = h(`"Title`"), [`"zh-cn`"] = h(`"標`"), [`"zh-tw`"] = h(`"標題`") } }`n"
+        $doc = Get-LuaLocalizationDocument -Bytes ([Text.Encoding]::UTF8.GetBytes($source)) -SourceId 'gap' -SyntaxCompilerForTest { 'valid' } # Given
+        $reason = @((Get-LocalizationSourceCoverage -Document $doc).blockedReasons | Where-Object { $_.StartsWith('unproven_source_fields:') })
+        $reason.Count | Should -Be 1
+        $gaps = @($doc.sourceInventory.unprovenFields)
+        $doc.executionProof = [ordered]@{ resolvedReasons = @(if ($Resolved) { $reason[0] }; if ($Other) { 'document_prelude_unproven' }) }
+        $coverage = Get-LocalizationSourceCoverage -Document $doc # When
+        if ($Resolved) { # Then
+            @($coverage.unprovenFields).Count | Should -Be 0
+            ($coverage.executionResolvedUnprovenFields | ConvertTo-Json -Compress -Depth 5) | Should -BeExactly ($gaps | ConvertTo-Json -Compress -Depth 5)
+            @($coverage.blockedReasons | Where-Object { $_.StartsWith('unproven_source_fields:') }).Count | Should -Be 0
+        } else {
+            @($coverage.unprovenFields).Count | Should -Be $gaps.Count
+            $coverage.Contains('executionResolvedUnprovenFields') | Should -BeFalse
+        }
+    }
     # Scenario：Given 三類純字串 sidecar，When 經既有 sidecar parser，Then 僅有精確三鍵。
     # Purpose：以現有入口驗證封閉 lookup 映射，不宣稱已解析原包 datalookup 相依檔。
     It 'UnitT50_純資料sidecar僅映射精確三生成點' {

@@ -989,9 +989,16 @@ function Get-LocalizationSourceCoverage {
             $reasons.Add('dynamic_mood_loop_unproven')
         }
     }
+    $unprovenFields = $Document.sourceInventory.unprovenFields
+    $resolvedUnprovenFields = $null
     if ($Document.Contains('executionProof')) {
         foreach ($reason in $Document.executionProof.resolvedReasons) {
-            if ($reason.Split(':')[0] -cin $script:executionReasons) { $null = $reasons.Remove($reason) }
+            if ($reason.Split(':')[0] -cin $script:executionReasons -and $reasons.Remove($reason) -and
+                $reason.Split(':')[0] -ceq 'unproven_source_fields') {
+                # Structured blockers come from unprovenFields; keep the gaps for audit only.
+                $resolvedUnprovenFields = $unprovenFields
+                $unprovenFields = @()
+            }
         }
     }
     $coverage = [ordered]@{
@@ -1005,12 +1012,13 @@ function Get-LocalizationSourceCoverage {
                 [ordered]@{ method = $category; unitCount = @($methods | Where-Object method -CEQ $category).Count }
             }
         )
-        units = $methods; blockedUnits = $blocked; uncoveredLanguageFields = $uncovered; unprovenFields = $Document.sourceInventory.unprovenFields
+        units = $methods; blockedUnits = $blocked; uncoveredLanguageFields = $uncovered; unprovenFields = $unprovenFields
         runtimePrefixes = $prefixes; dynamicSources = $Document.sourceInventory.dynamicSources
         dynamicEntryCount = if ($dynamic -and $null -ne $DynamicList -and $DynamicList.Contains('rows')) { $DynamicList.rows.Count } elseif ($dynamic) { $null } else { 0 }
         dynamicList = if ($dynamic) { $DynamicList } else { $null }
         blockedReasons = @($reasons)
     }
+    if ($null -ne $resolvedUnprovenFields) { $coverage.executionResolvedUnprovenFields = $resolvedUnprovenFields }
     if ($Document.Contains('executionFailure')) { $coverage.executionFailure = $Document.executionFailure }
     if ($Document.Contains('executionProof')) { $coverage.executionProof = $Document.executionProof }
     if ($dynamic -and $null -ne $DynamicList) { $coverage.moodListProvenance = 'caller-supplied, not runtime-bound' }

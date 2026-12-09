@@ -495,6 +495,9 @@ under the returned table) or its `zh-cn` field. The unit's final and
 constructor execution rows must both exist with the same size, hold only `en`,
 `zh-cn` and `zh-tw`, contain the gap's field, and have supported, unchanged
 values. Such a `zh-cn` value is never a translation unit and is never written.
+When that reason is resolved, the coverage reports an empty `unprovenFields`,
+which drives the structured blockers, and keeps the gaps for audit under
+`executionResolvedUnprovenFields`.
 `duplicate_static_key` is never resolved by execution evidence. The workset
 records each side's driver SHA-256, output SHA-256, integrity evidence,
 `gameSource` dependency record, and resolved reasons under
