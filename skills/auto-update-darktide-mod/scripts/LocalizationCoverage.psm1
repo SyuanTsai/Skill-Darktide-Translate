@@ -686,6 +686,21 @@ function Test-ExecutionUnprovenFieldsObserved($Document, $Run) {
     $true
 }
 
+# The scanner names an unproven accumulator reference by its source context
+# (for example `b)loc[key]`), which can look like a key path. Such a name is
+# only an ambiguous key path when every unit carrying it is a `$generated`
+# placeholder for a generated or accumulator-reference gap; a real key with
+# path punctuation keeps the blocker.
+function Test-ExecutionGeneratedReferenceKey($Document, [string] $Key) {
+    $units = @($Document.units | Where-Object { [string]::Equals([string]$_.key, $Key, [StringComparison]::Ordinal) })
+    if ($units.Count -eq 0) { return $false }
+    foreach ($unit in $units) {
+        if ([string]$unit.containerPath -cne '$generated' -or
+            [string]$unit.blockedReason -cnotin @('localization_accumulator_reference_unproven', 'unsupported_generated_localization_key')) { return $false }
+    }
+    $true
+}
+
 function Get-ExecutionResolvedReasons($Document, $Coverage, [byte[]] $Bytes, $Run, [bool] $GeneratedPairVerified, $Environment) {
     $resolved = [Collections.Generic.List[string]]::new()
     $gameSourceMode = @($Run.output.gameSource.files).Count -gt 0
@@ -700,7 +715,9 @@ function Get-ExecutionResolvedReasons($Document, $Coverage, [byte[]] $Bytes, $Ru
         if ($code -ceq 'ambiguous_key_path') {
             $prefix = 'ambiguous_key_path: '
             if (([string]$reason).StartsWith($prefix, [StringComparison]::Ordinal) -and
-                (Test-ExecutionSidecarConditionalKey $Document $Environment $Run ([string]$reason).Substring($prefix.Length))) {
+                ((Test-ExecutionSidecarConditionalKey $Document $Environment $Run ([string]$reason).Substring($prefix.Length)) -or
+                    ($gameSourceMode -and $GeneratedPairVerified -and
+                        (Test-ExecutionGeneratedReferenceKey $Document ([string]$reason).Substring($prefix.Length))))) {
                 $resolved.Add([string]$reason)
             }
             continue

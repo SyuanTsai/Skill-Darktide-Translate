@@ -850,7 +850,20 @@ the zh-tw sidecar branch. The side's host environment must bind that sidecar
 path as absent, every remaining unit with that key must itself carry
 `conditionalZhTwSidecar`, and no `*_localization_*` side load may have been loaded; the
 driver's probe then returns nil, so the branch never runs. Literal keys with
-path punctuation keep the blocker. The first New, a repeated New and Apply all
+path punctuation keep the blocker.
+
+`ambiguous_key_path` is also resolved for a placeholder name. The scanner
+names an unproven accumulator reference by its source context, such as
+`b)loc[key]` for a Markers template write. That name only looks like a key path.
+All of these must hold:
+- The run is in game-source mode and the OLD/NEW generated pair was verified,
+  the same conditions under which the proof resolves the reference itself.
+- At least one unit carries the name, and every unit that carries it is in the
+  `$generated` container and blocked as `localization_accumulator_reference_unproven`
+  or `unsupported_generated_localization_key`.
+
+A real key with path punctuation (any other container or reason) keeps the
+blocker. The first New, a repeated New and Apply all
 drop conditional sidecar units before execution when sidecar evidence exists,
 and bind the absence only after re-verifying the staged directory and the
 immutable OLD tree; a repeated New stops when either now has a sidecar.
