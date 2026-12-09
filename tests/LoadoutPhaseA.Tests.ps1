@@ -477,11 +477,12 @@ Describe 'Loadout Phase A：靜態單元層（無 runtime 證明）' {
         @{Name='gameSource敘述不完整'; Change='gs-incomplete'; Pass=$false}
         @{Name='gameSource位元組範圍不符'; Change='gs-shifted'; Pass=$false}
         @{Name='gameSource pinned require'; Change='pinned-require'; Pass=$true}
+        @{Name='非gameSource require敘述（b888c26 行為不變）'; Change='require'; Pass=$true}
     ) {
         InModuleScope LocalizationCoverage -Parameters @{ Change = $Change; Pass = $Pass } {
-            $statement = if ($Change -ceq 'pinned-require') { 'local m = require("x/y")' } elseif ($Change -ceq 'game-source-require') { 'm = require("x/y")' } else { 'mod.lid = "en"' }
-            $tokens = if ($Change -ceq 'pinned-require') { @('local', 'm', '=', 'require', '(', '"x/y"', ')') } elseif ($Change -ceq 'game-source-require') { @('m', '=', 'require', '(', '"x/y"', ')') } else { @('mod', '.', 'lid', '=', '"en"') }
-            $types = if ($Change -ceq 'pinned-require') { @('identifier', 'identifier', 'symbol', 'identifier', 'symbol', 'string', 'symbol') } elseif ($Change -ceq 'game-source-require') { @('identifier', 'symbol', 'identifier', 'symbol', 'string', 'symbol') } else { @('identifier', 'symbol', 'identifier', 'symbol', 'string') }
+            $statement = if ($Change -ceq 'pinned-require') { 'local m = require("x/y")' } elseif ($Change -cin @('game-source-require', 'require')) { 'm = require("x/y")' } else { 'mod.lid = "en"' }
+            $tokens = if ($Change -ceq 'pinned-require') { @('local', 'm', '=', 'require', '(', '"x/y"', ')') } elseif ($Change -cin @('game-source-require', 'require')) { @('m', '=', 'require', '(', '"x/y"', ')') } else { @('mod', '.', 'lid', '=', '"en"') }
+            $types = if ($Change -ceq 'pinned-require') { @('identifier', 'identifier', 'symbol', 'identifier', 'symbol', 'string', 'symbol') } elseif ($Change -cin @('game-source-require', 'require')) { @('identifier', 'symbol', 'identifier', 'symbol', 'string', 'symbol') } else { @('identifier', 'symbol', 'identifier', 'symbol', 'string') }
             $text = "local x = 1`n" + $statement + "`nreturn {}`n"
             $bytes = [Text.Encoding]::UTF8.GetBytes($text)
             $start = [Text.Encoding]::UTF8.GetByteCount("local x = 1`n")
@@ -499,6 +500,33 @@ Describe 'Loadout Phase A：靜態單元層（無 runtime 證明）' {
             $files = @(if ($Change -cin @('game-source', 'game-source-require', 'game-source-unverified', 'gs-incomplete', 'gs-shifted', 'pinned-require')) { [ordered]@{ path = 'x/y.lua' } })
             $run = [ordered]@{ output = [ordered]@{ gameSource = [ordered]@{ files = $files }; loadedSideloads = @() } }
             $resolved = @(Get-ExecutionResolvedReasons $document $coverage $bytes $run ($files.Count -gt 0 -and $Change -cne 'game-source-unverified') $null) # When
+            if ($Pass) { $resolved | Should -Be @($reason) } else { $resolved.Count | Should -Be 0 } # Then
+        }
+    }
+    # Scenario：Given 非 gameSource 的首個未證明累加器敘述，When 生成配對已驗證或未驗證，Then 解除結果與 b888c26 的非 gameSource 規則完全相同。
+    # Purpose：6ccf9c9 的 gameSource 敘述規則不得改變非 gameSource 行為（含 require 敘述）。
+    It 'UnitT7495_非gameSource累加器敘述維持b888c26 <Name>' -ForEach @(
+        @{Name='一般敘述 配對已驗證'; Require=$false; Complete=$true; Shift=0; Verified=$true; Pass=$true}
+        @{Name='一般敘述 配對未驗證'; Require=$false; Complete=$true; Shift=0; Verified=$false; Pass=$true}
+        @{Name='require敘述 配對已驗證'; Require=$true; Complete=$true; Shift=0; Verified=$true; Pass=$true}
+        @{Name='require敘述 配對未驗證'; Require=$true; Complete=$true; Shift=0; Verified=$false; Pass=$true}
+        @{Name='不完整 配對已驗證'; Require=$false; Complete=$false; Shift=0; Verified=$true; Pass=$false}
+        @{Name='位元組範圍不符 配對已驗證'; Require=$true; Complete=$true; Shift=1; Verified=$true; Pass=$false}
+    ) {
+        InModuleScope LocalizationCoverage -Parameters @{ Require = $Require; Complete = $Complete; Shift = $Shift; Verified = $Verified; Pass = $Pass } {
+            $statement = if ($Require) { 'm = require("x/y")' } else { 'mod.lid = "en"' }
+            $tokens = if ($Require) { @('m', '=', 'require', '(', '"x/y"', ')') } else { @('mod', '.', 'lid', '=', '"en"') }
+            $types = if ($Require) { @('identifier', 'symbol', 'identifier', 'symbol', 'string', 'symbol') } else { @('identifier', 'symbol', 'identifier', 'symbol', 'string') }
+            $bytes = [Text.Encoding]::UTF8.GetBytes("local x = 1`n" + $statement + "`nreturn {}`n")
+            $start = [Text.Encoding]::UTF8.GetByteCount("local x = 1`n") + $Shift
+            $document = [ordered]@{ units = @(); sourceInventory = [ordered]@{ firstUnprovenStatement = [ordered]@{
+                startByte = $start; lengthByte = [Text.Encoding]::UTF8.GetByteCount($statement); text = $statement
+                tokens = $tokens; tokenTypes = $types; complete = $Complete } } }
+            $reason = 'accumulator_statement_unproven: ' + $tokens[0]
+            $coverage = [ordered]@{ blockedReasons = @($reason); blockedUnits = @() }
+            $run = [ordered]@{ output = [ordered]@{ gameSource = [ordered]@{ files = @() }; loadedSideloads = @() } }
+            Test-ExecutionAccumulatorStatementObserved $document $bytes $run | Should -Be $Pass # Given：b888c26 規則本身
+            $resolved = @(Get-ExecutionResolvedReasons $document $coverage $bytes $run $Verified $null) # When
             if ($Pass) { $resolved | Should -Be @($reason) } else { $resolved.Count | Should -Be 0 } # Then
         }
     }
