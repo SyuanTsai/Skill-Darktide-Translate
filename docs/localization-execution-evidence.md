@@ -13,6 +13,53 @@ In a localization unit, `zh-cn` may additionally concatenate one unshadowed `Loc
 
 Canonical expressions retain the original tokens and constant-dependent fields still require prelude review, including other locales and overwritten English values. Consequently a changed constant in OLD versus NEW continues to trigger `opaque_expression_prelude_changed` and the existing controlled-execution rules; this feature does not substitute evaluated constants for the prelude or survival checks. If controlled execution is triggered in a file with otherwise permitted duplicate language keys, the driver's collision audit rejects those duplicates with `execution_key_collision`, leaving the workset blocked. Duplicate unit keys in one table constructor follow the duplicate constructor key rule below.
 
+### Constant string tables in execution comparison
+
+This rule is separate from the static proof above and does not change it. It
+lets the controlled-execution comparison resolve a value that is exactly
+`name.key` or `name["key"]` (Markers `mod_name["en"]`). Such a reference is
+resolved only when all of these hold:
+- `name` is declared once, at chunk level, as `local name = { … }`.
+- Every key is an identifier or a plain string literal (`["zh-tw"]`) and occurs
+  once.
+- Every value is one string literal.
+- The index is an identifier after `.` or one plain string literal inside
+  `[ ]`. A concatenation, variable or call in the index is not resolved.
+- The key exists in the table.
+- Every other occurrence of `name` is such a member read of an existing key,
+  and that read is not followed by `=`, `.`, `[`, `:`, `(`, `{` or a string. A
+  read followed by `,` must be inside a call, constructor or index. Member
+  names after `.`/`:` and constructor field keys do not count as occurrences.
+  So an alias, a passed table, a shadowing parameter or local, a member write,
+  a computed index or a use before the declaration leaves the table unproven.
+
+Any other expression keeps the existing comparison. In game-source mode, an
+expression without a proven value still raises `execution_static_mismatch`.
+The resolved constant must equal the observed value (the construction row in
+game-source mode). This cross-check covers `mod_name` and `mod_name_boring`.
+
+### Setting-derived mod_name_pizazz call
+
+`mod_name_pizazz` is accepted only under a proven `toggle_pizazz_v1` or
+`toggle_pizazz_v2` template, and only when both its `en` and `zh-tw` values
+have the form `mod.f(<constant member>, <args>)`, where:
+- `f` is a mod-local function, defined once at chunk level as
+  `mod.f = function` or `function mod.f`. There is no other write to `mod.f`,
+  no computed `mod[...]` access, and no `rawset`/`setmetatable` on `mod`.
+- The text argument resolves as a constant table member (rule above).
+- Every other argument is a number, `true`/`false`, or a constructor of
+  numbers.
+
+The scanner then marks the unit `settingDerivedCall`. The execution comparison
+accepts its observed construction value only when that value is a plain
+string. The repeated raw runs and the audit run must still produce identical
+output, so the call is deterministic. The row is never a translation unit:
+the apply plan rejects any action that would edit or remove its `zh-tw`, and a
+`NONE` or preserved action leaves the bytes unchanged. Any other call, an
+unmarked unit or a symbolic observed value raises
+`execution_static_mismatch:return/mod_name_pizazz`. The existing decisions
+still block any overwrite or drop of an OLD `zh-tw`.
+
 ## Controlled LuaJIT execution evidence
 
 The workset attempts execution when OLD or raw NEW coverage reports one of

@@ -1687,6 +1687,10 @@ function Get-LocalizationWorksetApplyPlan {
         }
         else { throw "Unsupported localization workset action: $action" }
 
+        # Rule (c): a setting/function-derived call row is never a translation unit.
+        if ($currentUnit.Contains('settingDerivedCall') -and $currentUnit.settingDerivedCall) {
+            throw ('Localization setting-derived call cannot be edited: {0}' -f ([string]$unit.unitId))
+        }
         if ($currentUnit.Contains('duplicateOccurrences') -and ($null -eq $target -or $null -eq $currentUnit.zhTwExpression)) {
             throw ('Localization duplicate key unit cannot add or remove a zh-tw field: {0}' -f ([string]$unit.unitId))
         }

@@ -292,6 +292,16 @@ function Get-ExecutionRows($Document, $Run, [string] $Locale) {
                 (Test-ExecutionLocalHelperValue $Document ([string]$expression.raw) $constructionRow['zh-tw'])) {
                 $literal = $constructionRow['zh-tw']
             }
+            # Rule (a): a value that is exactly one proven constant table member.
+            if ($null -eq $literal -and $Document.Contains('staticConstantTables')) {
+                $literal = Resolve-LuaConstantTableValue ([string]$expression.raw) $Document.staticConstantTables
+            }
+            # Rule (c), narrowed: the toggle-bound mod_name_pizazz call is accepted
+            # with its observed construction value (never a translation unit).
+            if ($null -eq $literal -and $unit.Contains('settingDerivedCall') -and $unit.settingDerivedCall -and $settingDerived.Count -gt 0 -and
+                $null -ne $staticRow -and $staticRow.ContainsKey($language) -and $staticRow[$language] -is [string]) {
+                $literal = $staticRow[$language]
+            }
             if (($gameSourceMode -or $symbolicConstruction) -and $null -eq $literal) { throw "execution_static_mismatch:$key" }
             if ($null -ne $literal -and ($null -eq $staticRow -or -not $staticRow.ContainsKey($language) -or
                 -not (Test-LocalizationExecutionValueEqual $literal $staticRow[$language]))) {
