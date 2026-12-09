@@ -354,6 +354,21 @@ and sends the decoded name to the driver. Only this name can return a MOD stub.
 Side loads inherit the main chunk's name. Any other name, including any lookup
 when the main chunk has no proven guard, records
 `execution_unsupported_call:get_mod:<name>`.
+DMF load order is an explicit assumption. DMF's `new_mod`
+(`dmf/scripts/mods/dmf/modules/dmf_mod_manager.lua`) loads `mod_localization`
+before `mod_data` and `mod_script`. A localization file therefore runs before
+those files can set MOD fields. A read of a MOD field the guest never wrote
+returns `nil` and records `mod:unset_field(<name>)`, but only when the name
+matches `^[A-Za-z][A-Za-z0-9_]*$` and is not a DMFMod name. DMFMod names are the
+DMFMod methods defined in the DMF sources, `set_internal_data`, and the game
+`class()` members `new`, `delete` and `super`. A DMFMod name the driver does not
+provide fails with `execution_unsupported_call:mod:<name>`. So do names starting
+with `_` (DMF instance data) and non-string keys.
+The DMF logging methods `info`, `echo`, `warning`, `error`, `debug` and `notify`
+are no-ops. Each call is recorded as `mod:<method>()`. They require the exact MOD
+stub as receiver and a non-symbolic string message. Any further arguments must
+be non-symbolic strings, numbers, booleans or `nil`. Anything else fails with
+`execution_unsupported_call:mod:<method>`.
 `Localize`, `get_mod(name):localize` and `TextUtils.localize_to_upper` create
 private rope nodes that hold the call name and argument. These functions,
 `get_mod`, `require`, and `mod:io_dofile` each require exactly one string

@@ -664,8 +664,47 @@ local function run()
             return execute(sideloads[path])
         end)),
     }
+    -- DMF logging methods print and return nothing. The message and format
+    -- arguments must be plain non-symbolic values; they never reach the output.
+    for _, logName in ipairs({"info", "echo", "warning", "error", "debug", "notify"}) do
+        local callName = "mod:" .. logName
+        modValues[logName] = registerInternalFunction(function(receiver, message, ...)
+            checkProxyArguments(receiver, message, ...)
+            if not rawequal(receiver, mod) then fail("execution_unsupported_call", callName) end
+            local arguments = pack(message, ...)
+            if type(message) ~= "string" or nodes[message] then fail("execution_unsupported_call", callName) end
+            for index = 2, arguments.n do
+                local value = arguments[index]
+                local kind = type(value)
+                if nodes[value] or (kind ~= "string" and kind ~= "number" and kind ~= "boolean" and kind ~= "nil") then
+                    fail("execution_unsupported_call", callName)
+                end
+            end
+            record(callName, "")
+        end)
+    end
+    -- DMF load order (dmf_mod_manager.lua new_mod: localization, then data, then
+    -- script) means the localization file runs before mod_data and mod_script can
+    -- set MOD fields. A read of a field the guest never wrote is therefore nil,
+    -- unless the name belongs to the DMFMod class (its methods, or the class()
+    -- members new/delete/super). Those names, and names starting with "_"
+    -- (DMF instance data), still fail closed.
+    local dmfReservedModNames = {}
+    for _, reserved in ipairs({
+        "add_global_localize_strings", "add_require_path", "chat_whisper", "command", "command_disable",
+        "command_enable", "command_remove", "debug", "disable_all_commands", "disable_all_hooks", "dofile", "dump",
+        "dump_to_file", "echo", "echo_localized", "enable_all_commands", "enable_all_hooks", "error", "get",
+        "get_description", "get_internal_data", "get_metadata", "get_name", "get_readable_name",
+        "get_require_store", "handle_transition", "hook", "hook_disable", "hook_enable", "hook_origin",
+        "hook_require", "hook_safe", "info", "init", "io_dofile", "io_dofile_unsafe", "io_exec",
+        "io_exec_unsafe", "io_exec_unsafe_with_return", "io_exec_with_return", "io_read_content",
+        "io_read_content_to_table", "is_enabled", "load_package", "localize", "notify", "original_require",
+        "package_status", "pcall", "persistent_table", "register_hud_element", "register_view",
+        "remove_all_commands", "remove_require_path", "set", "set_internal_data", "unload_package", "warning",
+        "new", "delete", "super",
+    }) do dmfReservedModNames[reserved] = true end
     -- Guest-owned MOD fields: only identifier-shaped string keys that are not
-    -- driver methods, and only after the guest wrote them. Unwritten reads fail.
+    -- driver methods. Reads before any write follow the DMF load-order rule.
     local modFields = {}
     local function writeModField(k, v)
         checkProxyArguments(k, v)
@@ -679,6 +718,10 @@ local function run()
             checkProxyArguments(k)
             if modValues[k] ~= nil then return modValues[k] end
             if type(k) == "string" and modFields[k] ~= nil then return modFields[k] end
+            if type(k) == "string" and k:match("^[A-Za-z][A-Za-z0-9_]*$") and not dmfReservedModNames[k] then
+                record("mod:unset_field", k)
+                return nil
+            end
             fail("execution_unsupported_call", "mod:" .. tostring(k))
         end),
         __newindex = registerInternalFunction(function(_, k, v) writeModField(k, v) end) })

@@ -48,7 +48,8 @@ Describe 'Loadout Phase A：受管runtime工作集' -Tag 'RuntimeWorkset' {
     It 'RuntimeT10_記錄型mod欄位與自身get_mod <Name>' -ForEach @(
         @{Name='寫入後讀回'; Body="mod.lid = `"en`"`nmod.f = function(x) return x end`nlocal v = mod.f(mod.lid)"; Failure=$null}
         @{Name='寫入driver方法'; Body="mod.io_dofile = 1"; Failure='execution_global_write:mod:io_dofile'}
-        @{Name='讀取未寫入欄位'; Body="local v = mod.version"; Failure='execution_unsupported_call:mod:version'}
+        @{Name='讀取未寫入欄位（DMF載入順序：nil）'; Body="local v = mod.version`nif v ~= nil then error(`"x`") end"; Failure=$null}
+        @{Name='讀取未提供的DMF方法'; Body="local v = mod.get"; Failure='execution_unsupported_call:mod:get'}
         @{Name='非字串鍵'; Body="mod[1] = 2"; Failure='execution_global_write:mod:1'}
         @{Name='非識別字鍵'; Body="mod[`"a-b`"] = 2"; Failure='execution_global_write:mod:a-b'}
         @{Name='寫入nil'; Body="mod.x = nil"; Failure='execution_global_write:mod:x'}
