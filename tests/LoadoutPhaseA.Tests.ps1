@@ -457,6 +457,23 @@ Describe 'Loadout Phase A：靜態單元層（無 runtime 證明）' {
             if ($Pass) { $resolved | Should -Be @('mixed_io_dofile_loader') } else { $resolved.Count | Should -Be 0 } # Then
         }
     }
+    # Scenario：Given 首個未證明累加器敘述與受控執行，When 計算可解除原因，Then 只在敘述範圍完整時解除。
+    # Purpose：accumulator_statement_unproven 不再限 gameSource；不完整的敘述範圍維持阻擋。
+    It 'UnitT86_累加器敘述 <Name>' -ForEach @(
+        @{Name='解除'; Change=$null; Pass=$true}
+        @{Name='敘述不完整'; Change='incomplete'; Pass=$false}
+        @{Name='無敘述紀錄'; Change='missing'; Pass=$false}
+    ) {
+        InModuleScope LocalizationCoverage -Parameters @{ Change = $Change; Pass = $Pass } {
+            $inventory = [ordered]@{}
+            if ($Change -cne 'missing') { $inventory.firstUnprovenStatement = [ordered]@{ complete = ($Change -cne 'incomplete'); tokens = @('mod', '.', 'lid', '=', '"en"') } }
+            $document = [ordered]@{ units = @(); sourceInventory = $inventory }
+            $coverage = [ordered]@{ blockedReasons = @('accumulator_statement_unproven: mod'); blockedUnits = @() }
+            $run = [ordered]@{ output = [ordered]@{ gameSource = [ordered]@{ files = @() }; loadedSideloads = @() } }
+            $resolved = @(Get-ExecutionResolvedReasons $document $coverage ([byte[]]@()) $run $false $null) # When
+            if ($Pass) { $resolved | Should -Be @('accumulator_statement_unproven: mod') } else { $resolved.Count | Should -Be 0 } # Then
+        }
+    }
     # Scenario：Given 三類純字串 sidecar，When 經既有 sidecar parser，Then 僅有精確三鍵。
     # Purpose：以現有入口驗證封閉 lookup 映射，不宣稱已解析原包 datalookup 相依檔。
     It 'UnitT50_純資料sidecar僅映射精確三生成點' {

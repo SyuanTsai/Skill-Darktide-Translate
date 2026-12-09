@@ -390,6 +390,13 @@ function Test-ExecutionMixedLoaderCovered($Document, $Environment, $Run) {
     $null -ne $Environment -and ('./../mods/' + [string]$Document.zhTwSidecarPath) -cin @($Environment.absentFiles)
 }
 
+# The first unproven accumulator statement ran inside the controlled execution,
+# whose every output row was classified; its recorded range must be complete.
+function Test-ExecutionAccumulatorStatementObserved($Document) {
+    $Document.Contains('sourceInventory') -and $Document.sourceInventory.Contains('firstUnprovenStatement') -and
+        $Document.sourceInventory.firstUnprovenStatement['complete'] -eq $true
+}
+
 function Get-ExecutionResolvedReasons($Document, $Coverage, [byte[]] $Bytes, $Run, [bool] $GeneratedPairVerified, $Environment) {
     $resolved = [Collections.Generic.List[string]]::new()
     $gameSourceMode = @($Run.output.gameSource.files).Count -gt 0
@@ -411,6 +418,10 @@ function Get-ExecutionResolvedReasons($Document, $Coverage, [byte[]] $Bytes, $Ru
         }
         if ($code -ceq 'mixed_io_dofile_loader') {
             if (Test-ExecutionMixedLoaderCovered $Document $Environment $Run) { $resolved.Add([string]$reason) }
+            continue
+        }
+        if ($code -ceq 'accumulator_statement_unproven' -and (Test-ExecutionAccumulatorStatementObserved $Document)) {
+            $resolved.Add([string]$reason)
             continue
         }
         if (-not $gameSourceMode -or -not $GeneratedPairVerified) { continue }

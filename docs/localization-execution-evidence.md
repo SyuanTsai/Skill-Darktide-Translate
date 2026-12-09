@@ -472,7 +472,10 @@ of every output unit as a matching static unit or eligible generated unit can
 the proof additionally resolve `unsupported_generated_localization_key`,
 `localization_accumulator_reference_unproven`, `uncovered_language_fields`,
 and `accumulator_statement_unproven` when the first unproven statement is a
-pinned-module `require`. The same detail codes may be resolved from
+pinned-module `require`. Outside game-source mode,
+`accumulator_statement_unproven` is also resolved when the recorded first
+unproven statement range is complete: the statement ran inside the controlled
+execution, and every output row was classified against static units. The same detail codes may be resolved from
 `unproven_localization_units` only when every detail meets those conditions.
 `ambiguous_key_path` is resolved only for a key listed in
 `zhTwSidecarConditionalKeys`: a generated call the scanner proved to sit inside
