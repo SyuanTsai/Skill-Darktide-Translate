@@ -83,6 +83,8 @@ $scopedFiles = @($runtimePowerShellFiles)
 # validation, then lists one directory at a time without descending into links.
 # LuaLocalizationExecution reads the game-source pin from a fixed repository asset; pinned source files
 # undergo PathSafety containment and root-to-leaf reparse checks and SHA-256 verification before use.
+# Staged localization side loads list one fixed scripts/mods/<name> directory under the staging root after a
+# reparse check, and read only name-validated regular, non-reparse files from that listing.
 $reviewedPathnameCallAllowances = @'
 skills/auto-update-darktide-mod/scripts/LuaLocalizationExecution.psm1|Get-LuaExecutionGameSourceBindings|IO.File::ReadAllBytes|1
 skills/auto-update-darktide-mod/scripts/LuaLocalizationExecution.psm1|Get-LuaExecutionGameSourceBindings|Test-Path|2
@@ -91,6 +93,8 @@ skills/auto-update-darktide-mod/scripts/LuaLocalizationScanner.psm1|Assert-LuaJi
 skills/auto-update-darktide-mod/scripts/LuaLocalizationScanner.psm1|Get-LuaJitInstallIntegrity|Test-Path|2
 skills/auto-update-darktide-mod/scripts/LuaLocalizationScanner.psm1|Test-LuaJitTool|Test-Path|1
 skills/auto-update-darktide-mod/scripts/LocalizationCoverage.psm1|Get-LocalizationDynamicListEvidence|IO.File::ReadAllBytes|2
+skills/auto-update-darktide-mod/scripts/LocalizationCoverage.psm1|Get-LocalizationExecutionSideloads|Get-ChildItem|1
+skills/auto-update-darktide-mod/scripts/LocalizationCoverage.psm1|Get-LocalizationExecutionSideloads|IO.File::ReadAllBytes|1
 skills/auto-update-darktide-mod/scripts/LocalizationWorksetContract.psm1|Read-LocalizationRuleFile|Get-Item|1
 skills/auto-update-darktide-mod/scripts/LocalizationWorksetContract.psm1|Read-LocalizationRuleFile|IO.File::ReadAllBytes|1
 skills/auto-update-darktide-mod/scripts/LocalizationWorksetContract.psm1|Read-ReviewedTerminologyRequest|IO.File::Open|1

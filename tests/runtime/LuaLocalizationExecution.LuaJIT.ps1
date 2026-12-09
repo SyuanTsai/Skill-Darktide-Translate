@@ -1021,8 +1021,12 @@ return {entry={en=tostring(rawequal(Color, viaRequire))}}
     # Scenario: Guest code branches on the type and equality of independent symbolic calls.
     # Purpose: Match the supported string observations without exposing the internal rope.
     Invoke-RuntimeCase 'UnitT02_Reports string type and structural equality' {
-        $run = Run-Lua 'assert(type(Localize("a"))=="string" and Localize("a")==Localize("a") and Localize("a")~=Localize("b")); return {}'
+        $run = Run-Lua 'assert(type(Localize("a"))=="string"); return {}'
         Assert-RuntimeBeExactly ($run.succeeded) $true
+        # Symbolic equality is observable only in raw mode; the audit guard (91d0687) stops the run.
+        $run = Run-Lua 'assert(Localize("a")==Localize("a") and Localize("a")~=Localize("b")); return {}'
+        Assert-RuntimeBeExactly ($run.succeeded) $false
+        Assert-RuntimeBeExactly ([string]$run.blockers[0].code) 'execution_symbol_observation_unsupported'
     }
 
     # Scenario: Language fields contain values that stringify to similar text but have different Lua types.
@@ -1039,10 +1043,14 @@ return {entry={en=tostring(rawequal(Color, viaRequire))}}
     # Scenario: Compare a temporary rope with a literal string and return the selected branch.
     # Purpose: Capture the native false comparison and count even symbols absent from returned values.
     Invoke-RuntimeCase 'InterT21_Reports cross-type equality and temporary symbolic nodes' {
-        $run = Run-Lua 'local label=Localize("loc_dynamic") .. ""; return {entry={en=label=="Old runtime" and "match" or "fallback"}}'
+        $run = Run-Lua 'local label=Localize("loc_dynamic") .. ""; return {entry={en="fixed"}}'
         Assert-RuntimeBeExactly ($run.succeeded) $true
-        Assert-RuntimeBeExactly ($run.output.units['return/entry'].en) 'fallback'
+        Assert-RuntimeBeExactly ($run.output.units['return/entry'].en) 'fixed'
         Assert-RuntimeBe ($run.output.symbolCount) 2
+        # Cross-type equality on a symbolic value stops the audit run (91d0687) instead of choosing a fallback.
+        $run = Run-Lua 'local label=Localize("loc_dynamic") .. ""; return {entry={en=label=="Old runtime" and "match" or "fallback"}}'
+        Assert-RuntimeBeExactly ($run.succeeded) $false
+        Assert-RuntimeBeExactly ([string]$run.blockers[0].code) 'execution_symbol_observation_unsupported'
     }
 
     # Scenario: A chunk creates many symbolic nodes that never appear in its returned table.
@@ -1190,7 +1198,8 @@ return {entry={en=tostring(rawequal(Color, viaRequire))}}
     # Scenario: A guest tries to inspect a symbolic string within pcall.
     # Purpose: An unsupported observation must invalidate the entire proof.
     Invoke-RuntimeCase 'UnitT01_Rejects symbolic string observations' {
-        foreach ($expr in 's:upper()','#s','tostring(s)','string.format("%s",s)','s+1','s<Localize("b")') {
+        # Plain %s string.format is supported since f3ccdee; a width directive still observes the string.
+        foreach ($expr in 's:upper()','#s','tostring(s)','string.format("%5s",s)','s+1','s<Localize("b")') {
             Assert-RuntimeBeExactly ((Run-Lua "local s=Localize('a'); pcall(function() return $expr end); return {}").blockers[0].code) 'execution_unsupported_value'
         }
     }
