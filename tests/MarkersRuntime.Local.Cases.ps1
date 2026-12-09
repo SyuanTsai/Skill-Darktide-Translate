@@ -96,7 +96,7 @@ Describe 'Markers runtime rules' -Tag 'RuntimeWorkset' {
             $run.succeeded | Should -BeTrue
             ($run.output.units['return/proximity_small_clip'] | ConvertTo-Json -Depth 10 -Compress) |
                 Should -BeExactly '{"en":{"$sym":"{\"kind\":\"call\",\"name\":\"Managers.localization:localize\",\"args\":[\"loc_pickup_small\"]}"}}'
-            ($run.output.units['return/proximity_common_key'] | ConvertTo-Json -Depth 10 -Compress) | Should -BeExactly '{"en":{"type":"string","value":"Key"}}'
+            ($run.output.units['return/proximity_common_key'] | ConvertTo-Json -Depth 10 -Compress) | Should -BeExactly '{"en":"Key"}'
         } else {
             $run.succeeded | Should -BeFalse
             Get-RunFailure $run | Should -BeLike $Failure
