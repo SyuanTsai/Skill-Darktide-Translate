@@ -483,7 +483,8 @@ rule applies. The same detail codes may be resolved from
 `ambiguous_key_path` is resolved only for a key listed in
 `zhTwSidecarConditionalKeys`: a generated call the scanner proved to sit inside
 the zh-tw sidecar branch. The side's host environment must bind that sidecar
-path as absent, and no `*_localization_*` side load may have been loaded; the
+path as absent, every remaining unit with that key must itself carry
+`conditionalZhTwSidecar`, and no `*_localization_*` side load may have been loaded; the
 driver's probe then returns nil, so the branch never runs. Literal keys with
 path punctuation keep the blocker.
 `mixed_io_dofile_loader` is resolved because controlled execution is

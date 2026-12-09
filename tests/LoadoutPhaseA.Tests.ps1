@@ -414,12 +414,14 @@ Describe 'Loadout Phase A：靜態單元層（無 runtime 證明）' {
         @{Name='缺檔路徑不符'; Change='other-absent'; Pass=$false}
         @{Name='非條件分支鍵'; Change='literal-key'; Pass=$false}
         @{Name='sidecar已載入'; Change='sidecar-loaded'; Pass=$false}
+        @{Name='同鍵非條件分支單元'; Change='same-key-unit'; Pass=$false}
     ) {
         InModuleScope LocalizationCoverage -Parameters @{ Change = $Change; Pass = $Pass } {
             $key = 'generate_translation(my_lid.common,nil,nil,lid)'
             $reason = 'ambiguous_key_path: ' + $(if ($Change -ceq 'literal-key') { 'a.b' } else { $key })
             $sidecar = 'Mod/scripts/mods/Mod/Mod_localization_zh-tw.lua'
-            $document = [ordered]@{ units = @(); zhTwSidecarPath = $sidecar; zhTwSidecarConditionalKeys = @($key) }
+            $units = @(if ($Change -ceq 'same-key-unit') { [ordered]@{ unitId = 'u1'; containerPath = '$generated'; key = $key; conditionalZhTwSidecar = $false } })
+            $document = [ordered]@{ units = $units; zhTwSidecarPath = $sidecar; zhTwSidecarConditionalKeys = @($key) }
             $coverage = [ordered]@{ blockedReasons = @($reason); blockedUnits = @() }
             $absent = if ($Change -ceq 'other-absent') { './../mods/Mod/scripts/mods/Mod/Other_localization_zh-tw.lua' } else { './../mods/' + $sidecar }
             $environment = if ($Change -ceq 'no-environment') { $null } else { [ordered]@{ locale = 'zh-tw'; absentFiles = @($absent) } }

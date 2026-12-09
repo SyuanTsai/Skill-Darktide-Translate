@@ -369,6 +369,8 @@ function Test-ExecutionSidecarConditionalKey($Document, $Environment, $Run, [str
     if ($null -eq $Environment -or $null -eq $Document -or [string]::IsNullOrEmpty([string]$Document['zhTwSidecarPath'])) { return $false }
     if (('./../mods/' + [string]$Document.zhTwSidecarPath) -cnotin @($Environment.absentFiles)) { return $false }
     if ($Key -cnotin @($Document['zhTwSidecarConditionalKeys'] | Where-Object { $_ })) { return $false }
+    # Every remaining unit with this key must itself be a conditional sidecar unit.
+    if (@($Document.units | Where-Object { [string]$_.key -ceq $Key -and $_['conditionalZhTwSidecar'] -ne $true }).Count -gt 0) { return $false }
     @($Run.output.loadedSideloads | Where-Object { [string]$_ -cmatch '_localization_[^/]*\z' }).Count -eq 0
 }
 
