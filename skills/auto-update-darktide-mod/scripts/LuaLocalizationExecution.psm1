@@ -430,6 +430,12 @@ function Invoke-ExecutionProcess($Executable, $Driver, [byte[]] $Packet) {
             $output.settingReads = if ($document.RootElement.TryGetProperty('settingReads', [ref]$settingReadsElement)) {
                 @($settingReadsElement.EnumerateArray() | ForEach-Object { $_.GetString() })
             } else { @() }
+            # Sorted row paths of constant-key duplicates in one table constructor
+            # (audit run only); the coverage host accepts only scanner-proven ones.
+            $duplicatesElement = [Text.Json.JsonElement]::new()
+            $output.constructorDuplicates = if ($document.RootElement.TryGetProperty('constructorDuplicates', [ref]$duplicatesElement)) {
+                @($duplicatesElement.EnumerateArray() | ForEach-Object { $_.GetString() })
+            } else { @() }
         $output.generatedKeyWrites = @($document.RootElement.GetProperty('generatedKeyWrites').EnumerateArray() | ForEach-Object { $_.GetString() })
         $gameSourceElement = $document.RootElement.GetProperty('gameSource')
         $output.gameSource = [ordered]@{

@@ -1113,6 +1113,12 @@ function Get-UnitSnapshotJson {
     if ($IncludePositionalZhCnValue) { $snapshot.positionalZhCnValue = $Unit['positionalZhCnValue'] }
     if ($Unit.Contains('positionalWrite')) { $snapshot.positionalWrite = $Unit.positionalWrite }
     if ($Unit.Contains('generatedBinding')) { $snapshot.generatedBinding = $Unit.generatedBinding }
+    if ($Unit.Contains('duplicateOccurrences')) {
+        $snapshot.duplicateOccurrences = @(foreach ($occurrence in @($Unit.duplicateOccurrences)) {
+            [ordered]@{ unitId = $occurrence.unitId; occurrence = $occurrence.occurrence; tableOpenByte = $occurrence.tableOpenByte
+                zhTwExpression = Get-ExpressionSnapshot -Expression $occurrence.zhTwExpression }
+        })
+    }
     $snapshot | ConvertTo-Json -Depth 20 -Compress
 }
 
@@ -1583,6 +1589,24 @@ function Get-LocalizationWorksetLegacyInput {
     ,$bytes
 }
 
+# Duplicate constructor key: every occurrence's zh-tw slot receives the same
+# zh-tw text. Only zh-tw values are replaced; no language field is added or
+# removed. A replaced (dead) occurrence's edit is a NORMALIZE_DUPLICATE edit.
+function Add-LocalizationDuplicateNormalizationEdits {
+    param([Collections.IDictionary] $Unit, [string] $Raw, [string] $Canonical, [Collections.Generic.List[object]] $Edits,
+        [Collections.IDictionary] $ExpectedZhTw, [scriptblock] $HeartbeatAction)
+    if (-not $Unit.Contains('duplicateOccurrences')) { return }
+    foreach ($occurrence in @($Unit.duplicateOccurrences)) {
+        if ($null -eq $occurrence.zhTwExpression) { throw ('Localization duplicate key occurrence has no zh-tw slot: {0}' -f ([string]$occurrence.unitId)) }
+        if ([string]::Equals([string]$occurrence.unitId, [string]$Unit.unitId, [StringComparison]::Ordinal)) { continue }
+        if (-not [string]::Equals([string]$occurrence.zhTwExpression.raw, $Raw, [StringComparison]::Ordinal)) {
+            $replacement = [Text.UTF8Encoding]::new($false, $true).GetBytes($Raw)
+            $Edits.Add((New-Edit -Start ([int64]$occurrence.zhTwExpression.startByte) -Length ([int64]$occurrence.zhTwExpression.lengthByte) -Replacement $replacement -UnitId ([string]$occurrence.unitId) -Operation 'NORMALIZE_DUPLICATE' -HeartbeatAction $HeartbeatAction))
+        }
+        $ExpectedZhTw[[string]$occurrence.unitId] = $Canonical
+    }
+}
+
 function Get-LocalizationWorksetApplyPlan {
     param([Collections.IDictionary] $Workset, [Collections.IDictionary] $Before, [byte[]] $OriginalBytes,
         [Collections.IDictionary] $TermEdit, [scriptblock] $HeartbeatAction, [scriptblock] $SyntaxCompilerForTest, [string] $LuaJitPath, [string] $LuaJitReceiptPath)
@@ -1616,7 +1640,15 @@ function Get-LocalizationWorksetApplyPlan {
             (-not [string]::Equals([string]$unit.reviewStatus, 'not-required') -or $null -ne $unit.suggestedZhTwExpression)) {
             throw ('Localization review fields were edited outside AI_REQUIRED: {0}' -f ([string]$unit.unitId))
         }
-        if (@('NONE', 'ACCEPT_REMOVAL').Contains($action)) { continue }
+        if (@('NONE', 'ACCEPT_REMOVAL').Contains($action)) {
+            $keptUnit = $null
+            if ([string]::Equals($action, 'NONE') -and $beforeById.TryGetValue([string]$unit.unitId, [ref]$keptUnit) -and
+                $keptUnit.Contains('duplicateOccurrences')) {
+                Add-LocalizationDuplicateNormalizationEdits -Unit $keptUnit -Raw ([string]$keptUnit.zhTwExpression.raw) -Canonical ([string]$keptUnit.zhTwExpression.canonical) `
+                    -Edits $edits -ExpectedZhTw $expectedZhTw -HeartbeatAction $HeartbeatAction
+            }
+            continue
+        }
         if ([string]::Equals($action, 'BLOCKED')) { throw ('Blocked localization unit cannot be applied: {0}' -f ([string]$unit.unitId)) }
         if ($null -eq $unit.new) { throw ('Localization action requires a NEW unit: {0}' -f ([string]$unit.unitId)) }
         $currentUnit = $null
@@ -1635,7 +1667,13 @@ function Get-LocalizationWorksetApplyPlan {
             else { $null }
         }
         elseif ([string]::Equals($action, 'AI_REQUIRED')) {
-            if ([string]::Equals([string]$unit.reviewStatus, 'preserved') -and $null -eq $unit.suggestedZhTwExpression) { continue }
+            if ([string]::Equals([string]$unit.reviewStatus, 'preserved') -and $null -eq $unit.suggestedZhTwExpression) {
+                if ($currentUnit.Contains('duplicateOccurrences')) {
+                    Add-LocalizationDuplicateNormalizationEdits -Unit $currentUnit -Raw ([string]$currentUnit.zhTwExpression.raw) -Canonical ([string]$currentUnit.zhTwExpression.canonical) `
+                        -Edits $edits -ExpectedZhTw $expectedZhTw -HeartbeatAction $HeartbeatAction
+                }
+                continue
+            }
             if (-not [string]::Equals([string]$unit.reviewStatus, 'approved')) { throw ('AI_REQUIRED localization unit is not approved: {0}' -f ([string]$unit.unitId)) }
             $approvedExpression = Get-LocalizationApprovedExpressionText -Text ([string]$unit.suggestedZhTwExpression) -NewlineStyle ([string]$workset.new.newline)
             $target = Test-SafeLuaExpression -Expression $approvedExpression -HeartbeatAction $HeartbeatAction -SyntaxCompilerForTest $SyntaxCompilerForTest -LuaJitPath $LuaJitPath -LuaJitReceiptPath $LuaJitReceiptPath
@@ -1649,6 +1687,9 @@ function Get-LocalizationWorksetApplyPlan {
         }
         else { throw "Unsupported localization workset action: $action" }
 
+        if ($currentUnit.Contains('duplicateOccurrences') -and ($null -eq $target -or $null -eq $currentUnit.zhTwExpression)) {
+            throw ('Localization duplicate key unit cannot add or remove a zh-tw field: {0}' -f ([string]$unit.unitId))
+        }
         if ($null -eq $target -and $null -ne $currentUnit.zhTwExpression) {
             foreach ($edit in Get-RemovalEdits -Expression $currentUnit.zhTwExpression -Bytes $originalBytes -UnitId ([string]$unit.unitId) -HeartbeatAction $HeartbeatAction) { $edits.Add($edit) }
             $expectedZhTw[[string]$unit.unitId] = $null
@@ -1657,6 +1698,8 @@ function Get-LocalizationWorksetApplyPlan {
             $replacement = [Text.UTF8Encoding]::new($false, $true).GetBytes([string]$target.raw)
             $edits.Add((New-Edit -Start ([int64]$currentUnit.zhTwExpression.startByte) -Length ([int64]$currentUnit.zhTwExpression.lengthByte) -Replacement $replacement -UnitId ([string]$unit.unitId) -Operation 'REPLACE' -HeartbeatAction $HeartbeatAction))
             $expectedZhTw[[string]$unit.unitId] = [string]$target.canonical
+            Add-LocalizationDuplicateNormalizationEdits -Unit $currentUnit -Raw ([string]$target.raw) -Canonical ([string]$target.canonical) `
+                -Edits $edits -ExpectedZhTw $expectedZhTw -HeartbeatAction $HeartbeatAction
         }
         elseif ($null -ne $target) {
             $insertionNewline = if ([string]::Equals($workset.new.newline, 'crlf')) { [string][char]13 + [string][char]10 } else { [string][char]10 }

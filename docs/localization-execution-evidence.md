@@ -11,7 +11,7 @@ Named locale expressions may concatenate string literals with a top-level, singl
 
 In a localization unit, `zh-cn` may additionally concatenate one unshadowed `Localize("loc_…")` call with string literals or these proven constants; the key must match `loc_[A-Za-z0-9_]+`. Existing `en` and `zh-tw` Localize rules remain unchanged; this call form does not extend to other keys. Any repeated key except `zh-tw` within the same unit follows Lua's last-value semantics, including `en`, `ru` and non-language keys such as `id`, only when none of its values starts with a table constructor. Every occurrence must independently satisfy its existing literal or expression proof. Repeated `zh-tw`, keys in non-unit constructors, localization entry keys and output keys remain blocked.
 
-Canonical expressions retain the original tokens and constant-dependent fields still require prelude review, including other locales and overwritten English values. Consequently a changed constant in OLD versus NEW continues to trigger `opaque_expression_prelude_changed` and the existing controlled-execution rules; this feature does not substitute evaluated constants for the prelude or survival checks. If controlled execution is triggered in a file with otherwise permitted duplicate unit keys, the driver's collision audit rejects those duplicates with `execution_key_collision`, leaving the workset blocked.
+Canonical expressions retain the original tokens and constant-dependent fields still require prelude review, including other locales and overwritten English values. Consequently a changed constant in OLD versus NEW continues to trigger `opaque_expression_prelude_changed` and the existing controlled-execution rules; this feature does not substitute evaluated constants for the prelude or survival checks. If controlled execution is triggered in a file with otherwise permitted duplicate language keys, the driver's collision audit rejects those duplicates with `execution_key_collision`, leaving the workset blocked. Duplicate unit keys in one table constructor follow the duplicate constructor key rule below.
 
 ## Controlled LuaJIT execution evidence
 
@@ -589,6 +589,63 @@ These rows are runtime setting-derived. Their final values are never translation
 units and are never written back. The static `mod_name` and colour units keep
 their construction values, and the existing decisions still block any overwrite
 or drop of an OLD `zh-tw`.
+
+#### Duplicate constructor keys
+
+Engine assumption: the game runs LuaJIT, and the receipt-verified pinned
+LuaJIT resolves a constant-key duplicate inside one table constructor
+deterministically. The effective source value of such a key is the value
+observed under that LuaJIT. Markers has three such keys in OLD and NEW:
+`font_type_tooltip` (the occurrences differ in `en`, `zh-tw`, `ru` and
+`zh-cn`), `Investigation` (equal `en` and `zh-tw`; the later one adds `fr` and
+`zh-cn`) and `pulse_when_stalled_tooltip` (identical).
+
+A duplicate key is one unit only when all of these hold:
+- The scanner records, for the `duplicate_static_key` gap, every occurrence of
+  the key in that one constructor. Each occurrence has a constant string key
+  (an identifier or `["string"]`) and a value that is exactly one table
+  constructor.
+- The document units with that container and key are exactly those value
+  tables, at least two. None is blocked, and each has an `en` expression and a
+  `zh-tw` slot, so every occurrence can receive the zh-TW value.
+- The audit run reports the row path in `constructorDuplicates`. The driver
+  reports a key only when both values written in the constructor are tables;
+  the later table replaces the earlier one, as in the raw run, and the raw and
+  audit rows must match. A duplicate language field, a table-valued duplicate
+  inside a language row, and an assignment after the constructor still raise
+  `execution_key_collision`.
+- The observed row equals one static occurrence exactly under the existing
+  `en` and `zh-tw` checks. The last matching occurrence is the effective unit.
+  If none matches, the run raises `execution_static_mismatch:<path>`.
+
+A reported path that is not such a unit raises
+`execution_key_collision:<path>`. An unreported duplicate keeps failing with the
+existing mismatch or collision errors.
+
+For a proven key, each side keeps only the effective unit. It carries every
+occurrence's `zh-tw` slot as `duplicateOccurrences`, and the workset snapshot
+includes them. The coverage moves the resolved gaps to
+`executionResolvedDuplicateFields`, and the proof records `duplicateGroups`.
+Other gaps keep `unproven_source_fields`. The unit's OLD zh-TW is the OLD
+effective (observed) one. Survival and the existing decisions compare it as
+for any unit, and they still block any overwrite or drop of OLD zh-TW.
+
+Write-back is order-independent:
+- Apply writes the identical zh-TW value into the `zh-tw` field of every
+  occurrence. It never touches another language and never adds or removes a
+  language field.
+- A unit that would insert or remove `zh-tw` is rejected.
+- The edit for the effective occurrence is the action's edit. An edit to
+  another occurrence whose zh-TW differs has operation `NORMALIZE_DUPLICATE`
+  and that occurrence's unit ID. Such a duplicate normalisation also follows
+  a `NONE` or preserved action. For example, OLD `font_type_tooltip` has a
+  dead occurrence with other zh-TW, which is overwritten to match the
+  effective one.
+- The receipt rebuilds the same plan. OUTPUT replay requires every occurrence
+  to carry the identical `zh-tw` text
+  (`execution_survival_failed:duplicate_zh_tw_differs:<key>`), and the merged
+  OUTPUT units must match NEW's unit IDs.
+
 Numeric values use `%.17g`. An operation whose table semantics cannot be
 reproduced by the write recorder blocks the proof.
 
@@ -688,7 +745,8 @@ both rows or in neither, with equal values. Such a `zh-cn` value is never a tran
 When that reason is resolved, the coverage reports an empty `unprovenFields`,
 which drives the structured blockers, and keeps the gaps for audit under
 `executionResolvedUnprovenFields`.
-`duplicate_static_key` is never resolved by execution evidence. The workset
+`duplicate_static_key` is resolved only under the duplicate constructor key
+rule; every other duplicate stays blocked. The workset
 records each side's driver SHA-256, output SHA-256, integrity evidence,
 `gameSource` dependency record, and resolved reasons under
 `old.coverage.executionProof` and `new.coverage.executionProof`.

@@ -1862,13 +1862,35 @@ function Read-LuaTable {
         if ($Tokens[$field.valueStartIndex].text -ceq '{') { $null = $tableValueKeys.Add($field.key) }
     }
     if ($null -ne $SourceGaps) {
+        $evidencedDuplicates = [Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
         foreach ($duplicate in $duplicateFields) {
             if ($isLocalizationUnit -and $duplicate.key -cne 'zh-tw' -and -not $tableValueKeys.Contains($duplicate.key)) { continue }
-            $SourceGaps.Add([ordered]@{
+            $gap = [ordered]@{
                 key = $duplicate.key; containerPath = $tablePath; reason = 'duplicate_static_key'
                 keyPath = Join-LuaContainerPath $tablePath $duplicate.key
                 startByte = ConvertTo-Utf8ByteOffset $Text $Tokens[$duplicate.fieldStartIndex].start $BomLength
-            })
+            }
+            # Duplicate constructor keys: record, once per key of this constructor,
+            # every occurrence's key form and value table. Document assembly moves
+            # this evidence out of the gap; the execution host decides whether the
+            # duplicate is a proven runtime-observed unit (see Get-ExecutionRows).
+            if ($evidencedDuplicates.Add($duplicate.key)) {
+                $gap.duplicateOccurrences = @(foreach ($occurrence in $fields) {
+                    if ($occurrence.key -cne $duplicate.key) { continue }
+                    $start = [int]$occurrence.fieldStartIndex
+                    $valueStart = [int]$occurrence.valueStartIndex
+                    $constantKey = ($Tokens[$start].type -ceq 'identifier' -and $valueStart -eq ($start + 2)) -or
+                        ($Tokens[$start].text -ceq '[' -and $Tokens[$start + 1].type -ceq 'string' -and
+                            $Tokens[$start + 2].text -ceq ']' -and $valueStart -eq ($start + 4))
+                    $tableOpenByte = $null
+                    if ($Tokens[$valueStart].text -ceq '{' -and
+                        (Get-MatchingTokenIndex -Tokens $Tokens -StartIndex $valueStart -Open '{' -Close '}') -eq [int]$occurrence.valueEndIndex) {
+                        $tableOpenByte = ConvertTo-Utf8ByteOffset $Text $Tokens[$valueStart].start $BomLength
+                    }
+                    [ordered]@{ constantKey = [bool]$constantKey; tableOpenByte = $tableOpenByte }
+                })
+            }
+            $SourceGaps.Add($gap)
         }
         if (-not $isLocalizationUnit -and $AssignedKey -and (@($fields | Where-Object { [string]::Equals($_.key, 'zh-cn') }).Count -gt 0 -or
             ($fields.Count -eq 0 -and ($OpenIndex + 1) -lt $closeIndex -and $Tokens[$OpenIndex + 1].type -ceq 'string'))) {
@@ -4461,6 +4483,13 @@ function Get-LuaLocalizationDocument {
         }
         [string[]]$keyPaths = @([Collections.Generic.HashSet[string]]::new([string[]]$context.keyPaths, [StringComparer]::Ordinal))
         [Array]::Sort($keyPaths, [StringComparer]::Ordinal)
+        $duplicateKeyEvidence = [Collections.Generic.List[object]]::new()
+        foreach ($gap in $context.sourceGaps) {
+            if (-not $gap.Contains('duplicateOccurrences')) { continue }
+            $duplicateKeyEvidence.Add([ordered]@{ containerPath = $gap.containerPath; key = $gap.key; occurrences = @($gap.duplicateOccurrences) })
+            $gap.Remove('duplicateOccurrences')
+        }
+        if ($duplicateKeyEvidence.Count) { $document.duplicateKeyEvidence = @($duplicateKeyEvidence) }
         $document.sourceInventory = [ordered]@{
             keyPaths = @($keyPaths)
             languageFieldsOutsideUnits = @($uncovered); methods = $methods; unprovenFields = @($context.sourceGaps)

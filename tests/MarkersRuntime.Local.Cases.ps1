@@ -200,4 +200,30 @@ Describe 'Markers runtime rules' -Tag 'RuntimeWorkset' {
             Get-RunFailure $run | Should -BeLike $Failure
         }
     }
+    # Scenario: Given constant-key duplicates in one table constructor, When the pinned LuaJIT runs them, Then the later table is the observed row and the audit run reports the duplicate path.
+    # Purpose: the effective source of a duplicate constructor key is the value observed under the receipt-verified LuaJIT; any other duplicate write still collides.
+    It 'RuntimeT7471_duplicate constructor keys <Name>' -ForEach @(
+        @{Name='differing tables'; Body='return { a = { en = "A1", ["zh-tw"] = "甲1" }, b = { en = "B" }, a = { en = "A2", ["zh-tw"] = "甲2" } }'; Row='{"en":"A2","zh-tw":"甲2"}'; Construction='{"en":"A2","zh-tw":"甲2"}'; Duplicates='return/a'; Failure=$null}
+        @{Name='later adds a language'; Body='return { a = { en = "A", ["zh-tw"] = "甲" }, a = { en = "A", fr = "F", ["zh-tw"] = "甲" } }'; Row='{"en":"A","fr":"F","zh-tw":"甲"}'; Construction='{"en":"A","zh-tw":"甲"}'; Duplicates='return/a'; Failure=$null}
+        @{Name='identical tables'; Body='return { a = { en = "A", ["zh-tw"] = "甲" }, a = { en = "A", ["zh-tw"] = "甲" } }'; Row='{"en":"A","zh-tw":"甲"}'; Construction='{"en":"A","zh-tw":"甲"}'; Duplicates='return/a'; Failure=$null}
+        @{Name='nested container'; Body='return { g = { a = { en = "A1" }, a = { en = "A2" } } }'; Row=$null; Construction=$null; Duplicates='return/g.a'; Failure=$null; RowKey='return/g.a'; NestedRow='{"en":"A2"}'}
+        @{Name='duplicate language string'; Body='return { a = { en = "A1", en = "A2" } }'; Failure='execution_key_collision:return/a.en'}
+        @{Name='table value in a language row'; Body='return { a = { en = "A", t = {}, t = {} } }'; Failure='execution_key_collision:*'}
+        @{Name='assignment after the constructor'; Body='local t = { a = { en = "A1" } }; t.a = { en = "A2" }; return t'; Failure='execution_key_collision:return/.a'}
+    ) {
+        $run = Invoke-LuaLocalizationExecution -Bytes ([Text.Encoding]::UTF8.GetBytes($Body)) -LuaJitPath $LuaJitPath -LuaJitReceiptPath $LuaJitReceiptPath
+        if ($null -eq $Failure) {
+            Get-RunFailure $run | Should -BeExactly ''
+            (@($run.output.constructorDuplicates) -join ',') | Should -BeExactly $Duplicates
+            if ($NestedRow) {
+                ($run.output.units[$RowKey] | ConvertTo-Json -Compress) | Should -BeExactly $NestedRow
+            } else {
+                ($run.output.units['return/a'] | ConvertTo-Json -Compress) | Should -BeExactly $Row
+                ($run.output.constructionUnits['return/a'] | ConvertTo-Json -Compress) | Should -BeExactly $Construction
+            }
+        } else {
+            $run.succeeded | Should -BeFalse
+            Get-RunFailure $run | Should -BeLike $Failure
+        }
+    }
 }

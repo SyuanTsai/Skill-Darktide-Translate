@@ -163,6 +163,55 @@ function Assert-ExecutionSettingRows($Document, $Rows, $Construction) {
     }
 }
 
+function Get-ExecutionRowKey([string] $ContainerPath, [string] $Key) {
+    $section = if ($ContainerPath -ceq 'global' -or $ContainerPath.StartsWith('global.')) { 'global' } else { 'return' }
+    $root = if ($section -ceq 'global') { 'global' } else { '$' }
+    $section + '/' + ($ContainerPath.Substring($root.Length) + '.' + $Key).TrimStart('.')
+}
+
+# Duplicate constructor keys. The pinned LuaJIT resolves a constant-key
+# duplicate in one table constructor deterministically (the later table
+# replaces the earlier one, as in the audit run's sequential writes, and the
+# raw and audit rows are compared). Such a key is one unit only when the
+# scanner proves every occurrence (constant string key, one table-constructor
+# value, a unit with a zh-tw slot, all in that constructor) and the audit run
+# reports the duplicate; every other reported duplicate fails closed.
+function Get-ExecutionDuplicateGroups($Document, $Run) {
+    $reported = [Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
+    if ($Run.output.Contains('constructorDuplicates')) {
+        foreach ($path in @($Run.output.constructorDuplicates)) { $null = $reported.Add([string]$path) }
+    }
+    $groups = [Collections.Generic.Dictionary[string,object]]::new([StringComparer]::Ordinal)
+    $evidence = if ($Document.Contains('duplicateKeyEvidence')) { @($Document.duplicateKeyEvidence) } else { @() }
+    foreach ($item in $evidence) {
+        $rowKey = Get-ExecutionRowKey ([string]$item.containerPath) ([string]$item.key)
+        if (-not $reported.Contains($rowKey) -or $groups.ContainsKey($rowKey)) { continue }
+        $occurrences = @($item.occurrences)
+        $units = @($Document.units | Where-Object {
+            [string]$_.containerPath -ceq [string]$item.containerPath -and [string]$_.key -ceq [string]$item.key
+        } | Sort-Object { [int]$_.occurrence })
+        $offsets = [Collections.Generic.HashSet[long]]::new()
+        $proven = $occurrences.Count -ge 2 -and $units.Count -eq $occurrences.Count
+        foreach ($occurrence in $occurrences) {
+            if (-not $occurrence.constantKey -or $null -eq $occurrence.tableOpenByte -or
+                -not $offsets.Add([long]$occurrence.tableOpenByte)) { $proven = $false }
+        }
+        foreach ($unit in $units) {
+            if ($unit.blockedReason -or $null -eq $unit.sourceExpression -or $null -eq $unit.zhTwExpression -or
+                $null -eq $unit.tableOpenByte -or -not $offsets.Contains([long]$unit.tableOpenByte)) { $proven = $false }
+        }
+        if (-not $proven) { continue }
+        $groups.Add($rowKey, [ordered]@{
+            rowKey = $rowKey; containerPath = [string]$item.containerPath; key = [string]$item.key
+            unitIds = @($units | ForEach-Object { [string]$_.unitId }); effectiveUnitId = $null
+        })
+    }
+    foreach ($path in @($reported | Sort-Object -CaseSensitive)) {
+        if (-not $groups.ContainsKey($path)) { throw "execution_key_collision:$path" }
+    }
+    $groups
+}
+
 function Get-ExecutionRows($Document, $Run, [string] $Locale) {
     $rows = [Collections.Generic.Dictionary[string,object]]::new([StringComparer]::Ordinal)
     foreach ($section in @($Run.output.units, $Run.output.globalStrings)) {
@@ -178,11 +227,11 @@ function Get-ExecutionRows($Document, $Run, [string] $Locale) {
     $byId = [Collections.Generic.Dictionary[string,object]]::new([StringComparer]::Ordinal)
     $constructionById = [Collections.Generic.Dictionary[string,object]]::new([StringComparer]::Ordinal)
     $located = [Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
+    $duplicateGroups = Get-ExecutionDuplicateGroups $Document $Run
+    $duplicateMatches = [Collections.Generic.Dictionary[string,object]]::new([StringComparer]::Ordinal)
     foreach ($unit in $Document.units) {
-        $section = if ($unit.containerPath -ceq 'global' -or $unit.containerPath.StartsWith('global.')) { 'global' } else { 'return' }
-        $root = if ($section -ceq 'global') { 'global' } else { '$' }
-        $path = ($unit.containerPath.Substring($root.Length) + '.' + $unit.key).TrimStart('.')
-        $key = $section + '/' + $path
+        $key = Get-ExecutionRowKey ([string]$unit.containerPath) ([string]$unit.key)
+        $group = if ($duplicateGroups.ContainsKey($key)) { $duplicateGroups[$key] } else { $null }
         if (-not $rows.ContainsKey($key)) {
             # A syntactically unresolved dynamic assignment has no static source
             # location. In pinned game-source mode, its actual emitted rows are
@@ -191,7 +240,7 @@ function Get-ExecutionRows($Document, $Run, [string] $Locale) {
                     'unsupported_generated_localization_key','localization_accumulator_reference_unproven')) { continue }
             throw "execution_missing_static_unit:$key"
         }
-        if (-not $located.Add($key)) { throw "execution_key_collision:$key" }
+        if (-not $located.Add($key) -and $null -eq $group) { throw "execution_key_collision:$key" }
         $row = $rows[$key]
         if (-not $row.ContainsKey('en')) { throw "execution_missing_static_unit:$key" }
         $constructionRow = if ($construction.ContainsKey($key)) { $construction[$key] } else { $null }
@@ -199,6 +248,9 @@ function Get-ExecutionRows($Document, $Run, [string] $Locale) {
             ($null -ne $constructionRow -and $constructionRow.ContainsKey('zh-tw') -and $constructionRow['zh-tw'] -is [Collections.IDictionary])
         $comparisonRow = if ($gameSourceMode -or $symbolicZhTw) { $constructionRow } else { $row }
         if ($gameSourceMode -and $generatedWrites.Contains($key)) { throw "execution_unit_without_static_location:$key" }
+        # A duplicate occurrence that does not match the observed row is a
+        # replaced (dead) constructor entry, not a mismatch by itself.
+        try {
         foreach ($language in @('en','zh-tw')) {
             $staticRow = if ($language -ceq 'en' -and -not $gameSourceMode) { $row } else { $comparisonRow }
             $expression = if ($language -ceq 'en') { $unit.sourceExpression } else { $unit.zhTwExpression }
@@ -235,8 +287,28 @@ function Get-ExecutionRows($Document, $Run, [string] $Locale) {
                 throw "execution_static_mismatch:$key"
             }
         }
+        } catch {
+            if ($null -ne $group -and ([string]$_.Exception.Message).StartsWith('execution_static_mismatch:', [StringComparison]::Ordinal)) { continue }
+            throw
+        }
+        if ($null -ne $group) {
+            # Occurrences are visited in source order; the last matching one is
+            # the effective unit, as the later table replaces the earlier one.
+            if (-not $duplicateMatches.ContainsKey($key) -or [int]$unit.occurrence -gt [int]$duplicateMatches[$key].occurrence) {
+                $duplicateMatches[$key] = [ordered]@{ unitId = [string]$unit.unitId; occurrence = [int]$unit.occurrence; row = $row; construction = $comparisonRow }
+            }
+            continue
+        }
         $byId.Add($unit.unitId, $row)
         $constructionById.Add($unit.unitId, $comparisonRow)
+    }
+    foreach ($key in @($duplicateGroups.Keys | Sort-Object -CaseSensitive)) {
+        # The observed value must equal one of the static occurrences exactly.
+        if (-not $duplicateMatches.ContainsKey($key)) { throw "execution_static_mismatch:$key" }
+        $match = $duplicateMatches[$key]
+        $duplicateGroups[$key].effectiveUnitId = $match.unitId
+        $byId.Add($match.unitId, $match.row)
+        $constructionById.Add($match.unitId, $match.construction)
     }
     $generated = [Collections.Generic.Dictionary[string,object]]::new([StringComparer]::Ordinal)
     $passthrough = [ordered]@{}
@@ -254,7 +326,49 @@ function Get-ExecutionRows($Document, $Run, [string] $Locale) {
     }
     Assert-ExecutionSettingRows $Document $rows $construction
     [ordered]@{ rows=$rows; byId=$byId; constructionById=$constructionById; generated=$generated; generatedWrites=$generatedWrites
-        passthrough=$passthrough; gameSource=$Run.output.gameSource }
+        passthrough=$passthrough; gameSource=$Run.output.gameSource; duplicateGroups=@($duplicateGroups.Values) }
+}
+
+# Keep one unit per proven duplicate key: the effective (observed) occurrence,
+# carrying every occurrence's zh-tw slot for write-back. OUTPUT must carry the
+# identical zh-tw in every occurrence.
+function Merge-ExecutionDuplicateUnits($Document, [object[]] $Groups, [switch] $RequireUniformZhTw) {
+    if (@($Groups).Count -eq 0) { return }
+    $byId = [Collections.Generic.Dictionary[string,object]]::new([StringComparer]::Ordinal)
+    foreach ($unit in $Document.units) { $byId[[string]$unit.unitId] = $unit }
+    $drop = [Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
+    $records = [Collections.Generic.List[object]]::new()
+    foreach ($group in @($Groups | Sort-Object { [string]$_.rowKey } -CaseSensitive)) {
+        $occurrences = @($group.unitIds | ForEach-Object { $byId[[string]$_] })
+        if ($RequireUniformZhTw) {
+            foreach ($occurrence in $occurrences) {
+                if (-not [string]::Equals([string]$occurrence.zhTwExpression.raw, [string]$occurrences[0].zhTwExpression.raw, [StringComparison]::Ordinal)) {
+                    throw "execution_survival_failed:duplicate_zh_tw_differs:$($group.key)"
+                }
+            }
+        }
+        $effective = $byId[[string]$group.effectiveUnitId]
+        $effective.duplicateOccurrences = @(foreach ($occurrence in $occurrences) {
+            [ordered]@{ unitId = [string]$occurrence.unitId; occurrence = [int]$occurrence.occurrence
+                tableOpenByte = $occurrence.tableOpenByte; zhTwExpression = $occurrence.zhTwExpression }
+        })
+        foreach ($occurrence in $occurrences) {
+            if ([string]$occurrence.unitId -cne [string]$effective.unitId) { $null = $drop.Add([string]$occurrence.unitId) }
+        }
+        $records.Add([ordered]@{ rowKey = $group.rowKey; containerPath = $group.containerPath; key = $group.key
+            unitIds = @($group.unitIds); effectiveUnitId = $group.effectiveUnitId })
+    }
+    $Document.units = @($Document.units | Where-Object { -not $drop.Contains([string]$_.unitId) })
+    $Document.executionDuplicateGroups = @($records)
+}
+
+# Scanner gaps that remain after execution proved duplicate constructor keys.
+function Get-ExecutionUnresolvedGaps($Document) {
+    $gaps = @($Document.sourceInventory.unprovenFields)
+    if (-not $Document.Contains('executionDuplicateGroups')) { return $gaps }
+    $proven = [Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
+    foreach ($group in @($Document.executionDuplicateGroups)) { $null = $proven.Add([string]$group.containerPath + [char]0 + [string]$group.key) }
+    @($gaps | Where-Object { -not ([string]$_.reason -ceq 'duplicate_static_key' -and $proven.Contains([string]$_.containerPath + [char]0 + [string]$_.key)) })
 }
 
 function Get-ExecutionVisibleKey([string] $Path) {
@@ -502,7 +616,7 @@ function Test-ExecutionAccumulatorStatementObserved($Document, [byte[]] $Bytes, 
 # constructor recorder captures only en and zh-tw; each of those must be present
 # in both rows or neither, with equal values (postprocessing changed nothing).
 function Test-ExecutionUnprovenFieldsObserved($Document, $Run) {
-    $gaps = @($Document.sourceInventory.unprovenFields)
+    $gaps = @(Get-ExecutionUnresolvedGaps $Document)
     if ($gaps.Count -eq 0) { return $false }
     $locales = @('en', 'zh-cn', 'zh-tw')
     foreach ($gap in $gaps) {
@@ -785,6 +899,11 @@ function Set-LocalizationExecutionPair {
     }
     # Dynamic registration has no authorized writeback span, even for an empty table.
     if ($Old['unlocatedGlobalRegistration'] -or $New['unlocatedGlobalRegistration']) { return }
+    if (@($evidence | Where-Object { @($_.rows.duplicateGroups).Count -gt 0 }).Count -gt 0) {
+        foreach ($item in $evidence) { Merge-ExecutionDuplicateUnits $item.document @($item.rows.duplicateGroups) }
+        $evidence[0].coverage = Get-LocalizationSourceCoverage $Old $DynamicList
+        $evidence[1].coverage = Get-LocalizationSourceCoverage $New $DynamicList $Old
+    }
     foreach ($item in $evidence) {
         $resolved = Get-ExecutionResolvedReasons $item.document $item.coverage $item.bytes $item.run $generatedPairVerified $item.environment
         $item.document.executionProof = [ordered]@{
@@ -793,6 +912,7 @@ function Set-LocalizationExecutionPair {
         }
         if ($null -ne $item.environment) { $item.document.executionProof.hostEnvironment = $item.environment }
         if (@($item.loadedSideloads).Count -gt 0) { $item.document.executionProof.sideloads = @($item.loadedSideloads) }
+        if ($item.document.Contains('executionDuplicateGroups')) { $item.document.executionProof.duplicateGroups = @($item.document.executionDuplicateGroups) }
         $item.document.executionRows = $item.rows.byId
         $item.document.executionConstructionRows = $item.rows.constructionById
         $item.document.executionGeneratedRows = $item.rows.generated
@@ -867,6 +987,8 @@ function Assert-LocalizationExecutionOutput {
         }
         throw ('execution_survival_failed:' + $failure)
     }
+    # The merged OUTPUT units are then matched to NEW's units by ID below.
+    Merge-ExecutionDuplicateUnits $Output @($rows.duplicateGroups) -RequireUniformZhTw
     $oldUnits = [Collections.Generic.Dictionary[string,object]]::new([StringComparer]::Ordinal)
     foreach ($unit in $Old.units) { $oldUnits.Add([string]$unit.unitId, $unit) }
     $outputUnits = [Collections.Generic.Dictionary[string,object]]::new([StringComparer]::Ordinal)
@@ -974,6 +1096,7 @@ function Assert-LocalizationExecutionOutput {
     }
     $Output.executionProof = [ordered]@{ outputSha256=$run.outputSha256; driverSha256=$run.driverSha256
         gameSource=$run.gameSource; resolvedReasons=$resolved }
+    if ($Output.Contains('executionDuplicateGroups')) { $Output.executionProof.duplicateGroups = @($Output.executionDuplicateGroups) }
     if ($null -ne $environment) { $Output.executionProof.hostEnvironment = $environment }
     $loaded = @(if ($run.succeeded) { Get-LocalizationExecutionLoadedSideloads $run $sideloads })
     $newLoaded = if ($New.executionProof.Contains('sideloads')) { @($New.executionProof.sideloads) } else { @() }
@@ -1114,7 +1237,8 @@ function Get-LocalizationSourceCoverage {
     }
     if ($blocked.Count) { $reasons.Add('unproven_localization_units: ' + (($blocked | ForEach-Object { $_.key + ' (' + $_.reason + ')' }) -join '; ')) }
     if ($uncovered.Count) { $reasons.Add('uncovered_language_fields') }
-    if ($Document.sourceInventory.unprovenFields.Count) { $reasons.Add('unproven_source_fields: ' + (($Document.sourceInventory.unprovenFields | ForEach-Object { $_.key + ' (' + $_.reason + ')' }) -join ', ')) }
+    $unresolvedGaps = @(Get-ExecutionUnresolvedGaps $Document)
+    if ($unresolvedGaps.Count) { $reasons.Add('unproven_source_fields: ' + (($unresolvedGaps | ForEach-Object { $_.key + ' (' + $_.reason + ')' }) -join ', ')) }
     if ($Document.units.Count -eq 0 -and -not $Document.isIoDofileOnlyLoader) { $reasons.Add('no_proven_localization_units') }
     if ($null -ne $PreviousDocument) {
         if (($PreviousDocument.hasOpaqueCalls -or $Document.hasOpaqueCalls) -and
@@ -1152,6 +1276,13 @@ function Get-LocalizationSourceCoverage {
         }
     }
     $unprovenFields = $Document.sourceInventory.unprovenFields
+    $resolvedDuplicateFields = $null
+    if ($Document.Contains('executionDuplicateGroups')) {
+        # Proven duplicate constructor keys are resolved by execution evidence;
+        # keep their gaps for audit only.
+        $resolvedDuplicateFields = @($unprovenFields | Where-Object { $unresolvedGaps -notcontains $_ })
+        $unprovenFields = $unresolvedGaps
+    }
     $resolvedUnprovenFields = $null
     if ($Document.Contains('executionProof')) {
         foreach ($reason in $Document.executionProof.resolvedReasons) {
@@ -1183,6 +1314,7 @@ function Get-LocalizationSourceCoverage {
         blockedReasons = @($reasons)
     }
     if ($null -ne $resolvedUnprovenFields) { $coverage.executionResolvedUnprovenFields = $resolvedUnprovenFields }
+    if ($null -ne $resolvedDuplicateFields) { $coverage.executionResolvedDuplicateFields = $resolvedDuplicateFields }
     if ($Document.Contains('executionFailure')) { $coverage.executionFailure = $Document.executionFailure }
     if ($Document.Contains('executionProof')) { $coverage.executionProof = $Document.executionProof }
     if ($dynamic -and $null -ne $DynamicList) { $coverage.moodListProvenance = 'caller-supplied, not runtime-bound' }

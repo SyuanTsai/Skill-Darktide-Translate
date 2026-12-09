@@ -48,6 +48,11 @@ end; registerInternalFunction(quote)
 -- live at chunk level (the driver runs once per process).
 -- Setting IDs read through the rule 4 templates; output as a sorted multiset.
 local settingReads = {}
+-- Constant-key duplicates inside one table constructor whose values are both
+-- tables (audit run only). The host accepts a reported path only for a
+-- scanner-proven duplicate unit and otherwise fails closed.
+local constructorDuplicates = setmetatable({}, {__mode="k"})
+local constructorDuplicatePaths = {}
 local function quotedSorted(list)
     local out = {}
     for i, v in ipairs(list) do out[i] = v end
@@ -639,6 +644,12 @@ local function run()
         if getmetatable(t) ~= nil then fail("execution_unsupported_value", path) end
         local langs = {}
         local leaf = rawget(t, "en") ~= nil or rawget(t, "zh-tw") ~= nil
+        if constructorDuplicates[t] then
+            if leaf then fail("execution_key_collision", path) end
+            for k in next, constructorDuplicates[t] do
+                constructorDuplicatePaths[#constructorDuplicatePaths + 1] = path .. (depth == 0 and "" or ".") .. k
+            end
+        end
         for k, v in next, t do
             local numeric = type(k) == "number" and not leaf
             if numeric then k = "[" .. string.format("%.17g", k) .. "]"
@@ -1837,7 +1848,12 @@ local function run()
                 initialValues[t] and initialValues[t][k] ~= nil then
                 fail("execution_unit_without_static_location", tostring(k))
             end
-            if seen[k] and not same(rawget(t, k), v) then
+            if constructor and seen[k] and type(k) == "string" and type(v) == "table" and type(rawget(t, k)) == "table" then
+                -- The later table replaces the earlier one, as in the raw run;
+                -- the host compares both runs' rows.
+                constructorDuplicates[t] = constructorDuplicates[t] or {}
+                constructorDuplicates[t][k] = true
+            elseif seen[k] and not same(rawget(t, k), v) then
                 local original = initialValues[t] and initialValues[t][k]
                 local constructorValues = initialValues[t]
                 local isLocalizationRow = constructorValues and
@@ -2170,7 +2186,8 @@ local function run()
     local generatedJson = {}
     for _, path in ipairs(generatedPaths) do generatedJson[#generatedJson + 1] = quote(path) end
     local result = '{"calls":[' .. table.concat(calls, ",") .. '],"constructionGlobalStrings":' .. object(constructionGlobals) ..
-        ',"constructionUnits":' .. object(constructionUnits) .. ',"gameSource":{"commit":' .. quote(gameSourceCommit) .. ',"files":[' ..
+        ',"constructionUnits":' .. object(constructionUnits) .. ',"constructorDuplicates":[' .. quotedSorted(constructorDuplicatePaths) ..
+        '],"gameSource":{"commit":' .. quote(gameSourceCommit) .. ',"files":[' ..
         table.concat(loadedGameFiles, ",") .. ']},"generatedKeyWrites":[' .. table.concat(generatedJson, ",") .. '],"globalStrings":' .. object(globals) ..
         ',"loadedSideloads":[' .. table.concat(loadedSideloads, ",") .. '],"settingReads":[' .. quotedSorted(settingReads) .. '],"symbolCount":' .. tostring(symbolCount) ..
         ',"units":' .. object(units) .. '}'
