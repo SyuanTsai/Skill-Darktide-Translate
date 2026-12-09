@@ -674,8 +674,11 @@ of the records is not compared; no row value depends on it.
 The other worlds are covered by key-set proofs. In addition, for `apply_colours`
 every top-level row whose key contains `colour` but not
 `colour_R`/`colour_G`/`colour_B` must hold only plain strings in both its
-construction and final rows, and its final languages must be construction
-languages. Otherwise the run raises `execution_setting_row_unproven:<key>`.
+construction and final rows. A final `en` or `zh-tw` must also be in the
+construction row. The driver records construction values only for `en` and
+`zh-tw`, so another final language (such as `ru` in Markers
+`ammo_crate_border_colour`) is checked only as a plain string. Otherwise the
+run raises `execution_setting_row_unproven:<key>`.
 - For `apply_colours`, the template proof shows that a set setting never
   changes the key set. It also shows that the colour decoration wraps the
   construction text with its `{#…}` markup removed.

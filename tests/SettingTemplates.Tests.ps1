@@ -148,6 +148,8 @@ Describe 'Markers settings templates (rule 4, static and host)' {
         @{Name='symbolic zh-tw'; Key='return/marker_colour'; Final='{"en":"C","zh-tw":{"$sym":"{}"}}'; Construction='{"en":"C","zh-tw":"色"}'; Ok=$false}
         @{Name='symbolic construction'; Key='return/marker_colour'; Final='{"en":"C"}'; Construction='{"en":{"$sym":"{}"}}'; Ok=$false}
         @{Name='construction lacks a final language'; Key='return/marker_colour'; Final='{"en":"C","zh-tw":"色"}'; Construction='{"en":"C"}'; Ok=$false}
+        @{Name='other final language not in the en/zh-tw construction row'; Key='return/marker_colour'; Final='{"en":"C","ru":"Ц","zh-tw":"色"}'; Construction='{"en":"C","zh-tw":"色"}'; Ok=$true}
+        @{Name='other final language symbolic'; Key='return/marker_colour'; Final='{"en":"C","ru":{"$sym":"{}"},"zh-tw":"色"}'; Construction='{"en":"C","zh-tw":"色"}'; Ok=$false}
     ) {
         $finalRows = [Collections.Generic.Dictionary[string,object]]::new([StringComparer]::Ordinal)
         $finalRows[$Key] = ConvertFrom-Json -AsHashtable $Final

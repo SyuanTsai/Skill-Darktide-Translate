@@ -144,8 +144,14 @@ function Assert-ExecutionSettingRows($Document, $Rows, $Construction) {
             $final = $Rows[$key]
             $initial = if ($Construction.ContainsKey($key)) { $Construction[$key] }
             if ($final -isnot [Collections.IDictionary] -or $initial -isnot [Collections.IDictionary]) { throw "execution_setting_row_unproven:$name" }
+            # The driver records construction values only for en and zh-tw, so
+            # only those languages are checked against the construction row;
+            # every other final language must still be a plain string.
             foreach ($language in $final.Keys) {
-                if (-not (Test-LocalizationExecutionMapContains $initial ([string]$language)) -or $final[$language] -isnot [string]) { throw "execution_setting_row_unproven:$name" }
+                if ($final[$language] -isnot [string] -or
+                    ([string]$language -cin @('en', 'zh-tw') -and -not (Test-LocalizationExecutionMapContains $initial ([string]$language)))) {
+                    throw "execution_setting_row_unproven:$name"
+                }
             }
             foreach ($language in $initial.Keys) {
                 if ($initial[$language] -isnot [string]) { throw "execution_setting_row_unproven:$name" }
