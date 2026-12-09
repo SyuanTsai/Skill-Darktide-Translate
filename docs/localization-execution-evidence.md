@@ -492,9 +492,10 @@ document with a sidecar shape must have that sidecar bound as absent.
 `unproven_source_fields` is resolved only when every recorded gap has reason
 `unproven_source_field` and is either a located unit table (an identifier key
 under the returned table) or its `zh-cn` field. The unit's final and
-constructor execution rows must both exist with the same size, hold only `en`,
-`zh-cn` and `zh-tw`, contain the gap's field, and have supported, unchanged
-values. Such a `zh-cn` value is never a translation unit and is never written.
+constructor execution rows must both exist. The final row must hold only `en`,
+`zh-cn` and `zh-tw` with supported values and contain the gap's field. The
+constructor recorder captures only `en` and `zh-tw`; each must be present in
+both rows or in neither, with equal values. Such a `zh-cn` value is never a translation unit and is never written.
 When that reason is resolved, the coverage reports an empty `unprovenFields`,
 which drives the structured blockers, and keeps the gaps for audit under
 `executionResolvedUnprovenFields`.

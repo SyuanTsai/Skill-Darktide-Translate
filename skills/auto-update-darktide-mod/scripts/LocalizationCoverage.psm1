@@ -398,9 +398,10 @@ function Test-ExecutionAccumulatorStatementObserved($Document) {
 }
 
 # Each unproven source field must be a located unit table, or a non-translated
-# recognized locale field (zh-cn) inside it, whose execution row was observed:
-# final and constructor rows exist, hold only recognized locale keys and
-# supported values, include the field, and postprocessing changed nothing.
+# zh-cn field inside it, whose execution row was observed. The final row holds
+# only en, zh-cn and zh-tw with supported values and includes the field. The
+# constructor recorder captures only en and zh-tw; each of those must be present
+# in both rows or neither, with equal values (postprocessing changed nothing).
 function Test-ExecutionUnprovenFieldsObserved($Document, $Run) {
     $gaps = @($Document.sourceInventory.unprovenFields)
     if ($gaps.Count -eq 0) { return $false }
@@ -420,12 +421,16 @@ function Test-ExecutionUnprovenFieldsObserved($Document, $Run) {
         if (-not (Test-LocalizationExecutionMapContains $Run.output.units $rowKey) -or
             -not (Test-LocalizationExecutionMapContains $Run.output.constructionUnits $rowKey)) { return $false }
         $final = $Run.output.units[$rowKey]; $construction = $Run.output.constructionUnits[$rowKey]
-        if ($null -eq $final -or $null -eq $construction -or $final.Count -ne $construction.Count) { return $false }
-        if ($null -ne $field -and -not (Test-LocalizationExecutionMapContains $construction $field)) { return $false }
-        foreach ($language in @($construction.Keys)) {
-            if ([string]$language -cnotin $locales -or -not (Test-LocalizationExecutionMapContains $final $language) -or
-                -not (Test-LocalizationExecutionSupportedValue $construction[$language]) -or
-                -not (Test-LocalizationExecutionValueEqual $construction[$language] $final[$language])) { return $false }
+        if ($null -eq $final -or $null -eq $construction) { return $false }
+        if ($null -ne $field -and -not (Test-LocalizationExecutionMapContains $final $field)) { return $false }
+        foreach ($language in @($final.Keys)) {
+            if ([string]$language -cnotin $locales -or -not (Test-LocalizationExecutionSupportedValue $final[$language])) { return $false }
+        }
+        foreach ($language in @($construction.Keys)) { if ([string]$language -cnotin @('en', 'zh-tw')) { return $false } }
+        foreach ($language in @('en', 'zh-tw')) {
+            $inFinal = Test-LocalizationExecutionMapContains $final $language
+            if ($inFinal -ne (Test-LocalizationExecutionMapContains $construction $language)) { return $false }
+            if ($inFinal -and -not (Test-LocalizationExecutionValueEqual $construction[$language] $final[$language])) { return $false }
         }
     }
     $true

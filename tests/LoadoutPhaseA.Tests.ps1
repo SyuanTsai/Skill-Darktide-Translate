@@ -486,7 +486,10 @@ Describe 'Loadout Phase A：靜態單元層（無 runtime 證明）' {
         @{Name='語系欄位缺口為zh-tw'; Change='zh-tw-gap'; Pass=$false}
         @{Name='最終值不同於建構值'; Change='postprocessed'; Pass=$false}
         @{Name='不支援的值'; Change='unsupported'; Pass=$false}
-        @{Name='建構列缺語系欄位'; Change='missing-construction'; Pass=$false}
+        @{Name='最終列缺語系欄位'; Change='missing-final-field'; Pass=$false}
+        @{Name='建構列含zh-cn'; Change='construction-zh-cn'; Pass=$false}
+        @{Name='最終列新增zh-tw'; Change='zh-tw-added'; Pass=$false}
+        @{Name='最終列移除zh-tw'; Change='zh-tw-removed'; Pass=$false}
         @{Name='無執行列'; Change='no-row'; Pass=$false}
     ) {
         InModuleScope LocalizationCoverage -Parameters @{ Change = $Change; Pass = $Pass } {
@@ -502,11 +505,15 @@ Describe 'Loadout Phase A：靜態單元層（無 runtime 證明）' {
             $reason = 'unproven_source_fields: mod_description (unproven_source_field), mod_description.zh-cn (unproven_source_field)'
             $coverage = [ordered]@{ blockedReasons = @($reason); blockedUnits = @() }
             $final = @{ en = 'Notable'; 'zh-cn' = $symbol; 'zh-tw' = '特殊' }
-            $construction = @{ en = 'Notable'; 'zh-cn' = $symbol; 'zh-tw' = '特殊' }
-            if ($Change -ceq 'extra-field') { $final.note = 'x'; $construction.note = 'x' }
+            # 真實 driver 建構列只記錄 en 與 zh-tw（RuntimeT21）。
+            $construction = @{ en = 'Notable'; 'zh-tw' = '特殊' }
+            if ($Change -ceq 'extra-field') { $construction.note = 'x' }
             if ($Change -ceq 'postprocessed') { $final['zh-tw'] = '改' }
             if ($Change -ceq 'final-extra') { $final.note = 'x' }
-            if ($Change -ceq 'missing-construction') { $construction.Remove('zh-cn'); $final.Remove('zh-cn') }
+            if ($Change -ceq 'missing-final-field') { $final.Remove('zh-cn') }
+            if ($Change -ceq 'construction-zh-cn') { $construction['zh-cn'] = $symbol }
+            if ($Change -ceq 'zh-tw-added') { $construction.Remove('zh-tw') }
+            if ($Change -ceq 'zh-tw-removed') { $final.Remove('zh-tw') }
             $units = if ($Change -ceq 'no-row') { @{} } else { @{ 'return/mod_description' = $final } }
             $run = [ordered]@{ output = [ordered]@{ units = $units; constructionUnits = @{ 'return/mod_description' = $construction }
                 gameSource = [ordered]@{ files = @() }; loadedSideloads = @() } }
