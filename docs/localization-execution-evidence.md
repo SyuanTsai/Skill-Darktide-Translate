@@ -489,8 +489,13 @@ deterministic: engine globals, io and unbound side loads fail the run, so every
 its output was classified. Every loaded side load must be a host-bound
 non-localization member (its SHA-256 is recorded and re-verified), and a
 document with a sidecar shape must have that sidecar bound as absent.
-`unproven_source_fields` and `duplicate_static_key` are never resolved by
-execution evidence. The workset
+`unproven_source_fields` is resolved only when every recorded gap has reason
+`unproven_source_field` and is either a located unit table (an identifier key
+under the returned table) or its `zh-cn` field. The unit's final and
+constructor execution rows must both exist with the same size, hold only `en`,
+`zh-cn` and `zh-tw`, contain the gap's field, and have supported, unchanged
+values. Such a `zh-cn` value is never a translation unit and is never written.
+`duplicate_static_key` is never resolved by execution evidence. The workset
 records each side's driver SHA-256, output SHA-256, integrity evidence,
 `gameSource` dependency record, and resolved reasons under
 `old.coverage.executionProof` and `new.coverage.executionProof`.

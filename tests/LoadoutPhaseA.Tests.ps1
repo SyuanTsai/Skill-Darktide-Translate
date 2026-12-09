@@ -474,6 +474,46 @@ Describe 'Loadout Phase A：靜態單元層（無 runtime 證明）' {
             if ($Pass) { $resolved | Should -Be @('accumulator_statement_unproven: mod') } else { $resolved.Count | Should -Be 0 } # Then
         }
     }
+    # Scenario：Given 單元表與其語系欄位的未證明來源缺口，When 以受控執行計算可解除原因，Then 只在執行列完整覆蓋時解除。
+    # Purpose：unproven_source_fields 只對已定位單元表與其語系欄位解除；任一缺口或執行列不符都維持阻擋。
+    It 'UnitT87_未證明來源欄位 <Name>' -ForEach @(
+        @{Name='解除'; Change=$null; Pass=$true}
+        @{Name='缺口類型不符'; Change='computed-key'; Pass=$false}
+        @{Name='缺口不在單元'; Change='other-path'; Pass=$false}
+        @{Name='語系欄位缺口非語系鍵'; Change='non-locale-gap'; Pass=$false}
+        @{Name='執行列含非語系鍵'; Change='extra-field'; Pass=$false}
+        @{Name='最終列多出鍵'; Change='final-extra'; Pass=$false}
+        @{Name='語系欄位缺口為zh-tw'; Change='zh-tw-gap'; Pass=$false}
+        @{Name='最終值不同於建構值'; Change='postprocessed'; Pass=$false}
+        @{Name='不支援的值'; Change='unsupported'; Pass=$false}
+        @{Name='建構列缺語系欄位'; Change='missing-construction'; Pass=$false}
+        @{Name='無執行列'; Change='no-row'; Pass=$false}
+    ) {
+        InModuleScope LocalizationCoverage -Parameters @{ Change = $Change; Pass = $Pass } {
+            $call = @{ kind = 'call'; name = $(if ($Change -ceq 'unsupported') { 'Other' } else { 'Localize' }); args = @('loc_a') }
+            $symbol = @{ '$sym' = (@{ kind = 'concat'; parts = @('特别:', $call) } | ConvertTo-Json -Compress -Depth 10) }
+            $gapKey = if ($Change -ceq 'non-locale-gap') { 'note' } elseif ($Change -ceq 'zh-tw-gap') { 'zh-tw' } else { 'zh-cn' }
+            $tablePath = if ($Change -ceq 'other-path') { '$.other' } else { '$.mod_description' }
+            $gaps = @(
+                [ordered]@{ key = 'mod_description'; containerPath = '$'; reason = $(if ($Change -ceq 'computed-key') { 'unproven_computed_key' } else { 'unproven_source_field' }); keyPath = $tablePath }
+                [ordered]@{ key = $gapKey; containerPath = '$'; reason = 'unproven_source_field'; keyPath = '$.mod_description.' + $gapKey })
+            $document = [ordered]@{ units = @([ordered]@{ unitId = 'u1'; containerPath = '$'; key = 'mod_description' })
+                sourceInventory = [ordered]@{ unprovenFields = $gaps } }
+            $reason = 'unproven_source_fields: mod_description (unproven_source_field), mod_description.zh-cn (unproven_source_field)'
+            $coverage = [ordered]@{ blockedReasons = @($reason); blockedUnits = @() }
+            $final = @{ en = 'Notable'; 'zh-cn' = $symbol; 'zh-tw' = '特殊' }
+            $construction = @{ en = 'Notable'; 'zh-cn' = $symbol; 'zh-tw' = '特殊' }
+            if ($Change -ceq 'extra-field') { $final.note = 'x'; $construction.note = 'x' }
+            if ($Change -ceq 'postprocessed') { $final['zh-tw'] = '改' }
+            if ($Change -ceq 'final-extra') { $final.note = 'x' }
+            if ($Change -ceq 'missing-construction') { $construction.Remove('zh-cn'); $final.Remove('zh-cn') }
+            $units = if ($Change -ceq 'no-row') { @{} } else { @{ 'return/mod_description' = $final } }
+            $run = [ordered]@{ output = [ordered]@{ units = $units; constructionUnits = @{ 'return/mod_description' = $construction }
+                gameSource = [ordered]@{ files = @() }; loadedSideloads = @() } }
+            $resolved = @(Get-ExecutionResolvedReasons $document $coverage ([byte[]]@()) $run $false $null) # When
+            if ($Pass) { $resolved | Should -Be @($reason) } else { $resolved.Count | Should -Be 0 } # Then
+        }
+    }
     # Scenario：Given 三類純字串 sidecar，When 經既有 sidecar parser，Then 僅有精確三鍵。
     # Purpose：以現有入口驗證封閉 lookup 映射，不宣稱已解析原包 datalookup 相依檔。
     It 'UnitT50_純資料sidecar僅映射精確三生成點' {

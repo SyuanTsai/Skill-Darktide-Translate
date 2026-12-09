@@ -11,7 +11,7 @@ Import-Module (Join-Path $PSScriptRoot 'LuaLocalizationExecution.psm1') -Scope L
 $script:executionReasons = @('opaque_call_sequence_changed','opaque_expression_prelude_changed','document_prelude_unproven',
     'uncovered_language_fields','generated_prerequisite_opaque_expression','unsupported_generated_localization_key',
     'localization_accumulator_reference_unproven','accumulator_statement_unproven','unproven_localization_units',
-    'ambiguous_key_path','mixed_io_dofile_loader')
+    'ambiguous_key_path','mixed_io_dofile_loader','unproven_source_fields')
 
 # A generated row under a game-localized passthrough prefix that the scanner
 # proved statically (the exact Loadout class-name loop), written only under the
@@ -397,6 +397,40 @@ function Test-ExecutionAccumulatorStatementObserved($Document) {
         $Document.sourceInventory.firstUnprovenStatement['complete'] -eq $true
 }
 
+# Each unproven source field must be a located unit table, or a non-translated
+# recognized locale field (zh-cn) inside it, whose execution row was observed:
+# final and constructor rows exist, hold only recognized locale keys and
+# supported values, include the field, and postprocessing changed nothing.
+function Test-ExecutionUnprovenFieldsObserved($Document, $Run) {
+    $gaps = @($Document.sourceInventory.unprovenFields)
+    if ($gaps.Count -eq 0) { return $false }
+    $locales = @('en', 'zh-cn', 'zh-tw')
+    foreach ($gap in $gaps) {
+        if ([string]$gap.reason -cne 'unproven_source_field') { return $false }
+        $unit = $null; $field = $null
+        foreach ($candidate in @($Document.units)) {
+            if ([string]$candidate.key -cnotmatch '\A[A-Za-z_][A-Za-z0-9_]*\z' -or
+                ([string]$candidate.containerPath -cne '$' -and -not ([string]$candidate.containerPath).StartsWith('$.', [StringComparison]::Ordinal))) { continue }
+            $path = [string]$candidate.containerPath + '.' + [string]$candidate.key
+            if ([string]$gap.keyPath -ceq $path) { $unit = $candidate; break }
+            if ([string]$gap.key -cin @('zh-cn') -and [string]$gap.keyPath -ceq ($path + '.' + [string]$gap.key)) { $unit = $candidate; $field = [string]$gap.key; break }
+        }
+        if ($null -eq $unit) { return $false }
+        $rowKey = 'return/' + ([string]$unit.containerPath).Substring(1).TrimStart('.') + $(if ([string]$unit.containerPath -ceq '$') { '' } else { '.' }) + [string]$unit.key
+        if (-not (Test-LocalizationExecutionMapContains $Run.output.units $rowKey) -or
+            -not (Test-LocalizationExecutionMapContains $Run.output.constructionUnits $rowKey)) { return $false }
+        $final = $Run.output.units[$rowKey]; $construction = $Run.output.constructionUnits[$rowKey]
+        if ($null -eq $final -or $null -eq $construction -or $final.Count -ne $construction.Count) { return $false }
+        if ($null -ne $field -and -not (Test-LocalizationExecutionMapContains $construction $field)) { return $false }
+        foreach ($language in @($construction.Keys)) {
+            if ([string]$language -cnotin $locales -or -not (Test-LocalizationExecutionMapContains $final $language) -or
+                -not (Test-LocalizationExecutionSupportedValue $construction[$language]) -or
+                -not (Test-LocalizationExecutionValueEqual $construction[$language] $final[$language])) { return $false }
+        }
+    }
+    $true
+}
+
 function Get-ExecutionResolvedReasons($Document, $Coverage, [byte[]] $Bytes, $Run, [bool] $GeneratedPairVerified, $Environment) {
     $resolved = [Collections.Generic.List[string]]::new()
     $gameSourceMode = @($Run.output.gameSource.files).Count -gt 0
@@ -414,6 +448,10 @@ function Get-ExecutionResolvedReasons($Document, $Coverage, [byte[]] $Bytes, $Ru
                 (Test-ExecutionSidecarConditionalKey $Document $Environment $Run ([string]$reason).Substring($prefix.Length))) {
                 $resolved.Add([string]$reason)
             }
+            continue
+        }
+        if ($code -ceq 'unproven_source_fields') {
+            if (Test-ExecutionUnprovenFieldsObserved $Document $Run) { $resolved.Add([string]$reason) }
             continue
         }
         if ($code -ceq 'mixed_io_dofile_loader') {
