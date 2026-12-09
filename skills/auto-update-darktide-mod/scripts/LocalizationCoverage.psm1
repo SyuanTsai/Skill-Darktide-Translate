@@ -329,10 +329,101 @@ function Get-ExecutionResolvedReasons($Document, $Coverage, [byte[]] $Bytes, $Ru
     @($resolved)
 }
 
+function Test-LocalizationExecutionSideloadName {
+    # Same-directory Lua members only. The main file and every locale sidecar
+    # (<stem>_localization_*.lua) are excluded; sidecars keep their absence proof.
+    param([string] $MainName, [string] $Name)
+    if ($MainName -cnotmatch '\A(?<stem>[A-Za-z0-9_-]+)_localization\.lua\z') { return $false }
+    $stem = $Matches.stem
+    $Name -cmatch '\A[A-Za-z0-9_-]+\.lua\z' -and -not [string]::Equals($Name, $MainName, [StringComparison]::OrdinalIgnoreCase) -and
+        -not $Name.StartsWith($stem + '_localization_', [StringComparison]::OrdinalIgnoreCase)
+}
+
+function New-LocalizationExecutionSideload([string] $ModName, [string] $Directory, [string] $Name, [byte[]] $Bytes) {
+    # DMF mod:io_dofile("<mod>/<path>") executes ./../mods/<mod>/<path>.lua.
+    [ordered]@{ path = $ModName + '/' + $Directory + '/' + $Name.Substring(0, $Name.Length - 4); bytes = $Bytes
+        sha256 = [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($Bytes)).ToLowerInvariant() }
+}
+
+function Get-LocalizationExecutionSideloads {
+    # Binds the immutable OLD tree or the staged NEW snapshot of the main file's
+    # directory. Only documents with mod:io_dofile calls receive side loads; the
+    # driver still loads only paths the chunk requests, and the proof records them.
+    param([Collections.IDictionary] $Source, [Collections.IDictionary] $Document, [scriptblock] $HeartbeatAction)
+    if ($null -eq $Source -or $null -eq $Document -or -not ($Document['ioDofileLoaderCallCount'] -gt 0)) { return @() }
+    $modName = ([string]$Source.modRelativePath -split '/')[-1]
+    if ($modName -cnotmatch '\A[A-Za-z0-9_-]+\z') { return @() }
+    $result = @()
+    if ($Source.kind -ceq 'tree') {
+        $prefix = [string]$Source.modRelativePath + '/'
+        $main = [string]$Source.mainPath
+        if ([string]$Source.commit -cnotmatch '\A[0-9a-f]{40}\z' -or -not $main.StartsWith($prefix, [StringComparison]::Ordinal) -or
+            $main.Substring($prefix.Length) -cnotmatch '\A(?<dir>scripts/mods/[A-Za-z0-9_-]+)/(?<name>[A-Za-z0-9_-]+\.lua)\z') { return @() }
+        $directory = $Matches.dir; $mainName = $Matches.name
+        $entries = @(& git -C ([string]$Source.repository) -c core.quotePath=false ls-tree --full-tree ([string]$Source.commit) -- ($prefix + $directory + '/'))
+        if ($LASTEXITCODE -ne 0) { throw 'Cannot inspect localization side loads in the immutable Git tree.' }
+        foreach ($entry in $entries) {
+            if ($entry -cnotmatch '\A(?<mode>\d{6}) (?<type>[a-z]+) (?<oid>[0-9a-f]{40,64})\t(?<path>.+)\z') { throw 'Unexpected Git tree entry for localization side loads.' }
+            $name = ($Matches.path -split '/')[-1]
+            if (-not (Test-LocalizationExecutionSideloadName $mainName $name)) { continue }
+            if ($Matches.mode -cne '100644' -or $Matches.type -cne 'blob') { throw 'Localization side load is not a regular immutable file.' }
+            $bytes = Get-LocalizationGitBlobBytes -WorkingDirectory ([string]$Source.repository) -Object $Matches.oid -HeartbeatAction $HeartbeatAction
+            $result += ,(New-LocalizationExecutionSideload $modName $directory $name $bytes)
+        }
+        return $result
+    }
+    if ($Source.kind -cne 'staged') { throw 'Unknown localization side-load source.' }
+    $root = [IO.Path]::GetFullPath([string]$Source.root)
+    $relative = [IO.Path]::GetRelativePath($root, [IO.Path]::GetFullPath([string]$Source.mainPath)).Replace('\', '/')
+    if ($relative -cnotmatch '\A(?<dir>scripts/mods/[A-Za-z0-9_-]+)/(?<name>[A-Za-z0-9_-]+\.lua)\z') { return @() }
+    $directory = $Matches.dir; $mainName = $Matches.name
+    $full = Join-Path $root $directory
+    if (Test-PortableReparseItem -Path $full -TrustedRoot $root -Label 'Localization side-load directory') { throw 'Localization side-load directory is a reparse point.' }
+    foreach ($item in @(Get-ChildItem -LiteralPath $full -Force -ErrorAction Stop | Sort-Object Name -CaseSensitive)) {
+        if (-not (Test-LocalizationExecutionSideloadName $mainName $item.Name)) { continue }
+        if ($item.PSIsContainer -or (Test-PortableReparseItem -Path $item.FullName -TrustedRoot $root -Label 'Localization side load')) {
+            throw 'Localization side load is not a regular file.'
+        }
+        $result += ,(New-LocalizationExecutionSideload $modName $directory $item.Name ([IO.File]::ReadAllBytes($item.FullName)))
+    }
+    $result
+}
+
+function Get-LocalizationExecutionLoadedSideloads($Run, [object[]] $Sideloads) {
+    # Loaded side loads with the SHA-256 of the bytes actually bound.
+    $byPath = @{}
+    foreach ($file in $Sideloads) { $byPath[[string]$file.path] = [string]$file.sha256 }
+    @(foreach ($path in @($Run.output.loadedSideloads)) {
+        if (-not $byPath.ContainsKey([string]$path)) { throw 'execution_invalid_binding' }
+        [ordered]@{ path = [string]$path; sha256 = $byPath[[string]$path] }
+    })
+}
+
+function Get-LocalizationExecutionHostEnvironment {
+    # The active locale and the native sidecar probe are bound only for the exact
+    # scanner-proven Loadout loader shape, and only after the caller verified that
+    # no locale sidecar exists on that side. The probe is then known to return nil.
+    param([Collections.IDictionary] $Document, [bool] $SidecarAbsenceVerified)
+    if (-not $SidecarAbsenceVerified -or $null -eq $Document -or
+        $Document['zhTwSidecarLocaleBindingProven'] -ne $true -or $Document['zhTwSidecarNativeLoaderProven'] -ne $true -or
+        [string]$Document['zhTwSidecarPath'] -cnotmatch '\A[A-Za-z0-9_-]+/scripts/mods/[A-Za-z0-9_-]+/[A-Za-z0-9_-]+_localization_zh-tw\.lua\z') {
+        return $null
+    }
+    [ordered]@{ locale = 'zh-tw'; absentFiles = @('./../mods/' + [string]$Document.zhTwSidecarPath) }
+}
+
+function Invoke-LocalizationExecutionWithEnvironment([byte[]] $Bytes, $Environment, [string] $LuaJitPath, [string] $LuaJitReceiptPath,
+    [string] $GameSourceRoot, [object[]] $Sideloads = @()) {
+    $arguments = @{ Bytes = $Bytes; Sideloads = $Sideloads; LuaJitPath = $LuaJitPath; LuaJitReceiptPath = $LuaJitReceiptPath; GameSourceRoot = $GameSourceRoot }
+    if ($null -ne $Environment) { $arguments.Locale = $Environment.locale; $arguments.AbsentFiles = $Environment.absentFiles }
+    Invoke-LuaLocalizationExecution @arguments
+}
+
 function Set-LocalizationExecutionPair {
     [CmdletBinding()]
     param($Old, $New, [byte[]]$OldBytes, [byte[]]$NewBytes, $DynamicList, [string]$LuaJitPath, [string]$LuaJitReceiptPath,
-        [string] $GameSourceRoot)
+        [string] $GameSourceRoot, [switch] $SidecarAbsenceVerified, [Collections.IDictionary] $OldSideloadSource,
+        [Collections.IDictionary] $NewSideloadSource)
     $oldCoverage = Get-LocalizationSourceCoverage $Old $DynamicList
     $newCoverage = Get-LocalizationSourceCoverage $New $DynamicList $Old
     $all = @($oldCoverage.blockedReasons) + @($newCoverage.blockedReasons)
@@ -343,7 +434,10 @@ function Set-LocalizationExecutionPair {
         $doc = if ($side -ceq 'old') { $Old } else { $New }
         $bytes = if ($side -ceq 'old') { ,$OldBytes } else { ,$NewBytes }
         $coverage = if ($side -ceq 'old') { $oldCoverage } else { $newCoverage }
-        $run = Invoke-LuaLocalizationExecution -Bytes $bytes -LuaJitPath $LuaJitPath -LuaJitReceiptPath $LuaJitReceiptPath -GameSourceRoot $GameSourceRoot
+        $environment = Get-LocalizationExecutionHostEnvironment $doc ([bool]$SidecarAbsenceVerified)
+        $sideloadSource = if ($side -ceq 'old') { $OldSideloadSource } else { $NewSideloadSource }
+        $sideloads = @(Get-LocalizationExecutionSideloads $sideloadSource $doc)
+        $run = Invoke-LocalizationExecutionWithEnvironment $bytes $environment $LuaJitPath $LuaJitReceiptPath $GameSourceRoot $sideloads
         if (-not $run.succeeded) {
             $errorRecord = $run.blockers[0]
             $doc.executionFailure = $errorRecord.code
@@ -358,7 +452,8 @@ function Set-LocalizationExecutionPair {
         }
         try { $rows = Get-ExecutionRows $doc $run }
         catch { $doc.executionFailure = $_.Exception.Message; $failed = $true; continue }
-        $evidence += @{ document=$doc; bytes=$bytes; coverage=$coverage; run=$run; rows=$rows }
+        $evidence += @{ document=$doc; bytes=$bytes; coverage=$coverage; run=$run; rows=$rows; environment=$environment
+            loadedSideloads=(Get-LocalizationExecutionLoadedSideloads $run $sideloads) }
     }
     if ($failed) { return }
     $gameSourceMode = @($evidence[0].rows.gameSource.files).Count -gt 0 -and @($evidence[1].rows.gameSource.files).Count -gt 0
@@ -378,6 +473,8 @@ function Set-LocalizationExecutionPair {
             driverSha256=$item.run.driverSha256; outputSha256=$item.run.outputSha256; luajitIntegrity=$item.run.luajitIntegrity
             gameSource=$item.rows.gameSource; resolvedReasons=$resolved
         }
+        if ($null -ne $item.environment) { $item.document.executionProof.hostEnvironment = $item.environment }
+        if (@($item.loadedSideloads).Count -gt 0) { $item.document.executionProof.sideloads = @($item.loadedSideloads) }
         $item.document.executionRows = $item.rows.byId
         $item.document.executionConstructionRows = $item.rows.constructionById
         $item.document.executionGeneratedRows = $item.rows.generated
@@ -420,9 +517,16 @@ function Set-LocalizationExecutionPair {
 function Assert-LocalizationExecutionOutput {
     [CmdletBinding()]
     param($Old, $New, $Output, [byte[]] $Bytes, $DynamicList, [string] $LuaJitPath, [string] $LuaJitReceiptPath,
-        [string] $GameSourceRoot, [Collections.IDictionary] $Workset)
+        [string] $GameSourceRoot, [Collections.IDictionary] $Workset, [switch] $SidecarAbsenceVerified,
+        [Collections.IDictionary] $SideloadSource)
     if (-not $New.Contains('executionProof')) { return }
-    $run = Invoke-LuaLocalizationExecution -Bytes $Bytes -LuaJitPath $LuaJitPath -LuaJitReceiptPath $LuaJitReceiptPath -GameSourceRoot $GameSourceRoot
+    $environment = Get-LocalizationExecutionHostEnvironment $Output ([bool]$SidecarAbsenceVerified)
+    $newEnvironment = if ($New.executionProof.Contains('hostEnvironment')) { $New.executionProof.hostEnvironment }
+    if ((ConvertTo-Json -InputObject $environment -Depth 5 -Compress) -cne (ConvertTo-Json -InputObject $newEnvironment -Depth 5 -Compress)) {
+        throw 'execution_survival_failed:host_environment_changed'
+    }
+    $sideloads = @(Get-LocalizationExecutionSideloads $SideloadSource $Output)
+    $run = Invoke-LocalizationExecutionWithEnvironment $Bytes $environment $LuaJitPath $LuaJitReceiptPath $GameSourceRoot $sideloads
     if (-not $run.succeeded) { throw ('execution_survival_failed:' + $run.blockers[0].code + ':' + $run.blockers[0].key) }
     if ($run.symbolObservation) { throw ('execution_survival_failed:execution_symbol_observation_unsupported:' + $run.symbolObservation) }
     try { $rows = Get-ExecutionRows $Output $run }
@@ -547,6 +651,13 @@ function Assert-LocalizationExecutionOutput {
     }
     $Output.executionProof = [ordered]@{ outputSha256=$run.outputSha256; driverSha256=$run.driverSha256
         gameSource=$run.gameSource; resolvedReasons=$resolved }
+    if ($null -ne $environment) { $Output.executionProof.hostEnvironment = $environment }
+    $loaded = @(if ($run.succeeded) { Get-LocalizationExecutionLoadedSideloads $run $sideloads })
+    $newLoaded = if ($New.executionProof.Contains('sideloads')) { @($New.executionProof.sideloads) } else { @() }
+    if ((ConvertTo-Json -InputObject @($loaded) -Depth 5 -Compress) -cne (ConvertTo-Json -InputObject @($newLoaded) -Depth 5 -Compress)) {
+        throw 'execution_survival_failed:sideloads_changed'
+    }
+    if ($loaded.Count -gt 0) { $Output.executionProof.sideloads = $loaded }
 }
 
 function Get-LocalizationDynamicListEvidence {
@@ -843,4 +954,4 @@ function Assert-LocalizationZhTwSurvival {
     }
 }
 
-Export-ModuleMember -Function Set-LocalizationExecutionPair, Assert-LocalizationExecutionOutput, Assert-LocalizationExecutionGeneratedWorkset, Get-LocalizationDynamicListEvidence, Get-LocalizationWorksetDynamicList, Get-LocalizationSourceCoverage, Assert-LocalizationSourceCoverage, Get-LocalizationZhTwSurvival, Assert-LocalizationZhTwSurvival, Get-LocalizationExecutionGeneratedUnitId, New-LocalizationExecutionGeneratedUnit
+Export-ModuleMember -Function Get-LocalizationExecutionHostEnvironment, Get-LocalizationExecutionSideloads, Set-LocalizationExecutionPair, Assert-LocalizationExecutionOutput, Assert-LocalizationExecutionGeneratedWorkset, Get-LocalizationDynamicListEvidence, Get-LocalizationWorksetDynamicList, Get-LocalizationSourceCoverage, Assert-LocalizationSourceCoverage, Get-LocalizationZhTwSurvival, Assert-LocalizationZhTwSurvival, Get-LocalizationExecutionGeneratedUnitId, New-LocalizationExecutionGeneratedUnit

@@ -3401,7 +3401,9 @@ end
         $afterOpenStart = $openStart + $readOnlyOpen.Count
         if (-not $end -or $afterOpenStart -gt $end -or
             -not (Test-LuaExactTokens $tokens $start ($openStart - 1) ($beforeOpen.Replace('SIDECAR_PATH', $pathToken))) -or
-            -not (Test-LuaExactTokens $tokens $afterOpenStart $end $afterOpen)) { continue }
+            # Only the historical `my_nt` guard and the upstream-corrected `myl_nt` guard are accepted.
+            -not ((Test-LuaExactTokens $tokens $afterOpenStart $end $afterOpen) -or
+                (Test-LuaExactTokens $tokens $afterOpenStart $end $afterOpen.Replace('if my_nt then', 'if myl_nt then')))) { continue }
 
         $matchesReadOnlyOpen = $true
         for ($offset = 0; $offset -lt $readOnlyOpen.Count; $offset++) {
@@ -3412,12 +3414,13 @@ end
         }
         if ($matchesReadOnlyOpen) {
             $localeBindingProven = Test-LuaActiveLocaleBinding $Context $start
+            $nativeLoaderProven = [bool](Test-LuaNativeSidecarLoaderBinding $Context $path $start $end)
             $outsideCalls = @($Generator.unresolved | Where-Object { $_ -le $start -or $_ -ge $end })
             return [pscustomobject]@{
                 path = $path + 'zh-tw.lua'
                 localeBindingProven = $localeBindingProven
-                conditionalCallIndices = if ($localeBindingProven -and $outsideCalls.Count -eq 0 -and
-                    (Test-LuaNativeSidecarLoaderBinding $Context $path $start $end)) {
+                nativeLoaderProven = $nativeLoaderProven
+                conditionalCallIndices = if ($localeBindingProven -and $outsideCalls.Count -eq 0 -and $nativeLoaderProven) {
                     @($Generator.unresolved)
                 } else { @() }
             }
@@ -3980,6 +3983,8 @@ function Get-LuaLocalizationDocument {
         if ($context.sidecarPath) {
             $document.zhTwSidecarPath = $context.sidecarPath.path
             $document.zhTwSidecarLocaleBindingProven = $context.sidecarPath.localeBindingProven
+            # Controlled execution may bind the native sidecar probe only for this exact loader shape.
+            if ($context.sidecarPath.nativeLoaderProven) { $document.zhTwSidecarNativeLoaderProven = $true }
         }
         if ($context.gameLocalizedPassthroughPrefixes.Count -gt 0) {
             $document.gameLocalizedPassthroughPrefixes = @($context.gameLocalizedPassthroughPrefixes)
@@ -4484,9 +4489,25 @@ function Get-LuaExecutionProvenValue([string] $Expression) {
 function Get-LuaExecutionSelfModIdentity {
     param([AllowEmptyString()][string] $Text)
     if (-not $Text.Contains('get_mod', [StringComparison]::Ordinal)) { return }
+    $tokens = @(Get-LuaTokens $Text)
     # Use the scanner's guarded prelude even when execution handles the remaining statements.
-    $shape = Get-LuaReturnTableShape -Tokens @(Get-LuaTokens $Text) -FindSelfGuard
-    $shape.selfGuardTarget
+    $shape = Get-LuaReturnTableShape -Tokens $tokens -FindSelfGuard
+    if ($null -ne $shape.selfGuardTarget) { return $shape.selfGuardTarget }
+    # DMF loads a mod's own localization after creating that mod, so an unguarded
+    # self lookup is accepted only as the chunk's very first statement, with a
+    # literal name and a get_mod that is never declared or assigned in the chunk.
+    # The driver still returns the MOD stub only for this exact name.
+    if ($tokens.Count -lt 8 -or $tokens[5].type -cne 'string' -or
+        -not (Test-LuaExactTokens $tokens 0 6 ('local mod = get_mod ( ' + $tokens[5].text + ' )')) -or
+        -not (Test-LuaTableStatementBoundary $tokens 6)) { return }
+    for ($i = 1; $i -lt $tokens.Count; $i++) {
+        if ($tokens[$i].type -cne 'identifier' -or $tokens[$i].text -cne 'get_mod') { continue }
+        if ($tokens[$i - 1].text -cin @('.', ':')) { continue }
+        if ($tokens[$i - 1].text -cin @('local', 'function', ',', 'for') -or
+            ($i + 1 -lt $tokens.Count -and $tokens[$i + 1].text -cin @('=', ','))) { return }
+    }
+    # Same byte identity encoding as the guarded prelude's getModTarget.
+    try { ConvertFrom-LuaKeyString $tokens[5].text -AsByteIdentity } catch { return }
 }
 
 function Find-LuaSymbolObservationToken {

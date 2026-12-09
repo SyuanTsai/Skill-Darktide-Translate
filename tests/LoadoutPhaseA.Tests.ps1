@@ -1,0 +1,364 @@
+# SPDX-FileCopyrightText: 2026 SyuanTsai
+# SPDX-License-Identifier: Apache-2.0
+#requires -Version 7.0
+Describe 'Loadout Phase A：靜態單元層（無 runtime 證明）' {
+    BeforeAll {
+        $scripts = Join-Path $PSScriptRoot '../skills/auto-update-darktide-mod/scripts'
+        Import-Module (Join-Path $scripts 'LuaLocalizationScanner.psm1') -Force
+        Import-Module (Join-Path $scripts 'LocalizationCoverage.psm1') -Force
+        Import-Module (Join-Path $scripts 'LocalizationWorksetContract.psm1') -Force
+        Import-Module (Join-Path $scripts 'LuaLocalizationExecution.psm1') -Force
+        . (Join-Path $PSScriptRoot 'LoadoutPhaseA.Support.ps1')
+        . (Join-Path $PSScriptRoot 'TestSupport.ps1')
+    }
+    # Scenario：Given 縮小的封閉語系三生成點，When 靜態掃描，Then 取得精確鍵及既有繁中。
+    # Purpose：保護 common、def_、highlight_ 及數值產生器，不把原包等同於縮小 fixture。
+    It 'UnitT10_封閉語系三生成點保留精確鍵與繁中' {
+        $source = New-LoadoutReducedSource # Given
+        $doc = Read-LoadoutStaticDocument $source # When
+        # Then
+        ($doc.units.key | Sort-Object) -join ',' | Should -BeExactly 'def_executioner,highlight_shout,new_option,player_Feats_order_1,player_Feats_order_2,player_Feats_order_3,player_Feats_order_4,title'
+        (Get-LocalizationSourceCoverage -Document $doc).blockedReasons.Count | Should -Be 0
+        ($doc.units | Where-Object key -CEQ 'def_executioner').positionalZhTwValue | Should -BeExactly '處'
+        ($doc.units | Where-Object key -CEQ 'highlight_shout').positionalZhTwValue | Should -BeExactly '吼'
+        ($doc.units | Where-Object key -CEQ 'title').zhTwExpression.raw | Should -BeExactly '"配裝監控"'
+    }
+    # Scenario：Given 每次單一無法證明的 locale 或參數，When 掃描，Then 拒絕完整覆蓋。
+    # Purpose：避免三生成點任一參數錯誤或非封閉 locale 被默許。
+    It 'UnitT20_拒絕非封閉語系及三生成點錯參 <Name>' -ForEach @(
+        @{Name='動態語系'; From='local common_order = {"en","zh-cn"}'; To='local common_order = get_locales()'; Key='common'; Reason='generated_local_table_unproven'; Except='new_option'}
+        @{Name='重複語系'; From='local common_order = {"en","zh-cn"}'; To='local common_order = {"en","en"}'; Key='new_option'; Reason='duplicate_generated_locale'; Except='new_option'}
+        @{Name='缺英文'; From='local common_order = {"en","zh-cn"}'; To='local common_order = {"fr","zh-cn"}'; Key='new_option'; Reason='missing_en_source_expression'; Except='new_option'}
+        @{Name='common錯參'; From='generate_translation(common,nil,nil,common_order)'; To='generate_translation(common,nil,nil,unknown_locale)'; Key='common'; Reason='generated_local_table_unproven'; Except='new_option'}
+        @{Name='talents錯前綴'; From='generate_translation(def_abb,"def_","",locale_order)'; To='generate_translation(def_abb,unknown_prefix,"",locale_order)'; Key='def_abb'; Reason='generated_key_affix_not_literal'; Except='def_executioner'}
+        @{Name='notable錯後綴'; From='generate_translation(highlights,"highlight_","",locale_order)'; To='generate_translation(highlights,"highlight_",unknown_suffix,locale_order)'; Key='highlights'; Reason='generated_key_affix_not_literal'; Except='highlight_shout'}
+    ) {
+        $reference = Read-LoadoutStaticDocument (New-LoadoutReducedSource)
+        $source = Set-LoadoutSingleMutation -Source (New-LoadoutReducedSource) -From $From -To $To # Given
+        $doc = Read-LoadoutStaticDocument $source # When
+        $blocked = @($doc.units | Where-Object blockedReason) # Then
+        $blocked.Count | Should -Be 1
+        $blocked[0].key | Should -BeExactly $Key
+        $blocked[0].blockedReason | Should -BeExactly $Reason
+        Assert-LoadoutControlUnits -Reference $reference -Actual $doc -ExceptKeys @($Except)
+    }
+    # Scenario：Given 既有 parser 認可的歷史 loader，When 掃描，Then 暴露三條件單元及精確路徑。
+    # Purpose：鎖定現有可觀測 seam；my_nt 僅作歷史形狀控制組，不當成正確原包。
+    It 'UnitT30_歷史形狀控制組暴露精確路徑與三條件單元' {
+        $source = New-LoadoutReducedSource -Loader -LegacyRecognizedCondition # Given
+        $doc = Read-LoadoutStaticDocument $source # When
+        Assert-LoadoutLoaderEvidence $doc # Then
+        Assert-LoadoutControlUnits -Reference (Read-LoadoutStaticDocument (New-LoadoutReducedSource)) -Actual $doc
+    }
+    # Scenario：Given 歷史控制組單一邊界變動，When 掃描，Then 不能把三呼叫標為可略過。
+    # Purpose：保護未知 locale、讀寫模式、MOD 身分、路徑及三前綴的閉鎖行為。
+    foreach ($shape in @(@{Shape='OLD'; Legacy=$true}, @{Shape='NEW'; Legacy=$false})) {
+    # Scenario：Given 同形狀 loader 正例與一處擾動，When 掃描，Then 僅合法正例可取得條件標記。
+    # Purpose：NEW 正例仍缺失時本案例先維持 Red，不把未執行的 NEW 變異斷言算為綠燈。
+    $loaderCases = @(
+        @{Name='未知locale'; From='local lid = mod.lid'; To='local lid = unknown_locale'}
+        @{Name='寫入'; From='".lua","r"'; To='".lua","w"'}
+        @{Name='其他MOD'; From='get_mod("LoadoutMonitor")'; To='get_mod("Other")'}
+        @{Name='替換精確路徑'; From='LoadoutMonitor/scripts/mods/LoadoutMonitor/LoadoutMonitor_localization_'; To='LoadoutMonitor/scripts/mods/Other/LoadoutMonitor_localization_'}
+        @{Name='common錯參'; From='generate_translation(my_lid.common,nil,nil,lid)'; To='generate_translation(my_lid.common,nil,nil,other)'}
+        @{Name='talents錯前綴'; From='my_lid.talents,"def_"'; To='my_lid.talents,"other_"'}
+        @{Name='notable錯前綴'; From='my_lid.notable,"highlight_"'; To='my_lid.notable,"other_"'}
+    )
+    foreach ($loaderCase in $loaderCases) { $loaderCase.Legacy = $shape.Legacy }
+    # Scenario：Given 同形狀正例可辨識且單處擾動，When scanner 掃描，Then 精確阻擋三呼叫。
+    # Purpose：先驗正例，避免未支援 NEW 時負例誤綠。
+    It "UnitT40_$($shape.Shape)拒絕loader邊界變動 <Name>" -ForEach $loaderCases {
+        $positive = Read-LoadoutStaticDocument (New-LoadoutReducedSource -Loader -LegacyRecognizedCondition:$Legacy)
+        Assert-LoadoutLoaderEvidence $positive # Given：先確認同形狀正例；NEW 目前預期在此 Red。
+        $source = Set-LoadoutSingleMutation -Source (New-LoadoutReducedSource -Loader -LegacyRecognizedCondition:$Legacy) -From $From -To $To
+        $doc = Read-LoadoutStaticDocument $source # When
+        @($doc.units | Where-Object conditionalZhTwSidecar).Count | Should -Be 0 # Then
+        $expected = @(Get-LoadoutConditionalKeys | ForEach-Object { $_.Replace($From,$To) } | Sort-Object -CaseSensitive)
+        $blocked = @($doc.units | Where-Object blockedReason -CEQ 'unsupported_generated_localization_call')
+        ($blocked.key | Sort-Object -CaseSensitive) -join "`n" | Should -BeExactly ($expected -join "`n")
+        Assert-LoadoutControlUnits -Reference $positive -Actual $doc
+    }
+    }
+    # Scenario：Given 正確 NEW myl_nt 形狀，When 標準發現執行 scanner，Then 應暴露精確證據。
+    # Purpose：把目標行為 Red 納入標準發現，後續實作完成後持續保護 NEW 正例。
+    It 'UnitT45_NEW正確myl_nt應提供精確條件鍵與繁中' {
+        $source = New-LoadoutReducedSource -Loader # Given
+        $doc = Read-LoadoutStaticDocument $source # When：只用明示的靜態 compile double
+        $doc.documentBlockedReasons | Should -Not -Contain 'syntax_unverified_luajit_unavailable'
+        Assert-LoadoutLoaderEvidence $doc # Then：目前因 path=null 而 Red
+        Assert-LoadoutControlUnits -Reference (Read-LoadoutStaticDocument (New-LoadoutReducedSource)) -Actual $doc
+    }
+    # Scenario：Given NEW loader 的條件識別字改成 my_nt／myl_nt 以外的名稱，When 掃描，Then 不得暴露 sidecar 路徑或條件單元。
+    # Purpose：確保 scanner 只接受兩個精確守衛名稱，不放寬為任意識別字。
+    It 'UnitT46_loader條件識別字僅接受my_nt或myl_nt <Name>' -ForEach @(
+        @{Name='my_ntx'; To='if my_ntx then'}
+        @{Name='myl_nt2'; To='if myl_nt2 then'}
+        @{Name='mylnt'; To='if mylnt then'}
+        @{Name='大小寫Myl_nt'; To='if Myl_nt then'}
+    ) {
+        $source = Set-LoadoutSingleMutation -Source (New-LoadoutReducedSource -Loader) -From 'if myl_nt then' -To $To # Given
+        $doc = Read-LoadoutStaticDocument $source # When
+        $doc.zhTwSidecarPath | Should -BeNullOrEmpty # Then
+        @($doc.units | Where-Object conditionalZhTwSidecar).Count | Should -Be 0
+        $blocked = @($doc.units | Where-Object blockedReason -CEQ 'unsupported_generated_localization_call')
+        ($blocked.key | Sort-Object -CaseSensitive) -join "`n" | Should -BeExactly ((Get-LoadoutConditionalKeys) -join "`n")
+    }
+    # Scenario：Given 主檔第一個敘述是未加 guard 的自身 get_mod，When 取得執行身分，Then 只在精確形狀下回傳字面名稱。
+    # Purpose：DMF 會先建立 MOD 再載入其 localization；其他位置、被宣告或改寫的 get_mod、非字面名稱都不得取得身分。
+    It 'UnitT47_未加guard自身get_mod執行身分 <Name>' -ForEach @(
+        @{Name='第一個敘述'; Source="local mod = get_mod(`"LoadoutMonitor`")`nmod.lid = `"en`"`nreturn {}"; Expected='LoadoutMonitor'}
+        @{Name='既有guard形狀'; Source="local mod = get_mod(`"Guarded`")`nif not mod then return end`nreturn {}"; Expected='Guarded'}
+        @{Name='非第一個敘述'; Source="local x = 1`nlocal mod = get_mod(`"LoadoutMonitor`")`nreturn {}"; Expected=$null}
+        @{Name='get_mod被宣告'; Source="local mod = get_mod(`"LoadoutMonitor`")`nlocal get_mod = nil`nreturn {}"; Expected=$null}
+        @{Name='get_mod被改寫'; Source="local mod = get_mod(`"LoadoutMonitor`")`nget_mod = nil`nreturn {}"; Expected=$null}
+        @{Name='get_mod函式宣告'; Source="local mod = get_mod(`"LoadoutMonitor`")`nfunction get_mod() end`nreturn {}"; Expected=$null}
+        @{Name='非字面名稱'; Source="local mod = get_mod(name)`nreturn {}"; Expected=$null}
+        @{Name='綁定名不是mod'; Source="local m = get_mod(`"LoadoutMonitor`")`nreturn {}"; Expected=$null}
+    ) {
+        $actual = Get-LuaExecutionSelfModIdentity $Source # When
+        # Then：身分以 UTF-8 位元組十六進位編碼，與既有 guard 形狀一致。
+        $expectedIdentity = if ($null -ne $Expected) { [Convert]::ToHexString([Text.Encoding]::UTF8.GetBytes($Expected)) }
+        $actual | Should -BeExactly $expectedIdentity
+    }
+    # Scenario：Given Loadout 原生 sidecar loader 形狀與單處擾動，When 掃描，Then 只有精確形狀記錄原生 loader 證明。
+    # Purpose：受控執行只能在 Mods.lua.io 與 _io 皆被限定在精確初始化與單一 open 呼叫時，綁定缺檔探測。
+    It 'UnitT48_原生sidecar loader證明 <Name>' -ForEach @(
+        @{Name='精確形狀'; From=$null; To=$null; Expected=$true}
+        @{Name='Mods再次引用'; From='local _io = Mods.lua.io'; To="local _io = Mods.lua.io`nlocal other_io = Mods"; Expected=$false}
+        @{Name='_io額外使用'; From='local lid = mod.lid'; To="local lid = mod.lid`nlocal probe = _io"; Expected=$false}
+        @{Name='loader外io_dofile參照'; From='local _io = Mods.lua.io'; To="local _io = Mods.lua.io`nlocal loader = mod.io_dofile"; Expected=$false}
+    ) {
+        $source = New-LoadoutReducedSource -Loader # Given
+        if ($null -ne $From) { # 只在單一位置之後追加一段，原敘述保留。
+            ([regex]::Matches($source, [regex]::Escape($From))).Count | Should -Be 1
+            $source = $source.Replace($From, $To)
+        }
+        $doc = Read-LoadoutStaticDocument $source # When
+        # Then：正例同時保留既有路徑與 locale 綁定證據；負例不得出現原生 loader 證明。
+        $doc.zhTwSidecarPath | Should -BeExactly 'LoadoutMonitor/scripts/mods/LoadoutMonitor/LoadoutMonitor_localization_zh-tw.lua'
+        $doc.zhTwSidecarLocaleBindingProven | Should -BeTrue
+        [bool]$doc['zhTwSidecarNativeLoaderProven'] | Should -Be $Expected
+    }
+    # Scenario：Given 原生 loader 文件與單一不成立條件，When 推導受控執行環境，Then 只有全部成立才綁定 locale 與缺檔路徑。
+    # Purpose：缺檔證明、locale 綁定、原生 loader 與路徑形狀任何一項不成立，都不得綁定 Managers 或 Mods。
+    It 'UnitT49_受控執行環境只在精確證明下綁定 <Name>' -ForEach @(
+        @{Name='全部成立'; Absent=$true; Field=$null; Value=$null; Expected=$true}
+        @{Name='未驗證缺檔'; Absent=$false; Field=$null; Value=$null; Expected=$false}
+        @{Name='locale綁定未證明'; Absent=$true; Field='zhTwSidecarLocaleBindingProven'; Value=$false; Expected=$false}
+        @{Name='原生loader未證明'; Absent=$true; Field='zhTwSidecarNativeLoaderProven'; Value=$null; Expected=$false}
+        @{Name='路徑跳脫'; Absent=$true; Field='zhTwSidecarPath'; Value='../LoadoutMonitor/scripts/mods/LoadoutMonitor/LoadoutMonitor_localization_zh-tw.lua'; Expected=$false}
+        @{Name='非繁中sidecar'; Absent=$true; Field='zhTwSidecarPath'; Value='LoadoutMonitor/scripts/mods/LoadoutMonitor/LoadoutMonitor_localization_en.lua'; Expected=$false}
+    ) {
+        $doc = Read-LoadoutStaticDocument (New-LoadoutReducedSource -Loader) # Given
+        if ($null -ne $Field) { if ($null -eq $Value) { $doc.Remove($Field) } else { $doc[$Field] = $Value } }
+        $environment = Get-LocalizationExecutionHostEnvironment -Document $doc -SidecarAbsenceVerified $Absent # When
+        if ($Expected) { # Then
+            ($environment | ConvertTo-Json -Compress) | Should -BeExactly '{"locale":"zh-tw","absentFiles":["./../mods/LoadoutMonitor/scripts/mods/LoadoutMonitor/LoadoutMonitor_localization_zh-tw.lua"]}'
+        } else { $environment | Should -BeNullOrEmpty }
+    }
+    # Scenario：Given 受控執行的 locale 與缺檔路徑，When 建立執行封包，Then 合法值寫入封包尾端，非法值在啟動執行前失敗。
+    # Purpose：driver 只能收到形狀合法的 locale 與 ./../mods/ 下不含 . 或 .. 片段、副檔名 .lua 且不重複的路徑。
+    It 'UnitT49b_執行封包的locale與缺檔路徑 <Name>' -ForEach @(
+        @{Name='合法'; Locale='zh-tw'; Absent=@('./../mods/A/scripts/mods/A/A_localization_zh-tw.lua'); Failure=$null}
+        @{Name='locale大寫'; Locale='ZH-TW'; Absent=@('./../mods/A/scripts/mods/A/A_localization_zh-tw.lua'); Failure='execution_invalid_binding'}
+        @{Name='路徑上層跳脫'; Locale='zh-tw'; Absent=@('./../mods/../A/A_localization_zh-tw.lua'); Failure='execution_invalid_binding'}
+        @{Name='路徑非mods根'; Locale='zh-tw'; Absent=@('./../other/A/A_localization_zh-tw.lua'); Failure='execution_invalid_binding'}
+        @{Name='非lua'; Locale='zh-tw'; Absent=@('./../mods/A/A_localization_zh-tw.txt'); Failure='execution_invalid_binding'}
+        @{Name='重複路徑'; Locale='zh-tw'; Absent=@('./../mods/A/a.lua','./../mods/A/a.lua'); Failure='execution_invalid_binding'}
+    ) {
+        . (Join-Path $PSScriptRoot 'LocalizationExecutionFixtureSupport.ps1')
+        $captured = [Collections.Generic.List[object]]::new()
+        $engine = { param($Driver, $InputSha256, [byte[]] $Packet, $RunProcess) $captured.Add($Packet); @{ failure = 'execution_test_stop' } }.GetNewClosure()
+        Set-LocalizationExecutionTestContext -Engine $engine # Given：只擷取封包，不宣稱 runtime 結果。
+        try {
+            $run = Invoke-LuaLocalizationExecution -Bytes ([Text.Encoding]::UTF8.GetBytes("local mod = get_mod(`"A`")`nreturn {}")) -Locale $Locale -AbsentFiles $Absent # When
+        } finally { Set-LocalizationExecutionTestContext -Engine $null }
+        $codes = @($run.blockers | ForEach-Object { $_.code })
+        if ($null -eq $Failure) { # Then
+            $codes | Should -Be @('execution_test_stop')
+            $lines = [Text.Encoding]::ASCII.GetString($captured[0]).TrimEnd("`n").Split("`n")
+            $hex = { param($v) [Convert]::ToHexString([Text.Encoding]::UTF8.GetBytes($v)) }
+            ($lines[-4..-1] -join '|') | Should -BeExactly ('1|' + (& $hex 'zh-tw') + '|1|' + (& $hex $Absent[0]))
+        } else {
+            $captured.Count | Should -Be 0
+            $codes | Should -Be @($Failure)
+        }
+    }
+    # Scenario：Given 主檔同目錄的成員、sidecar 與非 Lua 檔，When 由暫存或不可變 Git tree 取得 io_dofile 側載，Then 只綁同目錄 Lua 成員且 OLD 只讀 tree。
+    # Purpose：側載以 DMF 路徑與 SHA-256 綁定；主檔、各語系 sidecar、非 .lua、子目錄與無 io_dofile 的文件都不得綁定。
+    It 'UnitT51_io_dofile側載來源 <Name>' -ForEach @(
+        @{Name='暫存'; Kind='staged'; IoDofile=1; Main='scripts/mods/LoadoutMonitor/LoadoutMonitor_localization.lua'; Expected='LoadoutMonitor/scripts/mods/LoadoutMonitor/LoadoutMonitor_lookup,LoadoutMonitor/scripts/mods/LoadoutMonitor/LoadoutMonitor_lobby'}
+        @{Name='不可變tree'; Kind='tree'; IoDofile=1; Main='scripts/mods/LoadoutMonitor/LoadoutMonitor_localization.lua'; Expected='LoadoutMonitor/scripts/mods/LoadoutMonitor/LoadoutMonitor_lookup,LoadoutMonitor/scripts/mods/LoadoutMonitor/LoadoutMonitor_lobby'}
+        @{Name='無io_dofile'; Kind='staged'; IoDofile=0; Main='scripts/mods/LoadoutMonitor/LoadoutMonitor_localization.lua'; Expected=''}
+        @{Name='主檔不在scripts/mods'; Kind='staged'; IoDofile=1; Main='LoadoutMonitor_localization.lua'; Expected=''}
+        @{Name='tree主檔不在MOD內'; Kind='tree'; IoDofile=1; Main='../Other/scripts/mods/LoadoutMonitor/LoadoutMonitor_localization.lua'; Expected=''}
+    ) {
+        $root = Join-Path $TestDrive ([guid]::NewGuid().ToString('N'))
+        $mod = Join-Path $root 'mods/LoadoutMonitor'
+        $dir = Join-Path $mod 'scripts/mods/LoadoutMonitor'
+        $null = [IO.Directory]::CreateDirectory((Join-Path $dir 'nested'))
+        $files = [ordered]@{
+            'LoadoutMonitor_localization.lua'='return {}'; 'LoadoutMonitor_lookup.lua'='return {class_index={"veteran"}}'
+            'LoadoutMonitor_lobby.lua'='return 1'; 'LoadoutMonitor_localization_zh-tw.lua'='return {}'
+            'loadoutmonitor_LOCALIZATION_en.lua'='return {}'; 'notes.txt'='x'; 'nested/deep.lua'='return 2'
+        }
+        foreach ($name in $files.Keys) { [IO.File]::WriteAllText((Join-Path $dir $name), $files[$name]) }
+        & git -C $root init --quiet; & git -C $root add -A; & git -C $root -c user.name=t -c user.email=t@t commit --quiet -m fixture
+        $commit = (& git -C $root rev-parse HEAD).Trim()
+        # OLD 必須讀 tree：提交後改動工作檔，tree 版本仍是原內容。
+        [IO.File]::WriteAllText((Join-Path $dir 'LoadoutMonitor_lookup.lua'), 'return "working copy"')
+        $source = if ($Kind -ceq 'tree') {
+            [ordered]@{ kind='tree'; repository=$root; commit=$commit; modRelativePath='mods/LoadoutMonitor'; mainPath=('mods/LoadoutMonitor/' + $Main) }
+        } else { [ordered]@{ kind='staged'; root=$mod; mainPath=(Join-Path $mod $Main); modRelativePath='mods/LoadoutMonitor' } }
+        $document = [ordered]@{ ioDofileLoaderCallCount = $IoDofile } # Given
+        $sideloads = @(Get-LocalizationExecutionSideloads -Source $source -Document $document) # When
+        (@($sideloads | ForEach-Object { $_.path } | Sort-Object -Descending -CaseSensitive) -join ',') | Should -BeExactly $Expected # Then
+        foreach ($file in $sideloads) {
+            $file.sha256 | Should -BeExactly ([Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($file.bytes)).ToLowerInvariant())
+        }
+        $lookup = @($sideloads | Where-Object { $_.path -clike '*_lookup' })
+        if ($lookup.Count) {
+            $expectedText = if ($Kind -ceq 'tree') { 'return {class_index={"veteran"}}' } else { 'return "working copy"' }
+            [Text.Encoding]::UTF8.GetString($lookup[0].bytes) | Should -BeExactly $expectedText
+        }
+    }
+    # Scenario：Given 一個可稽核與兩個稽核改寫無法表達的側載，When 建立 raw 與 audit 封包，Then 兩種模式都只綁定可稽核者。
+    # Purpose：不可稽核的兄弟檔保持未綁定（載入即 execution_unbound_sideload），其他例外仍向上拋出。
+    It 'UnitT52_不可稽核側載保持未綁定 <Mode>' -ForEach @(@{Mode='raw'}, @{Mode='audit'}) {
+        $pin = Get-Content -LiteralPath (Join-Path $PSScriptRoot 'fixtures/game-source-pin.json') -Raw | ConvertFrom-Json -AsHashtable
+        InModuleScope LuaLocalizationExecution -Parameters @{ Pin = $pin; Mode = $Mode } {
+            $bindings = [ordered]@{ enabled = $false; pin = $Pin; sources = @(); verifyPureCalls = $false; pureFunctions = @() }
+            $sources = [Collections.Generic.Dictionary[string,byte[]]]::new([StringComparer]::Ordinal)
+            $sources.Add('', [Text.Encoding]::UTF8.GetBytes('return {}'))
+            $sources.Add('M/scripts/mods/M/ok', [Text.Encoding]::UTF8.GetBytes('return 1'))
+            $sources.Add('M/scripts/mods/M/multi', [Text.Encoding]::UTF8.GetBytes("local t, a = {}`na, t.x = 1, 2"))
+            $sources.Add('M/scripts/mods/M/target', [Text.Encoding]::UTF8.GetBytes("local t = {}`nt.x.y, t.z = 1, 2"))
+            $text = [Text.Encoding]::ASCII.GetString((New-LuaExecutionPacket $Mode '-' $sources $bindings)) # When
+            $hex = { param($value) [Convert]::ToHexString([Text.Encoding]::UTF8.GetBytes($value)) }
+            $text.Contains((& $hex 'M/scripts/mods/M/ok')) | Should -BeTrue # Then
+            $text.Contains((& $hex 'M/scripts/mods/M/multi')) | Should -BeFalse
+            $text.Contains((& $hex 'M/scripts/mods/M/target')) | Should -BeFalse
+            # 非 unsupported 的改寫失敗（預算）不得被吞掉。
+            $sources['M/scripts/mods/M/deep'] = [Text.Encoding]::UTF8.GetBytes('return ' + ('{' * 70) + ('}' * 70))
+            { New-LuaExecutionPacket $Mode '-' $sources $bindings } | Should -Throw '*execution_budget_exceeded*'
+        }
+    }
+    # Scenario：Given 三類純字串 sidecar，When 經既有 sidecar parser，Then 僅有精確三鍵。
+    # Purpose：以現有入口驗證封閉 lookup 映射，不宣稱已解析原包 datalookup 相依檔。
+    It 'UnitT50_純資料sidecar僅映射精確三生成點' {
+        $source = 'return {common={title="標題"},talents={executioner="處"},notable={shout="吼"}}' # Given
+        $doc = Get-LuaLocalizationDocument -Bytes ([Text.Encoding]::UTF8.GetBytes($source)) -SourceId 'static-sidecar' -ZhTwSidecar -SyntaxCompilerForTest { 'valid' } # When
+        $doc.blockedReason | Should -BeNullOrEmpty # Then
+        ($doc.values.Keys | Sort-Object) -join ',' | Should -BeExactly 'def_executioner,highlight_shout,title'
+        $doc.values['title'] | Should -BeExactly '標題'
+        $doc.values['def_executioner'] | Should -BeExactly '處'
+        $doc.values['highlight_shout'] | Should -BeExactly '吼'
+    }
+    # Scenario：Given 非純資料或未知群組，When 解析 sidecar，Then 不產生可用映射。
+    # Purpose：拒絕替換 lookup、額外生成群組及函式值。
+    It 'UnitT60_拒絕非純資料sidecar <Name>' -ForEach @(
+        @{Name='額外群組'; From='common={'; To='other={'}
+        @{Name='執行lookup'; From='title="標題"'; To='title=lookup("title")'}
+        @{Name='重複鍵'; From='title="標題"'; To='title="一",title="二"'}
+    ) {
+        $positiveSource = 'return {common={title="標題"},talents={executioner="處"},notable={shout="吼"}}'
+        $positive = Get-LuaLocalizationDocument -Bytes ([Text.Encoding]::UTF8.GetBytes($positiveSource)) -SourceId 'static-sidecar' -ZhTwSidecar -SyntaxCompilerForTest { 'valid' }
+        $positive.values['title'] | Should -BeExactly '標題'
+        $positive.values['def_executioner'] | Should -BeExactly '處'
+        $positive.values['highlight_shout'] | Should -BeExactly '吼'
+        $Source = Set-LoadoutSingleMutation -Source $positiveSource -From $From -To $To
+        foreach ($control in @('talents={executioner="處"}', 'notable={shout="吼"}')) {
+            ([regex]::Matches($Source, [regex]::Escape($control))).Count | Should -Be 1
+        }
+        $bytes = [Text.Encoding]::UTF8.GetBytes($Source) # Given
+        $doc = Get-LuaLocalizationDocument -Bytes $bytes -SourceId 'static-sidecar' -ZhTwSidecar -SyntaxCompilerForTest { 'valid' } # When
+        $doc.blockedReason | Should -BeExactly 'generated_sidecar_structure_unproven' # Then
+        $doc.values | Should -BeNullOrEmpty
+    }
+    # Scenario：Given 歷史形狀及精確主檔位置，When 對應路徑，Then 僅認可同一 MOD 的 sidecar。
+    # Purpose：保護既有精確路徑 lookup seam，拒絕改名、改 MOD 及大小寫替換。
+    It 'UnitT70_精確路徑lookup拒絕替換 <Name>' -ForEach @(
+        @{Name='正確'; Mod='mods/LoadoutMonitor'; Main='scripts/mods/LoadoutMonitor/LoadoutMonitor_localization.lua'; Expected='scripts/mods/LoadoutMonitor/LoadoutMonitor_localization_zh-tw.lua'}
+        @{Name='其他MOD'; Mod='mods/Other'; Main='scripts/mods/LoadoutMonitor/LoadoutMonitor_localization.lua'; Expected=$null}
+        @{Name='替換主檔'; Mod='mods/LoadoutMonitor'; Main='scripts/mods/LoadoutMonitor/Other_localization.lua'; Expected=$null}
+        @{Name='改大小寫'; Mod='mods/LoadoutMonitor'; Main='scripts/mods/LoadoutMonitor/loadoutmonitor_localization.lua'; Expected=$null}
+    ) {
+        $doc = Read-LoadoutStaticDocument (New-LoadoutReducedSource -Loader -LegacyRecognizedCondition) # Given
+        $actual = Get-LocalizationWorksetSidecarRelativePath -Document $doc -ModRelativePath $Mod -MainRelativePath $Main # When
+        $actual | Should -BeExactly $Expected # Then
+    }
+    # Scenario：Given 獨立 immutable OLD 與 staged NEW，When 現有工作集入口執行，Then 只有雙缺能排除三條件單元。
+    # Purpose：直接保護 New-LocalizationWorkset 的 AND 決策，compiler double 不替代 runtime 證明。
+    It 'InterT80_工作集靜態入口雙側缺檔決策 <Name>' -ForEach @(
+        @{Name='雙缺'; OldPresent=$false; NewPresent=$false; Absent=$true}
+        @{Name='只有OLD有'; OldPresent=$true; NewPresent=$false; Absent=$false}
+        @{Name='只有NEW有'; OldPresent=$false; NewPresent=$true; Absent=$false}
+        @{Name='雙有'; OldPresent=$true; NewPresent=$true; Absent=$false}
+    ) {
+        # Given：保留現行 parser 已能辨識的 OLD 形狀，另由 UnitT45 約束 NEW 正例。
+        $f = New-LoadoutWorksetFixture -Root (Join-Path $TestDrive ([guid]::NewGuid().ToString('N'))) -OldPresent $OldPresent -NewPresent $NewPresent
+        # When：呼叫 production 既有入口，只注入既有靜態編譯接縫，無 fake Lua 執行。
+        $null = & (Join-Path $scripts 'New-LocalizationWorkset.ps1') @f -SyntaxCompilerForTest { 'valid' } -PassThru
+        Test-Path -LiteralPath $f.OutputPath | Should -BeTrue
+        $workset = Get-Content -LiteralPath $f.OutputPath -Raw | ConvertFrom-Json -AsHashtable
+        # Then：只驗 runtime 之前的缺檔決策及可定位鍵；不宣稱 workset 可交付。
+        Assert-LoadoutWorksetAbsenceDecision -Workset $workset -Absent $Absent -StaticOnly
+        if ($NewPresent) { $workset.new.zhTwSidecar.keyCount | Should -Be 3 }
+        if (-not $NewPresent -and $OldPresent) { $workset.new.zhTwSidecar.blockedReason | Should -BeExactly 'generated_sidecar_missing' }
+        else { $workset.new.zhTwSidecar.blockedReason | Should -BeNullOrEmpty }
+    }
+    # Scenario：Given 只有一側（staged NEW 或 immutable OLD）有非標準檔名，When 工作集入口執行，Then 其他語系／大小寫變體不得判 absence。
+    # Purpose：防止缺檔 helper 退化成只比對精確 zh-tw 檔名；非 sidecar 鄰檔（不同前綴或非 .lua）則仍可判 absence。
+    It 'InterT81_工作集入口單側非標準sidecar檔名 <Name>' -ForEach @(
+        @{Name='staged其他語系'; Side='new'; Files=@('LoadoutMonitor_localization_fr.lua'); Absent=$false}
+        @{Name='staged大小寫變體'; Side='new'; Files=@('loadoutmonitor_LOCALIZATION_ZH-TW.LUA'); Absent=$false}
+        @{Name='staged非sidecar鄰檔'; Side='new'; Files=@('LoadoutMonitor_data.lua','LoadoutMonitor_localization_zh-tw.txt'); Absent=$true}
+        @{Name='immutableOLD其他語系'; Side='old'; Files=@('LoadoutMonitor_localization_fr.lua'); Absent=$false}
+        @{Name='immutableOLD大小寫變體'; Side='old'; Files=@('loadoutmonitor_LOCALIZATION_ZH-TW.LUA'); Absent=$false}
+        @{Name='immutableOLD非sidecar鄰檔'; Side='old'; Files=@('LoadoutMonitor_data.lua','LoadoutMonitor_localization_zh-tw.txt'); Absent=$true}
+    ) {
+        # Given：標準 zh-tw sidecar 兩側皆不存在，只在指定一側放非標準檔名。
+        $extra = @{ OldExtraNames=@(); NewExtraNames=@() }
+        if ($Side -ceq 'old') { $extra.OldExtraNames = $Files } else { $extra.NewExtraNames = $Files }
+        $root = Join-Path $TestDrive ([guid]::NewGuid().ToString('N'))
+        $f = New-LoadoutWorksetFixture -Root $root -OldPresent $false -NewPresent $false @extra
+        $dir = 'mods/LoadoutMonitor/scripts/mods/LoadoutMonitor'
+        $tree = @(& git -C $root -c core.quotePath=false ls-tree -r --name-only $f.BaseOid -- $dir)
+        $LASTEXITCODE | Should -Be 0
+        foreach ($name in $Files) {
+            # OLD 檔只存在於 immutable tree（working copy 已移除）；NEW 檔只存在於 staged 目錄。
+            ($tree -ccontains "$dir/$name") | Should -Be ($Side -ceq 'old')
+            @(Get-ChildItem -LiteralPath (Join-Path $root $dir) -Force | Where-Object Name -CEQ $name).Count | Should -Be 0
+            @(Get-ChildItem -LiteralPath (Join-Path $f.StagingModPath 'scripts/mods/LoadoutMonitor') -Force |
+                Where-Object Name -CEQ $name).Count | Should -Be ([int]($Side -ceq 'new'))
+        }
+        # When
+        $null = & (Join-Path $scripts 'New-LocalizationWorkset.ps1') @f -SyntaxCompilerForTest { 'valid' } -PassThru
+        Test-Path -LiteralPath $f.OutputPath | Should -BeTrue
+        $workset = Get-Content -LiteralPath $f.OutputPath -Raw | ConvertFrom-Json -AsHashtable
+        # Then：負例保留兩側三個具名條件單元；正例僅在非 sidecar 鄰檔時排除。
+        Assert-LoadoutWorksetAbsenceDecision -Workset $workset -Absent $Absent -StaticOnly
+    }
+    # Scenario：Given 同 HEAD 的測試專用 repository，When 未提交 tracked 漂移，Then 歷史模式必須拒絕。
+    # Purpose：避免 HEAD 未變就繼續強制舊 blocker；不修改真 Skill production。
+    It 'UnitT90_歷史模式拒絕同HEAD工作內容漂移 <Hidden>' -ForEach @(@{Hidden=$false},@{Hidden=$true}) {
+        $root = Join-Path $TestDrive ([guid]::NewGuid().ToString('N'))
+        New-TestTranslationRepositoryTemplate -RepositoryRoot $root
+        $file = Join-Path $root 'production.lua'
+        [IO.File]::WriteAllText($file, 'return "before"')
+        & git -C $root add -- production.lua
+        if ($LASTEXITCODE) { throw 'fixture add 失敗' }
+        & git -C $root commit --quiet -m fixture
+        if ($LASTEXITCODE) { throw 'fixture commit 失敗' }
+        $oid = (& git -C $root rev-parse HEAD).Trim()
+        $clean = Assert-LoadoutHistoricalBaseline -RepositoryRoot $root -ExpectedCommit $oid -AllowedUntracked @()
+        $clean.workingContentVerified | Should -BeTrue
+        if ($Hidden) {
+            & git -C $root update-index --assume-unchanged -- production.lua
+            if ($LASTEXITCODE) { throw 'fixture assume-unchanged 失敗' }
+        }
+        [IO.File]::WriteAllText($file, 'return "after"') # When：只有 fixture 的 production 漂移
+        (& git -C $root rev-parse HEAD).Trim() | Should -BeExactly $oid
+        { Assert-LoadoutHistoricalBaseline -RepositoryRoot $root -ExpectedCommit $oid -AllowedUntracked @() } | Should -Throw '*historical_baseline_*drift*'
+    }
+}

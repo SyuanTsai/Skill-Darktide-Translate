@@ -231,7 +231,7 @@ function Add-LuaExecutionPacketHexBytesLine([Text.StringBuilder] $Builder, [byte
 }
 
 function New-LuaExecutionPacket([string] $Mode, [string] $SelfMod, [Collections.Generic.Dictionary[string,byte[]]] $Sources,
-    [Collections.IDictionary] $GameSourceBindings) {
+    [Collections.IDictionary] $GameSourceBindings, [string] $Locale, [string[]] $AbsentFiles = @()) {
     $packet = [Text.StringBuilder]::new()
     Add-LuaExecutionPacketLine $packet $Mode
     Add-LuaExecutionPacketLine $packet $SelfMod
@@ -274,16 +274,29 @@ function New-LuaExecutionPacket([string] $Mode, [string] $SelfMod, [Collections.
         Add-LuaExecutionPacketLine $packet ([string]$file.sha256)
         Add-LuaExecutionPacketHexBytesLine $packet ([byte[]]$file.bytes)
     }
-    $sidePaths = @($Sources.Keys | Where-Object { $_ } | Sort-Object -CaseSensitive)
-    Add-LuaExecutionPacketLine $packet ([string]$sidePaths.Count)
-    foreach ($path in $sidePaths) {
-        Add-LuaExecutionPacketHexLine $packet $path
+    # A side load that the audit rewrite cannot express is left unbound in both
+    # modes: binding is optional, and a chunk that loads an unbound path fails
+    # with execution_unbound_sideload, so unrelated siblings cannot block a proof.
+    $sideTexts = [ordered]@{}
+    foreach ($path in @($Sources.Keys | Where-Object { $_ } | Sort-Object -CaseSensitive)) {
         $sourceText = [Text.UTF8Encoding]::new($false, $true).GetString($Sources[$path])
         if ($sourceText.StartsWith([char]0xfeff)) { $sourceText = $sourceText.Substring(1) }
         $sourceText = ConvertTo-LuaExecutionLengthSource $sourceText
-        if ($Mode -ceq 'audit') { $sourceText = ConvertTo-LuaExecutionAuditSource $sourceText }
-        Add-LuaExecutionPacketHexLine $packet $sourceText
+        try { $auditText = ConvertTo-LuaExecutionAuditSource $sourceText }
+        catch { if ([string]$_.Exception.Message -clike 'execution_unsupported_value:*') { continue }; throw }
+        $sideTexts[$path] = if ($Mode -ceq 'audit') { $auditText } else { $sourceText }
     }
+    Add-LuaExecutionPacketLine $packet ([string]$sideTexts.Count)
+    foreach ($path in $sideTexts.Keys) {
+        Add-LuaExecutionPacketHexLine $packet $path
+        Add-LuaExecutionPacketHexLine $packet $sideTexts[$path]
+    }
+    # Host environment: an optional active locale and native sidecar paths verified absent.
+    $locales = @(if ($Locale) { $Locale })
+    Add-LuaExecutionPacketLine $packet ([string]$locales.Count)
+    foreach ($value in $locales) { Add-LuaExecutionPacketHexLine $packet $value }
+    Add-LuaExecutionPacketLine $packet ([string]@($AbsentFiles).Count)
+    foreach ($value in @($AbsentFiles)) { Add-LuaExecutionPacketHexLine $packet $value }
     [Text.Encoding]::ASCII.GetBytes($packet.ToString())
 }
 
@@ -400,7 +413,8 @@ function Invoke-ExecutionProcess($Executable, $Driver, [byte[]] $Packet) {
 function Invoke-LuaLocalizationExecution {
     [CmdletBinding()]
     param([Parameter(Mandatory)][AllowEmptyCollection()][byte[]] $Bytes, [object[]] $Sideloads = @(),
-        [string] $LuaJitPath, [string] $LuaJitReceiptPath, [string] $GameSourceRoot)
+        [string] $LuaJitPath, [string] $LuaJitReceiptPath, [string] $GameSourceRoot,
+        [string] $Locale, [string[]] $AbsentFiles = @())
     $testBinding = Get-LuaExecutionTestSettings
     $testEngine = $testBinding.engine
     # Test settings live in private module state and never bind workset or entry-script parameters.
@@ -436,6 +450,12 @@ function Invoke-LuaLocalizationExecution {
             $total += $file.bytes.LongLength
         }
         if ($total -gt 4MB) { throw 'execution_budget_exceeded' }
+        if (($Locale -and $Locale -cnotmatch '\A[a-z]{2}(?:-[a-z]{2})?\z') -or @($AbsentFiles).Count -gt 16) { throw 'execution_invalid_binding' }
+        $absentSeen = [Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
+        foreach ($absent in @($AbsentFiles)) {
+            if ($absent -cnotmatch '\A\./\.\./mods(?!.*/\.{1,2}(?:/|$))(?:/[A-Za-z0-9_.-]+)+\.lua\z' -or
+                -not $absentSeen.Add($absent)) { throw 'execution_invalid_binding' }
+        }
         if ($Bytes.Length -and $Bytes[0] -eq 27) { throw 'execution_bytecode' }
         $main = $utf8.GetString($Bytes)
         if ($main.StartsWith([char]0xfeff)) { $main = $main.Substring(1) }
@@ -447,7 +467,7 @@ function Invoke-LuaLocalizationExecution {
                 $data = $sources[$path]
                 if ($data.Length -and $data[0] -eq 27) { throw 'execution_bytecode' }
             }
-            $packets[$mode] = New-LuaExecutionPacket $mode $selfMod $sources $gameSourceBindings
+            $packets[$mode] = New-LuaExecutionPacket $mode $selfMod $sources $gameSourceBindings $Locale @($AbsentFiles)
         }
         $inputSha = if ($null -ne $testEngine) { Get-ExecutionHash $Bytes }
         $first = $null

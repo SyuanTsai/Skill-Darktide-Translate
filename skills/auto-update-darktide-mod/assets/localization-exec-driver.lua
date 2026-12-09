@@ -148,6 +148,21 @@ local function run()
         if sideloads[path] then fail("execution_invalid_binding", path) end
         sideloads[path] = unhex(assert(io.read("*l")))
     end
+    -- Host environment for a scanner-proven native sidecar loader: the active
+    -- locale and the exact sidecar paths the host verified absent on this side.
+    local hostLocales = readList()
+    if #hostLocales > 1 or (hostLocales[1] and not (hostLocales[1]:match("^%l%l$") or hostLocales[1]:match("^%l%l%-%l%l$"))) then
+        fail("execution_invalid_binding", "locale")
+    end
+    local hostLocale = hostLocales[1]
+    local hostAbsentFiles = {}
+    for _, path in ipairs(readList()) do
+        if hostAbsentFiles[path] or path:sub(1, 10) ~= "./../mods/" or path:sub(-4) ~= ".lua" or
+            path:sub(10):find("/%.%.?/") or path:sub(10):find("/%.%.?$") or not path:sub(10):match("^[%w_%./%-]+$") then
+            fail("execution_invalid_binding", path)
+        end
+        hostAbsentFiles[path] = true
+    end
     local env, calls, globals, units, bindings = {}, {}, {}, {}, {}
     local constructionGlobals, constructionUnits = {}, {}
     local generatedKeyWrites = {}
@@ -649,16 +664,24 @@ local function run()
             return execute(sideloads[path])
         end)),
     }
+    -- Guest-owned MOD fields: only identifier-shaped string keys that are not
+    -- driver methods, and only after the guest wrote them. Unwritten reads fail.
+    local modFields = {}
+    local function writeModField(k, v)
+        checkProxyArguments(k, v)
+        if type(k) ~= "string" or modValues[k] ~= nil or v == nil or not k:match("^[A-Za-z_][A-Za-z0-9_]*$") then
+            fail("execution_global_write", "mod:" .. tostring(k))
+        end
+        modFields[k] = v
+    end; registerInternalFunction(writeModField)
     mod = setmetatable({}, { __metatable = false,
         __index = registerInternalFunction(function(_, k)
             checkProxyArguments(k)
             if modValues[k] ~= nil then return modValues[k] end
+            if type(k) == "string" and modFields[k] ~= nil then return modFields[k] end
             fail("execution_unsupported_call", "mod:" .. tostring(k))
         end),
-        __newindex = registerInternalFunction(function(_, k, v)
-            checkProxyArguments(k, v)
-            fail("execution_global_write", "mod:" .. tostring(k))
-        end) })
+        __newindex = registerInternalFunction(function(_, k, v) writeModField(k, v) end) })
     local wrapGameFunction, copyGameModuleValue, isCallTimePure
     local function gameChildPath(path, key)
         if type(key) == "string" then return path .. "." .. key end
@@ -1263,9 +1286,57 @@ local function run()
     string.dump = nil
     local safeStringValues = {}
     local rawGmatch = string.gmatch
+    -- string.format with a symbolic argument: only a plain-string format whose
+    -- directives are exactly %s (one per argument) and %%, with string, symbolic
+    -- or integer arguments. %s of a string is the string itself and of an integer
+    -- its tostring, so the result is the same concatenation as with real strings.
+    local function symbolicFormat(fmt, ...)
+        local count = select("#", ...)
+        if type(fmt) ~= "string" or nodes[fmt] then unsupported() end
+        local pieces, literal, position, used = {}, {}, 1, 0
+        while position <= #fmt do
+            local c = string.sub(fmt, position, position)
+            if c ~= "%" then
+                literal[#literal + 1] = c
+                position = position + 1
+            else
+                local d = string.sub(fmt, position + 1, position + 1)
+                if d == "%" then
+                    literal[#literal + 1] = "%"
+                elseif d == "s" then
+                    used = used + 1
+                    if used > count then unsupported() end
+                    local arg = select(used, ...)
+                    if nodes[arg] then
+                        if #literal > 0 then pieces[#pieces + 1] = table.concat(literal); literal = {} end
+                        pieces[#pieces + 1] = arg
+                    elseif type(arg) == "string" then
+                        literal[#literal + 1] = arg
+                    else
+                        if type(arg) ~= "number" or arg % 1 ~= 0 or arg ~= arg or arg >= 2^53 or arg <= -2^53 then unsupported() end
+                        literal[#literal + 1] = tostring(arg)
+                    end
+                else
+                    unsupported()
+                end
+                position = position + 2
+            end
+        end
+        if used ~= count then unsupported() end
+        if #literal > 0 then pieces[#pieces + 1] = table.concat(literal) end
+        if #pieces == 0 then return "" end
+        local result = pieces[#pieces]
+        for i = #pieces - 1, 1, -1 do result = pieces[i] .. result end
+        return result
+    end; registerInternalFunction(symbolicFormat)
     for k, fn in pairs(string) do
         safeStringValues[k] = registerInternalFunction(function(...)
             checkProxyArguments(...)
+            if k == "format" then
+                for i = 2, select("#", ...) do
+                    if nodes[select(i, ...)] then return symbolicFormat(...) end
+                end
+            end
             for i = 1, select("#", ...) do
                 if nodes[select(i, ...)] then unsupported() end
             end
@@ -1409,6 +1480,50 @@ local function run()
         end) })
     bindings.Localize = symbolic("Localize")
     for _, proxy in ipairs({mod, bindings.table, bindings.math, safeString}) do protected[proxy] = true end
+    -- Main-chunk host globals. Managers exposes only localization:language(),
+    -- returning the host-bound locale; Mods exposes only lua.io.open(path, "r")
+    -- for a host-verified absent path, which returns nil as the real probe does.
+    local hostGlobals = {}
+    local function sealedView(label, members)
+        local view = setmetatable({}, { __metatable = false,
+            __index = registerInternalFunction(function(_, k)
+                checkProxyArguments(k)
+                if type(k) == "string" and members[k] ~= nil then return members[k] end
+                fail("execution_unbound_global", label .. "." .. tostring(k))
+            end),
+            __newindex = registerInternalFunction(function(_, k, v)
+                checkProxyArguments(k, v)
+                fail("execution_global_write", label .. "." .. tostring(k))
+            end) })
+        protected[view] = true
+        return view
+    end; registerInternalFunction(sealedView)
+    if hostLocale then
+        local localizationMembers = {}
+        local localization = sealedView("Managers.localization", localizationMembers)
+        localizationMembers.language = registerInternalFunction(function(receiver, ...)
+            checkProxyArguments(receiver, ...)
+            if not rawequal(receiver, localization) or select("#", ...) > 0 then
+                fail("execution_unsupported_call", "Managers.localization:language")
+            end
+            record("Managers.localization:language", "")
+            return hostLocale
+        end)
+        hostGlobals.Managers = sealedView("Managers", { localization = localization })
+    end
+    if next(hostAbsentFiles) ~= nil then
+        local open = registerInternalFunction(function(path, mode, ...)
+            checkProxyArguments(path, mode, ...)
+            if nodes[path] or type(path) ~= "string" or nodes[mode] or mode ~= "r" or select("#", ...) > 0 then
+                fail("execution_unsupported_call", "Mods.lua.io.open")
+            end
+            if not hostAbsentFiles[path] then fail("execution_unsupported_call", "Mods.lua.io.open:" .. path) end
+            record("Mods.lua.io.open", path)
+            return nil
+        end)
+        local ioView = sealedView("Mods.lua.io", { open = open })
+        hostGlobals.Mods = sealedView("Mods", { lua = sealedView("Mods.lua", { io = ioView }) })
+    end
     bindings.get_mod = registerInternalFunction(function(name, ...)
         checkArgument("get_mod", "string", name, ...)
         if name ~= selfMod then fail("execution_unsupported_call", "get_mod:" .. name) end
@@ -1587,6 +1702,10 @@ local function run()
             return t
         end)
         bindings.__localization_writer = registerInternalFunction(function(t)
+            -- Audit-mode rewrites every field assignment; MOD fields keep the same rules as raw mode.
+            if rawequal(t, mod) then
+                return setmetatable({}, { __metatable=false, __newindex=registerInternalFunction(function(_, k, v) writeModField(k, v) end) })
+            end
             return setmetatable({}, { __metatable=false, __newindex=registerInternalFunction(function(_, k, v) write(t, k, v) end) })
         end)
     end
@@ -1732,6 +1851,7 @@ local function run()
                 checkAbsentGameTaint(value)
                 return copyGameModuleValue(value, gameWriteOwners[k] or sourcePath, "global." .. tostring(k), true, 0, true)
             end
+            if not activeGameModule and type(k) == "string" and hostGlobals[k] ~= nil then return hostGlobals[k] end
             fail("execution_unbound_global", k)
         end),
         __newindex=registerInternalFunction(function(_, k, v)

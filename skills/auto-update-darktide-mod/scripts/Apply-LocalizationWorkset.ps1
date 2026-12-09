@@ -184,7 +184,11 @@ function Assert-ApplyCoverage {
         $old.units = @($old.units | Where-Object { -not $_['conditionalZhTwSidecar'] })
         $inputDocument.units = @($inputDocument.units | Where-Object { -not $_['conditionalZhTwSidecar'] })
     }
-    Set-LocalizationExecutionPair $old $inputDocument $oldBytes $inputBytes $dynamicList $LuaJitPath $LuaJitReceiptPath -GameSourceRoot $GameSourceRoot
+    # Apply re-verifies the staged sidecar absence (Assert-ApplySidecarAbsent) before any write.
+    $oldSideloads = [ordered]@{ kind = 'tree'; repository = [string]$Workset.old.repositoryRoot; commit = [string]$Workset.baseOid; modRelativePath = [string]$Workset.modRelativePath; mainPath = [string]$Workset.old.path }
+    $newSideloads = [ordered]@{ kind = 'staged'; root = [string]$Workset.new.root; mainPath = [string]$Workset.new.path; modRelativePath = [string]$Workset.modRelativePath }
+    $sidecarAbsent = $null -ne $Workset.new['zhTwSidecar'] -and $Workset.new.zhTwSidecar['absenceVerified'] -eq $true
+    Set-LocalizationExecutionPair $old $inputDocument $oldBytes $inputBytes $dynamicList $LuaJitPath $LuaJitReceiptPath -GameSourceRoot $GameSourceRoot -SidecarAbsenceVerified:$sidecarAbsent -OldSideloadSource $oldSideloads -NewSideloadSource $newSideloads
     Assert-LocalizationExecutionGeneratedWorkset $Workset $old $inputDocument
     Assert-LocalizationSourceCoverage $Workset.old.coverage $old 'OLD' -DynamicList $dynamicList
     Assert-LocalizationSourceCoverage $Workset.new.coverage $inputDocument 'NEW' $old -DynamicList $dynamicList
@@ -205,7 +209,7 @@ function Assert-ApplyCoverage {
     }
     if ($null -ne $OutputBytes) {
         $output = Get-LuaLocalizationDocument -Bytes $OutputBytes -SourceId $Workset.sourceId -HeartbeatAction $HeartbeatAction -SyntaxCompilerForTest $SyntaxCompilerForTest -LuaJitPath $LuaJitPath -LuaJitReceiptPath $LuaJitReceiptPath -MoodNames $moodNames
-        Assert-LocalizationExecutionOutput $old $inputDocument $output $OutputBytes $dynamicList $LuaJitPath $LuaJitReceiptPath -GameSourceRoot $GameSourceRoot -Workset $Workset
+        Assert-LocalizationExecutionOutput $old $inputDocument $output $OutputBytes $dynamicList $LuaJitPath $LuaJitReceiptPath -GameSourceRoot $GameSourceRoot -Workset $Workset -SidecarAbsenceVerified:$sidecarAbsent -SideloadSource $newSideloads
         $outputCoverage = Get-LocalizationSourceCoverage $output $dynamicList $inputDocument
         Assert-LocalizationSourceCoverage $outputCoverage $output 'OUTPUT' $inputDocument -DynamicList $dynamicList
         $newCoverage = Get-LocalizationSourceCoverage $inputDocument $dynamicList $old
