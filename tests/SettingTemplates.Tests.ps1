@@ -111,11 +111,12 @@ Describe 'Markers settings templates (rule 4, static and host)' {
         Get-LocalizationExecutionHostEnvironment (Read-SettingDocument (New-SettingSource -Before 'local pairs = pairs')) $false | Should -BeNullOrEmpty
     }
 
-    # Scenario: Given raw and audit runs that differ only in the multiset of setting IDs read, When execution compares them, Then it is nondeterministic.
-    # Purpose: setting reads are order-only; the same IDs must be read the same number of times in every run.
-    It 'UnitT7464_setting read multiset <Name>' -ForEach @(
-        @{Name='same multiset'; Audit=@('a_R', 'a_R', 'b_G'); Nondeterministic=$false}
-        @{Name='other count'; Audit=@('a_R', 'b_G'); Nondeterministic=$true}
+    # Scenario: Given raw and audit runs that differ only in the setting IDs read, When execution compares them, Then only a different set of IDs is nondeterministic.
+    # Purpose: setting reads are a set; Markers may revisit a loc key while adding keys during pairs(loc), so only the read count may differ.
+    It 'UnitT7464_setting read set <Name>' -ForEach @(
+        @{Name='same reads'; Audit=@('a_R', 'a_R', 'b_G'); Nondeterministic=$false}
+        @{Name='other count'; Audit=@('a_R', 'b_G'); Nondeterministic=$false}
+        @{Name='missing ID'; Audit=@('a_R', 'a_R'); Nondeterministic=$true}
         @{Name='other ID'; Audit=@('a_R', 'a_R', 'c_G'); Nondeterministic=$true}
     ) {
         . (Join-Path $PSScriptRoot 'LocalizationExecutionFixtureSupport.ps1')

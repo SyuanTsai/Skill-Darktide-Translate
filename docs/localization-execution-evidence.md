@@ -615,7 +615,11 @@ In the driver:
 
 Setting reads are not call records, because `apply_colours` reads them in
 `pairs(loc)` order and LuaJIT's string hash seed varies between runs. The
-output instead carries `settingReads`, the sorted multiset of IDs read.
+output instead carries `settingReads`, the sorted set of distinct IDs read.
+Markers NEW adds `loc` keys (border colour rows) while `apply_colours`
+traverses `pairs(loc)`, so LuaJIT may visit a key again and read its settings
+again. Only the number of reads may differ; the set of IDs and every row must
+match.
 - Raw runs must have identical output hashes, so every row, every remaining
   call and this multiset must match.
 - The audit run must have the same `settingReads`.

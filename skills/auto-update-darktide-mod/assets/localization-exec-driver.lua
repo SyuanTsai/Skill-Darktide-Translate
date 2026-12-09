@@ -48,6 +48,7 @@ end; registerInternalFunction(quote)
 -- live at chunk level (the driver runs once per process).
 -- Setting IDs read through the rule 4 templates; output as a sorted multiset.
 local settingReads = {}
+local settingReadSeen = {}
 -- Constant-key duplicates inside one table constructor whose values are both
 -- tables (audit run only). The host accepts a reported path only for a
 -- scanner-proven duplicate unit and otherwise fails closed.
@@ -856,10 +857,14 @@ local function run()
             fail("execution_unsupported_call", "mod:get")
         end
         -- Not a call record: apply_colours reads settings in pairs(loc) order,
-        -- which LuaJIT's per-state string hash seed varies between runs. The
-        -- sorted multiset of IDs read is output instead, so every run must read
-        -- the same IDs the same number of times.
-        settingReads[#settingReads + 1] = id
+        -- which LuaJIT's per-state string hash seed varies between runs, and
+        -- Markers adds loc keys during that traversal, so a key may be visited
+        -- again. The sorted set of distinct IDs read is output instead, so
+        -- every run must read the same IDs.
+        if not settingReadSeen[id] then
+            settingReadSeen[id] = true
+            settingReads[#settingReads + 1] = id
+        end
         local token = setmetatable({}, settingMeta)
         settingTokens[token] = id
         protected[token] = true

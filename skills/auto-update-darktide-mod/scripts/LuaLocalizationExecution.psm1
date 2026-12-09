@@ -427,9 +427,10 @@ function Invoke-ExecutionProcess($Executable, $Driver, [byte[]] $Packet) {
             # Sorted multiset of Markers setting IDs read (rule 4); the raw runs
             # compare it through the output hash and audit compares it below.
             $settingReadsElement = [Text.Json.JsonElement]::new()
-            $output.settingReads = if ($document.RootElement.TryGetProperty('settingReads', [ref]$settingReadsElement)) {
-                @($settingReadsElement.EnumerateArray() | ForEach-Object { $_.GetString() })
-            } else { @() }
+            $output.settingReads = @()
+            if ($document.RootElement.TryGetProperty('settingReads', [ref]$settingReadsElement)) {
+                $output.settingReads = @($settingReadsElement.EnumerateArray() | ForEach-Object { $_.GetString() })
+            }
             # Sorted row paths of constant-key duplicates in one table constructor
             # (audit run only); the coverage host accepts only scanner-proven ones.
             $duplicatesElement = [Text.Json.JsonElement]::new()
@@ -570,6 +571,10 @@ function Invoke-LuaLocalizationExecution {
                     if ($testBinding.verifyPureCalls -and $run['selfTestEvidence']) { $result.selfTestEvidence = $run.selfTestEvidence }
                     throw $run.failure
                 }
+            }
+            # Setting reads are compared as a set of distinct IDs.
+            if ($null -ne $run.data -and $run.data.Contains('settingReads')) {
+                $run.data.settingReads = @(@($run.data.settingReads) | Where-Object { $null -ne $_ } | Sort-Object -Unique -CaseSensitive)
             }
             if ($null -eq $first) { $first = $run }
             elseif ($mode -ceq 'raw' -and $first.sha256 -cne $run.sha256) {
