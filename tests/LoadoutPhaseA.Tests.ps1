@@ -290,6 +290,54 @@ Describe 'Loadout Phase A：靜態單元層（無 runtime 證明）' {
             $raw.Contains((& $hex '__localization_key')) | Should -BeFalse
         }
     }
+    # Scenario：Given 執行輸出含靜態證明的 game_class_name_ 生成列，When 對照靜態單元，Then 只有「綁定 locale 下唯一值為對應 Localize」的列成為免翻譯透傳列。
+    # Purpose：透傳列不進工作集；前綴未經靜態證明、非生成寫入、多欄、非 locale 鍵、建構值、非 Localize、參數不符、字串值、巢狀鍵、未綁定或 en locale 都維持 execution_unit_without_static_location。
+    It 'UnitT54_遊戲在地化透傳生成列 <Name>' -ForEach @(
+        @{Name='透傳'; Change=$null; Locale='zh-tw'; Pass=$true}
+        @{Name='未綁定locale'; Change=$null; Locale=''; Pass=$false}
+        @{Name='en locale'; Change='en-locale'; Locale='en'; Pass=$false}
+        @{Name='前綴未經靜態證明'; Change='no-prefix'; Locale='zh-tw'; Pass=$false}
+        @{Name='非生成寫入'; Change='not-generated'; Locale='zh-tw'; Pass=$false}
+        @{Name='另有en'; Change='extra-en'; Locale='zh-tw'; Pass=$false}
+        @{Name='非locale鍵'; Change='zh-cn'; Locale='zh-tw'; Pass=$false}
+        @{Name='建構值'; Change='construction'; Locale='zh-tw'; Pass=$false}
+        @{Name='mod:localize'; Change='mod-localize'; Locale='zh-tw'; Pass=$false}
+        @{Name='參數不符'; Change='argument'; Locale='zh-tw'; Pass=$false}
+        @{Name='字串值'; Change='string'; Locale='zh-tw'; Pass=$false}
+        @{Name='巢狀鍵'; Change='nested'; Locale='zh-tw'; Pass=$false}
+    ) {
+        InModuleScope LocalizationCoverage -Parameters @{ Change = $Change; Locale = $Locale; Pass = $Pass } {
+            $path = if ($Change -ceq 'nested') { 'return/group.game_class_name_veteran' } else { 'return/game_class_name_veteran' }
+            $language = if ($Change -ceq 'zh-cn') { 'zh-cn' } elseif ($Change -ceq 'en-locale') { 'en' } else { 'zh-tw' }
+            $symbol = @{ kind = 'call'; name = 'Localize'; args = @('loc_class_veteran_name') }
+            if ($Change -ceq 'mod-localize') { $symbol.name = 'mod:localize' }
+            if ($Change -ceq 'argument') { $symbol.args = @('loc_class_zealot_name') }
+            $value = if ($Change -ceq 'string') { 'Veteran' } else { @{ '$sym' = $symbol } }
+            $row = @{ $language = $value }
+            if ($Change -ceq 'extra-en') { $row.en = 'Veteran' }
+            $construction = if ($Change -ceq 'construction') { @{ en = 'x' } } else { @{} }
+            $document = [ordered]@{
+                units = @([ordered]@{ unitId = 'u1'; containerPath = '$'; key = 'title'; blockedReason = $null
+                    sourceExpression = [ordered]@{ raw = '"Title"' }; zhTwExpression = $null })
+            }
+            if ($Change -cne 'no-prefix') { $document.gameLocalizedPassthroughPrefixes = @('game_class_name_') }
+            $run = [ordered]@{ output = [ordered]@{
+                units = @{ 'return/title' = @{ en = 'Title' }; $path = $row }
+                globalStrings = @{}
+                constructionUnits = @{ 'return/title' = @{ en = 'Title' }; $path = $construction }
+                constructionGlobalStrings = @{}
+                generatedKeyWrites = @(if ($Change -cne 'not-generated') { $path })
+                gameSource = [ordered]@{ files = @() } } }
+            if ($Pass) {
+                $rows = Get-ExecutionRows $document $run $Locale # When
+                @($rows.passthrough.Keys) | Should -Be @($path) # Then
+                $rows.byId.Keys | Should -Be @('u1')
+                $rows.generated.Count | Should -Be 0
+            } else {
+                { Get-ExecutionRows $document $run $Locale } | Should -Throw "execution_unit_without_static_location:$path"
+            }
+        }
+    }
     # Scenario：Given 三類純字串 sidecar，When 經既有 sidecar parser，Then 僅有精確三鍵。
     # Purpose：以現有入口驗證封閉 lookup 映射，不宣稱已解析原包 datalookup 相依檔。
     It 'UnitT50_純資料sidecar僅映射精確三生成點' {

@@ -12,7 +12,39 @@ $script:executionReasons = @('opaque_call_sequence_changed','opaque_expression_p
     'uncovered_language_fields','generated_prerequisite_opaque_expression','unsupported_generated_localization_key',
     'localization_accumulator_reference_unproven','accumulator_statement_unproven','unproven_localization_units')
 
-function Get-ExecutionRows($Document, $Run) {
+# A generated row under a game-localized passthrough prefix that the scanner
+# proved statically (the exact Loadout class-name loop), written only under the
+# bound host locale, whose sole value is the game's own Localize call for that
+# key. The game supplies the active language text, so the row needs no source
+# location and no translation; it is kept out of the workset and must be
+# reproduced exactly by OUTPUT replay.
+$script:ExecutionPassthroughLocalizeKeys = @{ 'game_class_name_' = { param($Rest) 'loc_class_' + $Rest + '_name' } }
+
+function Test-ExecutionLocalePassthroughRow([string] $Key, $Row, $ConstructionRow, $GeneratedWrites, [string] $Locale, $Document) {
+    if ([string]::IsNullOrEmpty($Locale) -or $Locale -ceq 'en' -or $Key -cnotmatch '\Areturn/([^.]+)\z') { return $false }
+    $name = $Matches[1]
+    $expectedArgument = $null
+    foreach ($prefix in @($Document['gameLocalizedPassthroughPrefixes'] | Where-Object { $_ })) {
+        if (-not $script:ExecutionPassthroughLocalizeKeys.ContainsKey([string]$prefix) -or
+            -not $name.StartsWith([string]$prefix, [StringComparison]::Ordinal) -or $name.Length -le $prefix.Length) { continue }
+        $expectedArgument = & $script:ExecutionPassthroughLocalizeKeys[[string]$prefix] $name.Substring($prefix.Length)
+    }
+    if ($null -eq $expectedArgument -or
+        -not $GeneratedWrites.Contains($Key) -or $Row -isnot [Collections.IDictionary] -or $Row.Count -ne 1 -or
+        -not $Row.Contains($Locale)) { return $false }
+    if ($null -ne $ConstructionRow -and ($ConstructionRow -isnot [Collections.IDictionary] -or $ConstructionRow.Count -ne 0)) { return $false }
+    $value = $Row[$Locale]
+    if ($value -isnot [Collections.IDictionary] -or $value.Count -ne 1 -or -not $value.Contains('$sym')) { return $false }
+    $symbol = $value['$sym']
+    if ($symbol -isnot [Collections.IDictionary] -or $symbol.Count -ne 3 -or
+        -not [string]::Equals([string]$symbol['kind'], 'call', [StringComparison]::Ordinal) -or
+        -not [string]::Equals([string]$symbol['name'], 'Localize', [StringComparison]::Ordinal)) { return $false }
+    $arguments = @($symbol['args'])
+    $arguments.Count -eq 1 -and $arguments[0] -is [string] -and
+        [string]::Equals($arguments[0], $expectedArgument, [StringComparison]::Ordinal)
+}
+
+function Get-ExecutionRows($Document, $Run, [string] $Locale) {
     $rows = [Collections.Generic.Dictionary[string,object]]::new([StringComparer]::Ordinal)
     foreach ($section in @($Run.output.units, $Run.output.globalStrings)) {
         foreach ($key in $section.Keys) { $rows.Add($key, $section[$key]) }
@@ -84,13 +116,20 @@ function Get-ExecutionRows($Document, $Run) {
         $constructionById.Add($unit.unitId, $comparisonRow)
     }
     $generated = [Collections.Generic.Dictionary[string,object]]::new([StringComparer]::Ordinal)
-    foreach ($key in $rows.Keys) {
+    $passthrough = [ordered]@{}
+    foreach ($key in @($rows.Keys | Sort-Object -CaseSensitive)) {
         if ($located.Contains($key)) { continue }
+        $initialRow = if ($construction.ContainsKey($key)) { $construction[$key] } else { $null }
+        if (Test-ExecutionLocalePassthroughRow $key $rows[$key] $initialRow $generatedWrites $Locale $Document) {
+            $passthrough[$key] = $rows[$key]
+            continue
+        }
         if (-not $gameSourceMode -or -not $generatedWrites.Contains($key)) { throw "execution_unit_without_static_location:$key" }
         $initial = if ($construction.ContainsKey($key)) { $construction[$key] } else { [ordered]@{} }
         $generated.Add($key, [ordered]@{ final=$rows[$key]; construction=$initial })
     }
-    [ordered]@{ rows=$rows; byId=$byId; constructionById=$constructionById; generated=$generated; generatedWrites=$generatedWrites; gameSource=$Run.output.gameSource }
+    [ordered]@{ rows=$rows; byId=$byId; constructionById=$constructionById; generated=$generated; generatedWrites=$generatedWrites
+        passthrough=$passthrough; gameSource=$Run.output.gameSource }
 }
 
 function Get-ExecutionVisibleKey([string] $Path) {
@@ -450,7 +489,7 @@ function Set-LocalizationExecutionPair {
             $failed = $true
             continue
         }
-        try { $rows = Get-ExecutionRows $doc $run }
+        try { $rows = Get-ExecutionRows $doc $run $(if ($null -ne $environment) { $environment.locale }) }
         catch { $doc.executionFailure = $_.Exception.Message; $failed = $true; continue }
         $evidence += @{ document=$doc; bytes=$bytes; coverage=$coverage; run=$run; rows=$rows; environment=$environment
             loadedSideloads=(Get-LocalizationExecutionLoadedSideloads $run $sideloads) }
@@ -478,6 +517,7 @@ function Set-LocalizationExecutionPair {
         $item.document.executionRows = $item.rows.byId
         $item.document.executionConstructionRows = $item.rows.constructionById
         $item.document.executionGeneratedRows = $item.rows.generated
+        $item.document.executionPassthroughRows = $item.rows.passthrough
         foreach ($unit in $item.document.units) {
             if ($item.rows.byId.ContainsKey([string]$unit.unitId)) {
                 $unit.executionEn = $item.rows.byId[$unit.unitId]['en']
@@ -529,7 +569,7 @@ function Assert-LocalizationExecutionOutput {
     $run = Invoke-LocalizationExecutionWithEnvironment $Bytes $environment $LuaJitPath $LuaJitReceiptPath $GameSourceRoot $sideloads
     if ($run.symbolObservation) { throw ('execution_survival_failed:execution_symbol_observation_unsupported:' + $run.symbolObservation) }
     if (-not $run.succeeded) { throw ('execution_survival_failed:' + $run.blockers[0].code + ':' + $run.blockers[0].key) }
-    try { $rows = Get-ExecutionRows $Output $run }
+    try { $rows = Get-ExecutionRows $Output $run $(if ($null -ne $environment) { $environment.locale }) }
     catch {
         $failure = $_.Exception.Message
         if ($failure -cmatch '^execution_static_mismatch:((?:return|global)/.+)$') {
@@ -633,6 +673,10 @@ function Assert-LocalizationExecutionOutput {
                 $outputUnit.executionFinalZhTw = $outputRow['zh-tw']
             }
         }
+    }
+    $newPassthrough = if ($New.Contains('executionPassthroughRows')) { $New.executionPassthroughRows } else { [ordered]@{} }
+    if ((ConvertTo-Json -InputObject $newPassthrough -Depth 20 -Compress) -cne (ConvertTo-Json -InputObject $rows.passthrough -Depth 20 -Compress)) {
+        throw 'execution_survival_failed:locale_passthrough_changed'
     }
     try { Assert-LocalizationExecutionGeneratedPair $New.executionGeneratedRows $rows.generated 'OUTPUT' }
     catch { throw ('execution_survival_failed:' + $_.Exception.Message) }

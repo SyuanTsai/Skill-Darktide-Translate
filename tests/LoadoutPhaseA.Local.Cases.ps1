@@ -218,6 +218,31 @@ return {
             [string]$run.output.units['return/title'].en['$sym'] | Should -Not -BeNullOrEmpty
         }
     }
+    # Scenario：Given Loadout 職業名稱迴圈在 zh-tw locale 下執行，When 對照有靜態透傳前綴證明的文件，Then 真實 driver 輸出的列成為免翻譯透傳列。
+    # Purpose：確認 driver 的符號編碼與透傳規則一致；值多一層串接或另寫 en 欄位時仍是 execution_unit_without_static_location。
+    It 'RuntimeT15_職業名稱透傳列 <Name>' -ForEach @(
+        @{Name='Loadout形狀'; Write='locr["game_class_name_"..class][lid] = Localize("loc_class_"..class.."_name")'; Pass=$true}
+        @{Name='值再串接'; Write='locr["game_class_name_"..class][lid] = Localize("loc_class_"..class.."_name").."!"'; Pass=$false}
+        @{Name='另寫en'; Write='locr["game_class_name_"..class][lid] = Localize("loc_class_"..class.."_name"); locr["game_class_name_"..class].en = "Class"'; Pass=$false}
+    ) {
+        $source = "local mod = get_mod(`"LoadoutMonitor`")`nlocal lid = Managers.localization:language()`nlocal locr = {`n`ttitle = {`n`t`ten = `"Title`",`n`t},`n}`nfor _,class in pairs({`"veteran`",`"zealot`"}) do`n`tlocr[`"game_class_name_`"..class] = locr[`"game_class_name_`"..class] or {}`n`t$Write`nend`nreturn locr`n"
+        $run = Invoke-LuaLocalizationExecution -Bytes ([Text.Encoding]::UTF8.GetBytes($source)) -LuaJitPath $LuaJitPath -LuaJitReceiptPath $LuaJitReceiptPath -Locale 'zh-tw'
+        @($run.blockers).Count | Should -Be 0
+        $run.succeeded | Should -BeTrue
+        InModuleScope LocalizationCoverage -Parameters @{ Run = $run; Pass = $Pass } {
+            $document = [ordered]@{
+                units = @([ordered]@{ unitId = 'u1'; containerPath = '$'; key = 'title'; blockedReason = $null
+                    sourceExpression = [ordered]@{ raw = '"Title"' }; zhTwExpression = $null })
+                gameLocalizedPassthroughPrefixes = @('game_class_name_')
+            }
+            if ($Pass) {
+                $rows = Get-ExecutionRows $document $Run 'zh-tw'
+                (@($rows.passthrough.Keys) -join ',') | Should -BeExactly 'return/game_class_name_veteran,return/game_class_name_zealot'
+            } else {
+                { Get-ExecutionRows $document $Run 'zh-tw' } | Should -Throw 'execution_unit_without_static_location:return/game_class_name_*'
+            }
+        }
+    }
     # Scenario：Given NEW myl_nt 及四種兩側 sidecar 狀態，When 真工作集執行，Then 僅雙缺可排除條件鍵。
     # Purpose：保留 runtime 版本的同一入口驗收預期；本機缺 runtime 時明列未執行。
     It 'InterT80_NEW受管runtime雙側缺檔決策 <Name>' -ForEach @(

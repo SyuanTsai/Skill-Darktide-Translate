@@ -396,6 +396,17 @@ unguarded `==` or `~=` operator, or any bracket left unguarded, still blocks
 the proof. Quoted strings, long strings and comments can contain operator-like
 text. The blocker records the first offending token and its offset.
 Runs with zero symbolic nodes use native equality and table key semantics.
+
+An emitted row without a static location normally blocks the proof. One
+exception covers game-localized passthrough rows. The scanner must have proven
+the exact class-name loop and recorded its `game_class_name_` prefix in
+`gameLocalizedPassthroughPrefixes`. The row must be a top-level generated write
+whose only field is the bound host locale (never `en`), with no constructor
+values. Its value must be the symbol `Localize("loc_class_<class>_name")` for the
+row's own `game_class_name_<class>` key. The game supplies that text in the
+active language, so these rows enter no workset unit and need no translation.
+OUTPUT replay must reproduce the same passthrough rows exactly
+(`execution_survival_failed:locale_passthrough_changed`).
 Numeric values use `%.17g`. An operation whose table semantics cannot be
 reproduced by the write recorder blocks the proof.
 
