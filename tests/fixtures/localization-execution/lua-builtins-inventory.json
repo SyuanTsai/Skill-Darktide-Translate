@@ -1,5 +1,5 @@
 {
-  "luaJitSha256": "a37113849fb56ad62db727a252bcd02abfd5a2ae8b1bbec6216ac2ee535f99ea",
+  "luaJitSha256": "e6607ef61e24ce2fde0b72215e0d968f415bbcdced43f2ef43a690f7c61bd430",
   "functions": [
     { "name": "math.deg", "library": "math", "source": "deg", "lineDefined": -1, "guestAccessible": true, "binding": "bindings.math (safeMathValues)" },
     { "name": "math.rad", "library": "math", "source": "rad", "lineDefined": -1, "guestAccessible": true, "binding": "bindings.math (safeMathValues)" },
