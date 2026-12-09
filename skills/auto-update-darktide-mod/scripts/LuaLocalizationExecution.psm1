@@ -459,6 +459,28 @@ function Invoke-ExecutionProcess($Executable, $Driver, [byte[]] $Packet) {
     }
 }
 
+# Names the first differing output field (and row key or list index) for an
+# execution_nondeterministic blocker; the comparison itself stays unchanged.
+function Get-ExecutionOutputDifference($First, $Second, [string[]] $Fields) {
+    foreach ($field in $Fields) {
+        $a = $First[$field]; $b = $Second[$field]
+        if ((ConvertTo-Json -InputObject $a -Depth 40 -Compress) -ceq (ConvertTo-Json -InputObject $b -Depth 40 -Compress)) { continue }
+        if ($a -is [Collections.IDictionary] -and $b -is [Collections.IDictionary]) {
+            $keys = [Collections.Generic.SortedSet[string]]::new([StringComparer]::Ordinal)
+            foreach ($key in @($a.Keys) + @($b.Keys)) { $null = $keys.Add([string]$key) }
+            foreach ($key in $keys) {
+                if ((ConvertTo-Json -InputObject $a[$key] -Depth 40 -Compress) -cne (ConvertTo-Json -InputObject $b[$key] -Depth 40 -Compress)) { return "$field.$key" }
+            }
+        } elseif ($a -is [array] -and $b -is [array]) {
+            for ($index = 0; $index -lt [Math]::Max($a.Count, $b.Count); $index++) {
+                if ($index -ge $a.Count -or $index -ge $b.Count -or [string]$a[$index] -cne [string]$b[$index]) { return "$field[$index]" }
+            }
+        }
+        return $field
+    }
+    $null
+}
+
 function Invoke-LuaLocalizationExecution {
     [CmdletBinding()]
     param([Parameter(Mandatory)][AllowEmptyCollection()][byte[]] $Bytes, [object[]] $Sideloads = @(),
@@ -548,13 +570,14 @@ function Invoke-LuaLocalizationExecution {
                 }
             }
             if ($null -eq $first) { $first = $run }
-            elseif ($mode -ceq 'raw' -and $first.sha256 -cne $run.sha256) { throw 'execution_nondeterministic' }
+            elseif ($mode -ceq 'raw' -and $first.sha256 -cne $run.sha256) {
+                $fields = @(@($first.data.Keys) + @($run.data.Keys) | ForEach-Object { [string]$_ } | Sort-Object -Unique -CaseSensitive)
+                $difference = Get-ExecutionOutputDifference $first.data $run.data $fields
+                throw ('execution_nondeterministic:raw' + $(if ($difference) { '.' + $difference }))
+            }
             elseif ($mode -ceq 'audit') {
-                foreach ($field in @('units','globalStrings','calls','symbolCount','loadedSideloads','gameSource','settingReads')) {
-                    $rawValue = ConvertTo-Json -InputObject $first.data[$field] -Depth 40 -Compress
-                    $auditValue = ConvertTo-Json -InputObject $run.data[$field] -Depth 40 -Compress
-                    if (-not [string]::Equals($rawValue, $auditValue, [StringComparison]::Ordinal)) { throw 'execution_nondeterministic' }
-                }
+                $difference = Get-ExecutionOutputDifference $first.data $run.data @('units','globalStrings','calls','symbolCount','loadedSideloads','gameSource','settingReads')
+                if ($difference) { throw "execution_nondeterministic:audit.$difference" }
                 $auditData = $run.data
             }
         }

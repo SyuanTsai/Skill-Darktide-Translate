@@ -44,7 +44,31 @@ Describe 'Lua localization execution host checks' {
             Mock Invoke-ExecutionProcess { @{ sha256=[guid]::NewGuid().ToString(); data=@{} } }
             $result = Invoke-LuaLocalizationExecution -Bytes ([Text.Encoding]::UTF8.GetBytes('return {}'))
             $result.blockers[0].code | Should -BeExactly execution_nondeterministic
+            $result.blockers[0].key | Should -BeExactly raw
             $result.outputSha256 | Should -BeNullOrEmpty
+        }
+    }
+
+    # Scenario: Given runs that differ in one output field, When the proof is requested, Then the blocker names that field.
+    # Purpose: a nondeterminism blocker points at the differing row or call; it still blocks the proof.
+    It 'UnitT61_Names the differing output <Name>' -ForEach @(
+        @{Name='raw row'; Second=@{ units=[ordered]@{ a=[ordered]@{ en='A' }; b=[ordered]@{ en='C' } }; calls=@('x') }; Changed='raw'; Key='raw.units.b'}
+        @{Name='audit call'; Second=@{ units=[ordered]@{ a=[ordered]@{ en='A' }; b=[ordered]@{ en='B' } }; calls=@('y') }; Changed='audit'; Key='audit.calls[0]'}
+    ) {
+        InModuleScope LuaLocalizationExecution -Parameters @{ Second = $Second; Changed = $Changed; Key = $Key } {
+            param($Second, $Changed, $Key)
+            $state = @{ raw = 0 }
+            Mock Get-LuaJitInstallIntegrity { @{ executable='test'; reason=''; evidence=@{} } }
+            Mock Invoke-ExecutionProcess {
+                $packetMode = [Text.Encoding]::ASCII.GetString($Packet).Split("`n")[0].Trim()
+                if ($packetMode -ceq 'raw') { $state.raw++ }
+                $differs = ($Changed -ceq 'raw' -and $packetMode -ceq 'raw' -and $state.raw -eq 2) -or ($Changed -ceq 'audit' -and $packetMode -ceq 'audit')
+                $data = if ($differs) { $Second } else { @{ units=[ordered]@{ a=[ordered]@{ en='A' }; b=[ordered]@{ en='B' } }; calls=@('x') } }
+                @{ sha256 = $(if ($differs) { 'b' * 64 } else { 'a' * 64 }); data = $data }
+            }
+            $result = Invoke-LuaLocalizationExecution -Bytes ([Text.Encoding]::UTF8.GetBytes('return {}'))
+            $result.blockers[0].code | Should -BeExactly execution_nondeterministic
+            $result.blockers[0].key | Should -BeExactly $Key
         }
     }
 

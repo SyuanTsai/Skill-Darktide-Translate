@@ -785,7 +785,7 @@ Execution blockers use stage `execution-proof` and a null human decision.
 | `execution_absent_engine_global` | No runtime read of an absent engine global or conservatively tainted game data |
 | `execution_bytecode`, `execution_invalid_source` | Valid text chunk |
 | `execution_unbound_global`, `execution_global_write`, `execution_unsupported_call`, `execution_unsupported_require`, `execution_unbound_sideload` | Supported dependencies and operations |
-| `execution_budget_exceeded`, `execution_nondeterministic` | Bounded repeatable output |
+| `execution_budget_exceeded`, `execution_nondeterministic` | Bounded repeatable output; the nondeterminism key names the first differing output, `raw.<field>` between raw runs or `audit.<field>` between raw and audit, followed by `.<row>` or `[<index>]` when one row or list item differs, or `raw` alone when only the hash differs. The key is diagnostic and clears nothing |
 | `execution_key_collision`, `execution_unsupported_value` | Unique, representable localization values |
 | `execution_symbol_observation_unsupported` | Symbolic runs in which no symbolic value reaches a guarded equality or computed key, and no unguarded equality or bracket appears in executed sources |
 | `execution_static_mismatch`, `execution_unit_without_static_location`, `execution_missing_static_unit` | Agreement between scanner locations and runtime values |
