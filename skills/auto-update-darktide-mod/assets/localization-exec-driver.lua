@@ -652,6 +652,13 @@ local function run()
     -- Guest-owned MOD fields: only identifier-shaped string keys that are not
     -- driver methods, and only after the guest wrote them. Unwritten reads fail.
     local modFields = {}
+    local function writeModField(k, v)
+        checkProxyArguments(k, v)
+        if type(k) ~= "string" or modValues[k] ~= nil or v == nil or not k:match("^[A-Za-z_][A-Za-z0-9_]*$") then
+            fail("execution_global_write", "mod:" .. tostring(k))
+        end
+        modFields[k] = v
+    end; registerInternalFunction(writeModField)
     mod = setmetatable({}, { __metatable = false,
         __index = registerInternalFunction(function(_, k)
             checkProxyArguments(k)
@@ -659,13 +666,7 @@ local function run()
             if type(k) == "string" and modFields[k] ~= nil then return modFields[k] end
             fail("execution_unsupported_call", "mod:" .. tostring(k))
         end),
-        __newindex = registerInternalFunction(function(_, k, v)
-            checkProxyArguments(k, v)
-            if type(k) ~= "string" or modValues[k] ~= nil or v == nil or not k:match("^[A-Za-z_][A-Za-z0-9_]*$") then
-                fail("execution_global_write", "mod:" .. tostring(k))
-            end
-            modFields[k] = v
-        end) })
+        __newindex = registerInternalFunction(function(_, k, v) writeModField(k, v) end) })
     local wrapGameFunction, copyGameModuleValue, isCallTimePure
     local function gameChildPath(path, key)
         if type(key) == "string" then return path .. "." .. key end
@@ -1594,6 +1595,10 @@ local function run()
             return t
         end)
         bindings.__localization_writer = registerInternalFunction(function(t)
+            -- Audit-mode rewrites every field assignment; MOD fields keep the same rules as raw mode.
+            if rawequal(t, mod) then
+                return setmetatable({}, { __metatable=false, __newindex=registerInternalFunction(function(_, k, v) writeModField(k, v) end) })
+            end
             return setmetatable({}, { __metatable=false, __newindex=registerInternalFunction(function(_, k, v) write(t, k, v) end) })
         end)
     end
