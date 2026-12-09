@@ -274,15 +274,22 @@ function New-LuaExecutionPacket([string] $Mode, [string] $SelfMod, [Collections.
         Add-LuaExecutionPacketLine $packet ([string]$file.sha256)
         Add-LuaExecutionPacketHexBytesLine $packet ([byte[]]$file.bytes)
     }
-    $sidePaths = @($Sources.Keys | Where-Object { $_ } | Sort-Object -CaseSensitive)
-    Add-LuaExecutionPacketLine $packet ([string]$sidePaths.Count)
-    foreach ($path in $sidePaths) {
-        Add-LuaExecutionPacketHexLine $packet $path
+    # A side load that the audit rewrite cannot express is left unbound in both
+    # modes: binding is optional, and a chunk that loads an unbound path fails
+    # with execution_unbound_sideload, so unrelated siblings cannot block a proof.
+    $sideTexts = [ordered]@{}
+    foreach ($path in @($Sources.Keys | Where-Object { $_ } | Sort-Object -CaseSensitive)) {
         $sourceText = [Text.UTF8Encoding]::new($false, $true).GetString($Sources[$path])
         if ($sourceText.StartsWith([char]0xfeff)) { $sourceText = $sourceText.Substring(1) }
         $sourceText = ConvertTo-LuaExecutionLengthSource $sourceText
-        if ($Mode -ceq 'audit') { $sourceText = ConvertTo-LuaExecutionAuditSource $sourceText }
-        Add-LuaExecutionPacketHexLine $packet $sourceText
+        try { $auditText = ConvertTo-LuaExecutionAuditSource $sourceText }
+        catch { if ([string]$_.Exception.Message -clike 'execution_unsupported_value:*') { continue }; throw }
+        $sideTexts[$path] = if ($Mode -ceq 'audit') { $auditText } else { $sourceText }
+    }
+    Add-LuaExecutionPacketLine $packet ([string]$sideTexts.Count)
+    foreach ($path in $sideTexts.Keys) {
+        Add-LuaExecutionPacketHexLine $packet $path
+        Add-LuaExecutionPacketHexLine $packet $sideTexts[$path]
     }
     # Host environment: an optional active locale and native sidecar paths verified absent.
     $locales = @(if ($Locale) { $Locale })

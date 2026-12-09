@@ -121,6 +121,8 @@ return {
         @{Name='綁定lookup'; Bind=$true; BadSha=$false; Failure=$null}
         @{Name='未綁定'; Bind=$false; BadSha=$false; Failure='execution_unbound_sideload:LoadoutMonitor/scripts/mods/LoadoutMonitor/LoadoutMonitor_lookup'}
         @{Name='SHA不符'; Bind=$true; BadSha=$true; Failure='execution_invalid_binding:'}
+        @{Name='未載入的不可稽核兄弟檔'; Bind=$true; BadSha=$false; Sibling=$true; Failure=$null}
+        @{Name='lookup不可稽核'; Bind=$true; BadSha=$false; LookupUnaudited=$true; Failure='execution_unbound_sideload:LoadoutMonitor/scripts/mods/LoadoutMonitor/LoadoutMonitor_lookup'}
     ) {
         $source = @"
 local mod = get_mod("LoadoutMonitor")
@@ -139,13 +141,46 @@ return {
         $lookup = [Text.Encoding]::UTF8.GetBytes("local mod = get_mod(`"LoadoutMonitor`")`nlocal class_index = {`"veteran`",`"zealot`"}`nreturn {`n`tclass_index = class_index,`n}`n")
         $sha = [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($lookup)).ToLowerInvariant()
         if ($BadSha) { $sha = '0' * 64 }
+        # 稽核改寫無法表達的多重指派：未被載入時不得阻擋證明，被載入時必須以未綁定失敗。
+        $unaudited = [Text.Encoding]::UTF8.GetBytes("local t = {}`nlocal a`na, t.x = 1, 2`nreturn { class_index = {`"veteran`",`"zealot`"} }`n")
+        if ($LookupUnaudited) { $lookup = $unaudited; $sha = [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($lookup)).ToLowerInvariant() }
         $sideloads = @(if ($Bind) { [ordered]@{ path='LoadoutMonitor/scripts/mods/LoadoutMonitor/LoadoutMonitor_lookup'; bytes=$lookup; sha256=$sha } })
+        if ($Sibling) { $sideloads += [ordered]@{ path='LoadoutMonitor/scripts/mods/LoadoutMonitor/LoadoutMonitor'; bytes=$unaudited; sha256=[Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($unaudited)).ToLowerInvariant() } }
         $run = Invoke-LuaLocalizationExecution -Bytes ([Text.Encoding]::UTF8.GetBytes($source)) -Sideloads $sideloads -LuaJitPath $LuaJitPath -LuaJitReceiptPath $LuaJitReceiptPath
         if ($null -eq $Failure) {
             @($run.blockers).Count | Should -Be 0
             $run.succeeded | Should -BeTrue
             ($run.output | ConvertTo-Json -Depth 20 -Compress) | Should -Match 'Class veteran'
             @($run.output.loadedSideloads) | Should -Be @('LoadoutMonitor/scripts/mods/LoadoutMonitor/LoadoutMonitor_lookup')
+        } else {
+            $run.succeeded | Should -BeFalse
+            (@($run.blockers | ForEach-Object { "$($_.code):$($_.key)" }) -join "`n") | Should -BeExactly $Failure
+        }
+    }
+    # Scenario：Given string.format 的參數含 Localize 符號值，When 受管 LuaJIT 執行，Then 只有 %s／%% 格式且每個 %s 對應字串、符號或整數時，結果為同序串接。
+    # Purpose：%s 對字串即原值、對整數即 tostring，所以符號串接與真字串格式化等價；其他指示詞、寬度、非整數、符號格式字串與參數個數不符都 fail-closed。
+    It 'RuntimeT13_符號值string.format <Name>' -ForEach @(
+        @{Name='天賦說明形狀'; Expr='string.format("%s: %s: %s",nt,Localize("loc_class_veteran_name"),Localize("loc_talent_x"))'; Failure=$null; Same='"Notable: "..Localize("loc_class_veteran_name")..": "..Localize("loc_talent_x")'}
+        @{Name='顏色整數與百分號'; Expr='("{#color(%s,%s,%s)}%s%%"):format(0,206,209,Localize("loc_x"))'; Failure=$null; Same='"{#color(0,206,209)}"..Localize("loc_x").."%"'}
+        @{Name='d指示詞'; Expr='string.format("%d %s",1,Localize("loc_x"))'; Failure='execution_unsupported_value:'}
+        @{Name='寬度'; Expr='string.format("%5s",Localize("loc_x"))'; Failure='execution_unsupported_value:'}
+        @{Name='非整數'; Expr='string.format("%s%s",1.5,Localize("loc_x"))'; Failure='execution_unsupported_value:'}
+        @{Name='參數過多'; Expr='string.format("%s",Localize("loc_x"),"y")'; Failure='execution_unsupported_value:'}
+        @{Name='參數不足'; Expr='string.format("%s %s",Localize("loc_x"))'; Failure='execution_unsupported_value:'}
+        @{Name='布林參數'; Expr='string.format("%s %s",true,Localize("loc_x"))'; Failure='execution_unsupported_value:'}
+    ) {
+        $source = "local mod = get_mod(`"LoadoutMonitor`")`nlocal nt = `"Notable`"`nreturn {`n`ttitle = {`n`t`ten = $Expr,`n`t},`n}`n"
+        $run = Invoke-LuaLocalizationExecution -Bytes ([Text.Encoding]::UTF8.GetBytes($source)) -LuaJitPath $LuaJitPath -LuaJitReceiptPath $LuaJitReceiptPath
+        if ($null -eq $Failure) {
+            @($run.blockers).Count | Should -Be 0
+            $run.succeeded | Should -BeTrue
+            # 等價：與同序 .. 串接的符號輸出逐位元組相同。
+            $sameSource = $source.Replace($Expr, $Same)
+            $same = Invoke-LuaLocalizationExecution -Bytes ([Text.Encoding]::UTF8.GetBytes($sameSource)) -LuaJitPath $LuaJitPath -LuaJitReceiptPath $LuaJitReceiptPath
+            $same.succeeded | Should -BeTrue
+            $actual = [string]$run.output.units['return/title'].en['$sym']
+            $actual | Should -Not -BeNullOrEmpty
+            $actual | Should -BeExactly ([string]$same.output.units['return/title'].en['$sym'])
         } else {
             $run.succeeded | Should -BeFalse
             (@($run.blockers | ForEach-Object { "$($_.code):$($_.key)" }) -join "`n") | Should -BeExactly $Failure

@@ -222,6 +222,27 @@ Describe 'Loadout Phase A：靜態單元層（無 runtime 證明）' {
             [Text.Encoding]::UTF8.GetString($lookup[0].bytes) | Should -BeExactly $expectedText
         }
     }
+    # Scenario：Given 一個可稽核與兩個稽核改寫無法表達的側載，When 建立 raw 與 audit 封包，Then 兩種模式都只綁定可稽核者。
+    # Purpose：不可稽核的兄弟檔保持未綁定（載入即 execution_unbound_sideload），其他例外仍向上拋出。
+    It 'UnitT52_不可稽核側載保持未綁定 <Mode>' -ForEach @(@{Mode='raw'}, @{Mode='audit'}) {
+        $pin = Get-Content -LiteralPath (Join-Path $PSScriptRoot 'fixtures/game-source-pin.json') -Raw | ConvertFrom-Json -AsHashtable
+        InModuleScope LuaLocalizationExecution -Parameters @{ Pin = $pin; Mode = $Mode } {
+            $bindings = [ordered]@{ enabled = $false; pin = $Pin; sources = @(); verifyPureCalls = $false; pureFunctions = @() }
+            $sources = [Collections.Generic.Dictionary[string,byte[]]]::new([StringComparer]::Ordinal)
+            $sources.Add('', [Text.Encoding]::UTF8.GetBytes('return {}'))
+            $sources.Add('M/scripts/mods/M/ok', [Text.Encoding]::UTF8.GetBytes('return 1'))
+            $sources.Add('M/scripts/mods/M/multi', [Text.Encoding]::UTF8.GetBytes("local t, a = {}`na, t.x = 1, 2"))
+            $sources.Add('M/scripts/mods/M/target', [Text.Encoding]::UTF8.GetBytes("local t = {}`nt.x.y, t.z = 1, 2"))
+            $text = [Text.Encoding]::ASCII.GetString((New-LuaExecutionPacket $Mode '-' $sources $bindings)) # When
+            $hex = { param($value) [Convert]::ToHexString([Text.Encoding]::UTF8.GetBytes($value)) }
+            $text.Contains((& $hex 'M/scripts/mods/M/ok')) | Should -BeTrue # Then
+            $text.Contains((& $hex 'M/scripts/mods/M/multi')) | Should -BeFalse
+            $text.Contains((& $hex 'M/scripts/mods/M/target')) | Should -BeFalse
+            # 非 unsupported 的改寫失敗（預算）不得被吞掉。
+            $sources['M/scripts/mods/M/deep'] = [Text.Encoding]::UTF8.GetBytes('return ' + ('{' * 70) + ('}' * 70))
+            { New-LuaExecutionPacket $Mode '-' $sources $bindings } | Should -Throw '*execution_budget_exceeded*'
+        }
+    }
     # Scenario：Given 三類純字串 sidecar，When 經既有 sidecar parser，Then 僅有精確三鍵。
     # Purpose：以現有入口驗證封閉 lookup 映射，不宣稱已解析原包 datalookup 相依檔。
     It 'UnitT50_純資料sidecar僅映射精確三生成點' {

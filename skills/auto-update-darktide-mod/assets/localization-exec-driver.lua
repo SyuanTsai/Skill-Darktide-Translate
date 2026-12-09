@@ -1286,9 +1286,57 @@ local function run()
     string.dump = nil
     local safeStringValues = {}
     local rawGmatch = string.gmatch
+    -- string.format with a symbolic argument: only a plain-string format whose
+    -- directives are exactly %s (one per argument) and %%, with string, symbolic
+    -- or integer arguments. %s of a string is the string itself and of an integer
+    -- its tostring, so the result is the same concatenation as with real strings.
+    local function symbolicFormat(fmt, ...)
+        local count = select("#", ...)
+        if type(fmt) ~= "string" or nodes[fmt] then unsupported() end
+        local pieces, literal, position, used = {}, {}, 1, 0
+        while position <= #fmt do
+            local c = string.sub(fmt, position, position)
+            if c ~= "%" then
+                literal[#literal + 1] = c
+                position = position + 1
+            else
+                local d = string.sub(fmt, position + 1, position + 1)
+                if d == "%" then
+                    literal[#literal + 1] = "%"
+                elseif d == "s" then
+                    used = used + 1
+                    if used > count then unsupported() end
+                    local arg = select(used, ...)
+                    if nodes[arg] then
+                        if #literal > 0 then pieces[#pieces + 1] = table.concat(literal); literal = {} end
+                        pieces[#pieces + 1] = arg
+                    elseif type(arg) == "string" then
+                        literal[#literal + 1] = arg
+                    else
+                        if type(arg) ~= "number" or arg % 1 ~= 0 or arg ~= arg or arg >= 2^53 or arg <= -2^53 then unsupported() end
+                        literal[#literal + 1] = tostring(arg)
+                    end
+                else
+                    unsupported()
+                end
+                position = position + 2
+            end
+        end
+        if used ~= count then unsupported() end
+        if #literal > 0 then pieces[#pieces + 1] = table.concat(literal) end
+        if #pieces == 0 then return "" end
+        local result = pieces[#pieces]
+        for i = #pieces - 1, 1, -1 do result = pieces[i] .. result end
+        return result
+    end; registerInternalFunction(symbolicFormat)
     for k, fn in pairs(string) do
         safeStringValues[k] = registerInternalFunction(function(...)
             checkProxyArguments(...)
+            if k == "format" then
+                for i = 2, select("#", ...) do
+                    if nodes[select(i, ...)] then return symbolicFormat(...) end
+                end
+            end
             for i = 1, select("#", ...) do
                 if nodes[select(i, ...)] then unsupported() end
             end
