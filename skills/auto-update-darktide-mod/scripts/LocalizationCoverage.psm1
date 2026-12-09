@@ -479,8 +479,6 @@ function Set-LocalizationExecutionPair {
         $environment = Get-LocalizationExecutionHostEnvironment $doc ([bool]$SidecarAbsenceVerified)
         $sideloadSource = if ($side -ceq 'old') { $OldSideloadSource } else { $NewSideloadSource }
         $sideloads = @(Get-LocalizationExecutionSideloads $sideloadSource $doc)
-        # TEMPORARY SYP-743 diagnostic; remove before any pull request.
-        [Console]::Error.WriteLine(('SYP743DIAG side={0} kind={1} calls={2} targets={3} bound={4} root={5} main={6}' -f $side, $sideloadSource['kind'], $doc['ioDofileLoaderCallCount'], (@($doc['ioDofileLiteralTargets']) -join ';'), (@($sideloads | ForEach-Object { $_.path }) -join ';'), $sideloadSource['root'], $sideloadSource['mainPath']))
         $run = Invoke-LocalizationExecutionWithEnvironment $bytes $environment $LuaJitPath $LuaJitReceiptPath $GameSourceRoot $sideloads
         if (-not $run.succeeded) {
             $errorRecord = $run.blockers[0]
