@@ -229,6 +229,13 @@ return {
         $run = Invoke-LuaLocalizationExecution -Bytes ([Text.Encoding]::UTF8.GetBytes($source)) -LuaJitPath $LuaJitPath -LuaJitReceiptPath $LuaJitReceiptPath -Locale 'zh-tw'
         @($run.blockers).Count | Should -Be 0
         $run.succeeded | Should -BeTrue
+        if ($Pass) {
+            # 真實 driver 編碼：生成寫入路徑、僅 locale 欄位的符號值、空建構值。
+            (@($run.output.generatedKeyWrites) -join ',') | Should -BeExactly 'return/game_class_name_veteran,return/game_class_name_zealot'
+            ($run.output.units['return/game_class_name_veteran'] | ConvertTo-Json -Depth 10 -Compress) |
+                Should -BeExactly '{"zh-tw":{"$sym":{"kind":"call","name":"Localize","args":["loc_class_veteran_name"]}}}'
+            ($run.output.constructionUnits['return/game_class_name_veteran'] | ConvertTo-Json -Depth 10 -Compress) | Should -BeExactly '{}'
+        }
         InModuleScope LocalizationCoverage -Parameters @{ Run = $run; Pass = $Pass } {
             $document = [ordered]@{
                 units = @([ordered]@{ unitId = 'u1'; containerPath = '$'; key = 'title'; blockedReason = $null
