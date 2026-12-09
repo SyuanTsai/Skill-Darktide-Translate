@@ -1,0 +1,113 @@
+# SPDX-FileCopyrightText: 2026 SyuanTsai
+# SPDX-License-Identifier: Apache-2.0
+#requires -Version 7.0
+Describe 'Markers settings templates (rule 4, static and host)' {
+    BeforeAll {
+        # Consumer gate has no LuaJIT: explicitly inject a successful compiler double.
+        $PSDefaultParameterValues = @{ "*:SyntaxCompilerForTest" = { { "valid" } } }
+        $scripts = Join-Path $PSScriptRoot '../skills/auto-update-darktide-mod/scripts'
+        Import-Module (Join-Path $scripts 'LuaLocalizationScanner.psm1') -Force
+        Import-Module (Join-Path $scripts 'LocalizationCoverage.psm1') -Force
+        Import-Module (Join-Path $scripts 'LuaLocalizationExecution.psm1') -Force
+        $script:templates = & (Get-Module LuaLocalizationScanner) { $script:LuaSettingTemplates }
+        function New-SettingSource([string] $Toggle = 'toggle_pizazz_v2', [hashtable] $Edit = @{}, [string] $Before = '', [string] $After = '') {
+            $text = @{}
+            foreach ($name in $script:templates.Keys) { $text[$name] = $script:templates[$name].text }
+            foreach ($name in $Edit.Keys) {
+                $text[$name].Contains($Edit[$name][0]) | Should -BeTrue
+                $text[$name] = $text[$name].Replace($Edit[$name][0], $Edit[$name][1])
+            }
+            "local mod = get_mod(`"markers_aio`")`n$Before`nlocal loc = {`n`tmod_name = { en = `"M`", [`"zh-tw`"] = `"甲`" },`n" +
+                "`tmod_name_boring = { en = `"M`", [`"zh-tw`"] = `"甲`" },`n`tmod_name_pizazz = { en = `"P`", [`"zh-tw`"] = `"乙`" },`n" +
+                "`tmarker_colour = { en = `"Colour`", [`"zh-tw`"] = `"顏色`" },`n}`n" +
+                $text.apply_color_to_text + "`n" + $text.apply_colours + "`napply_colours()`n" + $text[$Toggle] + "`nmod.toggle_pizazz()`n$After`nreturn loc`n"
+        }
+        function Read-SettingDocument([string] $Source) {
+            Get-LuaLocalizationDocument -Bytes ([Text.Encoding]::UTF8.GetBytes($Source)) -SourceId 'markers-settings'
+        }
+    }
+
+    # Scenario: Given the exact Markers settings code (v1 and v2 toggles), When scanned, Then both templates are proven.
+    # Purpose: only these exact shapes may reach a user setting during execution.
+    It 'UnitT7457_proven templates <Toggle>' -ForEach @(@{Toggle='toggle_pizazz_v1'}, @{Toggle='toggle_pizazz_v2'}) {
+        (@((Read-SettingDocument (New-SettingSource $Toggle))['settingTemplates']) -join ',') | Should -BeExactly "apply_colours,$Toggle"
+    }
+
+    # Scenario: Given exactly one deviation, When scanned, Then the affected template is not proven.
+    # Purpose: bad setting-ID shapes, key creation in a branch and shadowed globals fail closed.
+    It 'UnitT7458_single-condition negative <Name>' -ForEach @(
+        @{Name='setting ID without suffix'; Edit=@{ apply_colours = @('mod:get(key .. "_R")', 'mod:get(key)') }; Expected='toggle_pizazz_v2'}
+        @{Name='setting ID other literal'; Edit=@{ toggle_pizazz_v2 = @('"mod_name_pizazz_toggle"', '"other_toggle"') }; Expected='apply_colours'}
+        @{Name='key creation in the setting branch'; Edit=@{ apply_colours = @('loc[key][language] = text', 'loc[key .. "_x"] = { [language] = text }') }; Expected='toggle_pizazz_v2'}
+        @{Name='toggle writes another key'; Edit=@{ toggle_pizazz_v2 = @('loc.mod_name[language] = name', 'loc.mod_title[language] = name') }; Expected='apply_colours'}
+        @{Name='helper differs'; Edit=@{ apply_color_to_text = @('"{#reset()}"', '"{#reset()}x"') }; Expected='toggle_pizazz_v2'}
+        @{Name='helper reassigned'; After='apply_color_to_text = nil'; Expected='toggle_pizazz_v2'}
+        @{Name='pairs shadowed'; Before='local pairs = pairs'; Expected=''}
+        @{Name='string shadowed'; Before='local string = {}'; Expected=''}
+        @{Name='type assigned'; Before='type = print'; Expected=''}
+        @{Name='duplicate template'; After='local apply_colours_again = nil'; Duplicate=$true; Expected=''}
+    ) {
+        $source = New-SettingSource -Edit $Edit -Before ([string]$Before) -After ([string]$After)
+        if ($Duplicate) { $source = $source.Replace('return loc', $script:templates.apply_colours.text + "`nreturn loc") }
+        (@((Read-SettingDocument $source)['settingTemplates'] | Where-Object { $_ }) -join ',') | Should -BeExactly $Expected
+    }
+
+    # Scenario: Given proven templates, When the host prepares the execution source, Then only the setting snippets are rewritten and line numbers are kept.
+    # Purpose: every mod:get outside a proven template still reaches the unsupported mod:get.
+    It 'UnitT7459_host rewrite' {
+        $source = New-SettingSource
+        $rewritten = ConvertTo-LuaExecutionSettingSource $source @('apply_colours', 'toggle_pizazz_v2')
+        $rewritten.Split("`n").Count | Should -Be $source.Split("`n").Count
+        $rewritten | Should -Not -Match 'mod:get'
+        $rewritten | Should -Match ([regex]::Escape('__localization_setting ( key .. "_G" )'))
+        $rewritten | Should -Match ([regex]::Escape('if __localization_setting_branch ( "all_ne_nil" , r , g , b ) then'))
+        $rewritten | Should -Match ([regex]::Escape('__localization_setting_branch ( "ne_false" , __localization_setting ( "mod_name_pizazz_toggle" ) )'))
+        $rewritten | Should -Not -Match 'ood_naoe'
+        ConvertTo-LuaExecutionSettingSource $source @() | Should -BeExactly $source
+        { ConvertTo-LuaExecutionSettingSource $source @('toggle_pizazz_v1') } | Should -Throw 'execution_invalid_binding'
+    }
+
+    # Scenario: Given a source that names a setting entry point, When execution is prepared, Then it is rejected before running.
+    # Purpose: MOD code can never reach the host-only setting functions.
+    It 'UnitT7460_reserved setting entry points' {
+        . (Join-Path $PSScriptRoot 'LocalizationExecutionFixtureSupport.ps1')
+        $captured = [Collections.Generic.List[object]]::new()
+        $engine = { param($Driver, $InputSha256, [byte[]] $Packet, $RunProcess) $captured.Add($Packet); @{ failure = 'execution_test_stop' } }.GetNewClosure()
+        Set-LocalizationExecutionTestContext -Engine $engine
+        try {
+            $run = Invoke-LuaLocalizationExecution -Bytes ([Text.Encoding]::UTF8.GetBytes("local mod = get_mod(`"A`")`nlocal x = __localization_setting(`"a`")`nreturn {}"))
+        } finally { Set-LocalizationExecutionTestContext -Engine $null }
+        $captured.Count | Should -Be 0
+        @($run.blockers | ForEach-Object { $_.code }) | Should -Be @('execution_unsupported_value')
+    }
+
+    # Scenario: Given executed toggle rows, When the settings row rule runs, Then only rows whose other-world key set is provably equal pass.
+    # Purpose: a setting may change values but never the key set, and a branch may never drop a language (OLD zh-tw included).
+    It 'UnitT7461_toggle rows <Name>' -ForEach @(
+        @{Name='v2 positive'; Variant='toggle_pizazz_v2'; Target='{"en":"P","zh-tw":"乙"}'; Initial='{"en":"M","zh-tw":"甲"}'; Pizazz='{"en":"P","zh-tw":"乙"}'; Boring='{"en":"M","zh-tw":"甲"}'; Ok=$true}
+        @{Name='v2 other world adds a language'; Variant='toggle_pizazz_v2'; Target='{"en":"P","zh-tw":"乙"}'; Initial='{"en":"M"}'; Pizazz='{"en":"P","zh-tw":"乙"}'; Boring='{"en":"M"}'; Ok=$false}
+        @{Name='v2 copy differs'; Variant='toggle_pizazz_v2'; Target='{"en":"P","zh-tw":"甲"}'; Initial='{"en":"M","zh-tw":"甲"}'; Pizazz='{"en":"P","zh-tw":"乙"}'; Boring='{"en":"M","zh-tw":"甲"}'; Ok=$false}
+        @{Name='v1 positive'; Variant='toggle_pizazz_v1'; Target='{"en":"M","zh-tw":"甲"}'; Initial='{"en":"X","zh-tw":"丙"}'; Pizazz='{"en":"P","zh-tw":"乙"}'; Boring='{"en":"M","zh-tw":"甲"}'; Ok=$true}
+        @{Name='v1 other world drops zh-tw'; Variant='toggle_pizazz_v1'; Target='{"en":"M","zh-tw":"甲"}'; Initial='{"en":"X","zh-tw":"丙"}'; Pizazz='{"en":"P"}'; Boring='{"en":"M","zh-tw":"甲"}'; Ok=$false}
+        @{Name='v1 executed world drops zh-tw'; Variant='toggle_pizazz_v1'; Target='{"en":"M"}'; Initial='{"en":"X","zh-tw":"丙"}'; Pizazz='{"en":"P","zh-tw":"乙"}'; Boring='{"en":"M"}'; Ok=$false}
+        @{Name='no construction row'; Variant='toggle_pizazz_v2'; Target='{"en":"P"}'; Initial=$null; Pizazz='{"en":"P"}'; Boring='{"en":"M"}'; Ok=$false}
+    ) {
+        $rows = [Collections.Generic.Dictionary[string,object]]::new([StringComparer]::Ordinal)
+        $rows['return/mod_name'] = ConvertFrom-Json -AsHashtable $Target
+        $rows['return/mod_name_pizazz'] = ConvertFrom-Json -AsHashtable $Pizazz
+        $rows['return/mod_name_boring'] = ConvertFrom-Json -AsHashtable $Boring
+        $construction = [Collections.Generic.Dictionary[string,object]]::new([StringComparer]::Ordinal)
+        if ($Initial) { $construction['return/mod_name'] = ConvertFrom-Json -AsHashtable $Initial }
+        $document = @{ settingTemplates = @('apply_colours', $Variant) }
+        $call = { & (Get-Module LocalizationCoverage) { param($d, $r, $c) Assert-ExecutionSettingRows $d $r $c } $document $rows $construction }
+        if ($Ok) { $call | Should -Not -Throw } else { $call | Should -Throw 'execution_setting_row_unproven:mod_name' }
+    }
+
+    # Scenario: Given a document with proven templates, When the host environment is built, Then the templates are bound for execution.
+    # Purpose: the rewrite runs only for scanner-proven templates.
+    It 'UnitT7462_host environment' {
+        $environment = Get-LocalizationExecutionHostEnvironment (Read-SettingDocument (New-SettingSource)) $false
+        (@($environment.settingTemplates) -join ',') | Should -BeExactly 'apply_colours,toggle_pizazz_v2'
+        Get-LocalizationExecutionHostEnvironment (Read-SettingDocument (New-SettingSource -Before 'local pairs = pairs')) $false | Should -BeNullOrEmpty
+    }
+}

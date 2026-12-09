@@ -514,6 +514,70 @@ Without a game-source root the require fails closed.
 
 Explicit assumption: at MOD load time, the game's `fonts` table equals the
 pinned file. A font another MOD adds at runtime is outside this proof.
+
+Markers user settings (`mod:get`) are opaque. Execution never assumes a nil
+value or a settings default, because the real value is the user's saved setting.
+A setting may reach execution only through the scanner-proven settings
+templates (`settingTemplates`).
+
+The scanner proves a template when all of the following hold:
+- Its tokens equal the Markers code exactly:
+  - `apply_colours`, preceded by the exact top-level `apply_color_to_text`. That
+    helper is declared once and is otherwise only called directly.
+  - `toggle_pizazz_v1` (2.17.2) or `toggle_pizazz_v2` (2.18). At most one toggle
+    may be present.
+- `pairs`, `string` and `type` are unshadowed globals, and no environment access
+  occurs.
+- Each template occurs exactly once. A duplicate proves nothing.
+
+The template proof fixes the setting IDs:
+- `apply_colours` uses `key .. "_R"`, `key .. "_G"` and `key .. "_B"`, where
+  `key` comes from `pairs(loc)` and the setting need not be declared.
+- The toggles use the literal `"mod_name_pizazz_toggle"`.
+
+The template proof also fixes what each settings-dependent branch can write:
+- In `apply_colours`, the branch only overwrites the languages that `loc[key]`
+  already has, each with a string.
+- `toggle_pizazz_v1` overwrites each existing language of `mod_name` with the
+  same language of `mod_name_pizazz` or `mod_name_boring`.
+- `toggle_pizazz_v2` copies every language of one of those two rows into
+  `mod_name`.
+
+The host rewrites the proven templates in both raw and audit sources. Each one
+becomes one line, followed by its original newline count. Only these snippets
+change:
+- Each `mod:get(...)` becomes `__localization_setting(...)`.
+- Each setting condition becomes
+  `__localization_setting_branch("<op>", ...)`, where `<op>` is
+  `all_ne_nil`, `truthy` or `ne_false`.
+
+A source that contains `__localization_setting` is rejected. Every other
+`mod:get` stays `execution_unsupported_call:mod:get`.
+
+In the driver:
+- A setting is a protected token, and any other use of it fails with
+  `execution_setting_value_used`.
+- The branch accepts only setting tokens.
+- The branch is evaluated in the representative all-unset world: `all_ne_nil`
+  and `truthy` give false, and `ne_false` gives true.
+
+The other worlds are covered by key-set proofs:
+- For `apply_colours`, the template proof shows that a set setting never
+  changes the key set. It also shows that the colour decoration wraps the
+  construction text with its `{#…}` markup removed.
+- For the toggles, `execution_setting_row_unproven:mod_name` is raised unless
+  the conditions below hold. They use the final `mod_name`, `mod_name_pizazz`
+  and `mod_name_boring` rows and the construction `mod_name` row:
+  - **v1:** the final `mod_name` key set equals the construction one, both
+    sources contain every construction language, and each value equals
+    `mod_name_boring`.
+  - **v2:** construction ∪ pizazz equals construction ∪ boring, which equals the
+    final key set, and each pizazz language is copied exactly.
+
+These rows are runtime setting-derived. Their final values are never translation
+units and are never written back. The static `mod_name` and colour units keep
+their construction values, and the existing decisions still block any overwrite
+or drop of an OLD `zh-tw`.
 Numeric values use `%.17g`. An operation whose table semantics cannot be
 reproduced by the write recorder blocks the proof.
 

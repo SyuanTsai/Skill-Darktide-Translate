@@ -451,7 +451,7 @@ function Invoke-LuaLocalizationExecution {
     [CmdletBinding()]
     param([Parameter(Mandatory)][AllowEmptyCollection()][byte[]] $Bytes, [object[]] $Sideloads = @(),
         [string] $LuaJitPath, [string] $LuaJitReceiptPath, [string] $GameSourceRoot,
-        [string] $Locale, [string[]] $AbsentFiles = @(), [string[]] $GameTextIds = @())
+        [string] $Locale, [string[]] $AbsentFiles = @(), [string[]] $GameTextIds = @(), [string[]] $SettingTemplates = @())
     $testBinding = Get-LuaExecutionTestSettings
     $testEngine = $testBinding.engine
     # Test settings live in private module state and never bind workset or entry-script parameters.
@@ -501,6 +501,15 @@ function Invoke-LuaLocalizationExecution {
         if ($Bytes.Length -and $Bytes[0] -eq 27) { throw 'execution_bytecode' }
         $main = $utf8.GetString($Bytes)
         if ($main.StartsWith([char]0xfeff)) { $main = $main.Substring(1) }
+        # Rule 4: the setting entry points are reserved for the host rewrite of
+        # scanner-proven settings templates.
+        foreach ($path in @($sources.Keys)) {
+            $text = $utf8.GetString($sources[$path])
+            if ($text.Contains('__localization_setting', [StringComparison]::Ordinal)) { throw 'execution_unsupported_value:reserved_identifier' }
+        }
+        if (@($SettingTemplates).Count -gt 0) {
+            $sources[''] = $utf8.GetBytes((ConvertTo-LuaExecutionSettingSource $main @($SettingTemplates)))
+        }
         $selfMod = Get-LuaExecutionSelfModIdentity $main
         if ($null -eq $selfMod) { $selfMod = '-' }
         $packets = @{}

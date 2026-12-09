@@ -106,6 +106,41 @@ function Test-ExecutionLocalHelperValue($Document, [string] $Expression, $Value)
     @(Get-ExecutionLiteralRuns $node | Where-Object { $_.Contains($argument, [StringComparison]::Ordinal) }).Count -gt 0
 }
 
+# Rule 4: the toggle_pizazz templates copy mod_name_boring or mod_name_pizazz
+# languages into mod_name depending on a user setting. Execution runs the
+# all-unset world (v1: boring, v2: pizazz). The other world must give the same
+# key set and drop no language: v1 overwrites only existing languages, so every
+# initial mod_name language must exist in both sources and the final key set is
+# unchanged; v2 adds the source's languages, so initial plus either source must
+# be the same set. The executed copy must equal its source row.
+function Assert-ExecutionSettingRows($Document, $Rows, $Construction) {
+    $names = @($Document['settingTemplates'] | Where-Object { $_ })
+    $variant = @($names | Where-Object { $_ -cin @('toggle_pizazz_v1', 'toggle_pizazz_v2') })
+    if ($variant.Count -eq 0) { return }
+    $fail = 'execution_setting_row_unproven:mod_name'
+    $target = if ($Rows.ContainsKey('return/mod_name')) { $Rows['return/mod_name'] }
+    $pizazz = if ($Rows.ContainsKey('return/mod_name_pizazz')) { $Rows['return/mod_name_pizazz'] }
+    $boring = if ($Rows.ContainsKey('return/mod_name_boring')) { $Rows['return/mod_name_boring'] }
+    $initial = if ($Construction.ContainsKey('return/mod_name')) { $Construction['return/mod_name'] }
+    foreach ($row in @($target, $pizazz, $boring, $initial)) { if ($row -isnot [Collections.IDictionary]) { throw $fail } }
+    $set = { param($row) ,@(@($row.Keys | ForEach-Object { [string]$_ }) | Sort-Object -Unique -CaseSensitive) }
+    $same = { param($a, $b) (@($a) -join "`n") -ceq (@($b) -join "`n") }
+    if ($variant[0] -ceq 'toggle_pizazz_v1') {
+        if (-not (& $same (& $set $target) (& $set $initial))) { throw $fail }
+        foreach ($language in $initial.Keys) {
+            if (-not $pizazz.Contains($language) -or -not $boring.Contains($language) -or
+                -not (Test-LocalizationExecutionValueEqual $target[$language] $boring[$language])) { throw $fail }
+        }
+    } else {
+        $withPizazz = @(@($initial.Keys) + @($pizazz.Keys) | ForEach-Object { [string]$_ } | Sort-Object -Unique -CaseSensitive)
+        $withBoring = @(@($initial.Keys) + @($boring.Keys) | ForEach-Object { [string]$_ } | Sort-Object -Unique -CaseSensitive)
+        if (-not (& $same (& $set $target) $withPizazz) -or -not (& $same $withPizazz $withBoring)) { throw $fail }
+        foreach ($language in $pizazz.Keys) {
+            if (-not (Test-LocalizationExecutionValueEqual $target[$language] $pizazz[$language])) { throw $fail }
+        }
+    }
+}
+
 function Get-ExecutionRows($Document, $Run, [string] $Locale) {
     $rows = [Collections.Generic.Dictionary[string,object]]::new([StringComparer]::Ordinal)
     foreach ($section in @($Run.output.units, $Run.output.globalStrings)) {
@@ -195,6 +230,7 @@ function Get-ExecutionRows($Document, $Run, [string] $Locale) {
         $initial = if ($construction.ContainsKey($key)) { $construction[$key] } else { [ordered]@{} }
         $generated.Add($key, [ordered]@{ final=$rows[$key]; construction=$initial })
     }
+    Assert-ExecutionSettingRows $Document $rows $construction
     [ordered]@{ rows=$rows; byId=$byId; constructionById=$constructionById; generated=$generated; generatedWrites=$generatedWrites
         passthrough=$passthrough; gameSource=$Run.output.gameSource }
 }
@@ -646,6 +682,11 @@ function Get-LocalizationExecutionHostEnvironment {
         if ($null -eq $environment) { $environment = [ordered]@{} }
         $environment.gameTextIds = @(@($Document['gamePickupPassthrough'].Values) | Sort-Object -Unique -CaseSensitive)
     }
+    # Scanner-proven Markers settings templates are rewritten for execution.
+    if (@($Document['settingTemplates']).Count -gt 0 -and $null -ne $Document['settingTemplates']) {
+        if ($null -eq $environment) { $environment = [ordered]@{} }
+        $environment.settingTemplates = @($Document['settingTemplates'])
+    }
     $environment
 }
 
@@ -655,6 +696,7 @@ function Invoke-LocalizationExecutionWithEnvironment([byte[]] $Bytes, $Environme
     if ($null -ne $Environment) {
         if ($Environment.Contains('locale')) { $arguments.Locale = $Environment.locale; $arguments.AbsentFiles = $Environment.absentFiles }
         if ($Environment.Contains('gameTextIds')) { $arguments.GameTextIds = @($Environment.gameTextIds) }
+        if ($Environment.Contains('settingTemplates')) { $arguments.SettingTemplates = @($Environment.settingTemplates) }
     }
     Invoke-LuaLocalizationExecution @arguments
 }

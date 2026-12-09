@@ -814,6 +814,39 @@ local function run()
         if gameProxyRecords[v] then checkAbsentGameTaint(gameProxyRecords[v].source); return #gameProxyRecords[v].source end
         return #v
     end)})
+    -- Rule 4 (Markers settings): the host rewrites only scanner-proven settings
+    -- templates to call these, and rejects sources that name them. A user
+    -- setting is an opaque token that supports nothing but the template branch;
+    -- the branch is evaluated in the representative all-unset (nil) world.
+    local settingTokens = setmetatable({}, {__mode="k"})
+    local function settingUsed() fail("execution_setting_value_used", "mod:get") end
+    registerInternalFunction(settingUsed)
+    local settingMeta = {__metatable=false}
+    for _, event in ipairs({"__index", "__newindex", "__call", "__concat", "__eq", "__lt", "__le", "__len",
+        "__unm", "__add", "__sub", "__mul", "__div", "__mod", "__pow", "__tostring"}) do
+        settingMeta[event] = settingUsed
+    end
+    bindings.__localization_setting = registerInternalFunction(function(id, ...)
+        if select("#", ...) > 0 or type(id) ~= "string" or nodes[id] or not id:match("^[A-Za-z0-9_]+$") then
+            fail("execution_unsupported_call", "mod:get")
+        end
+        record("mod:get", id)
+        local token = setmetatable({}, settingMeta)
+        settingTokens[token] = id
+        protected[token] = true
+        return token
+    end)
+    bindings.__localization_setting_branch = registerInternalFunction(function(op, ...)
+        local count = select("#", ...)
+        if not ((op == "truthy" and count == 1) or (op == "ne_false" and count == 1) or (op == "all_ne_nil" and count == 3)) then
+            fail("execution_unsupported_call", "setting_branch")
+        end
+        for i = 1, count do
+            if not settingTokens[select(i, ...)] then fail("execution_unsupported_call", "setting_branch") end
+        end
+        record("setting_branch", op)
+        return op == "ne_false"
+    end)
     local function guarded(name, fn)
         return registerInternalFunction(function(...)
             checkProxyArguments(...)

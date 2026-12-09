@@ -174,4 +174,30 @@ Describe 'Markers runtime rules' -Tag 'RuntimeWorkset' {
             Get-RunFailure $run | Should -BeLike $Failure
         }
     }
+
+    # Scenario: Given the proven Markers settings templates, When the pinned LuaJIT runs the rewritten source, Then the all-unset world executes and setting values reach no row.
+    # Purpose: mod:get is reachable only through proven templates; every other mod:get fails closed.
+    It 'RuntimeT7463_settings templates <Name>' -ForEach @(
+        @{Name='v2 toggle'; Toggle='toggle_pizazz_v2'; Extra=''; Bind=$true; ModName='{"en":"P","zh-tw":"乙"}'; Failure=$null}
+        @{Name='v1 toggle'; Toggle='toggle_pizazz_v1'; Extra=''; Bind=$true; ModName='{"en":"M","zh-tw":"甲"}'; Failure=$null}
+        @{Name='templates not bound'; Toggle='toggle_pizazz_v2'; Extra=''; Bind=$false; ModName=$null; Failure='execution_unsupported_call:mod:get'}
+        @{Name='mod:get outside a template'; Toggle='toggle_pizazz_v2'; Extra='local x = mod:get("mod_name_pizazz_toggle")'; Bind=$true; ModName=$null; Failure='execution_unsupported_call:mod:get'}
+    ) {
+        $templates = & (Get-Module LuaLocalizationScanner) { $script:LuaSettingTemplates }
+        $source = "local mod = get_mod(`"markers_aio`")`nlocal loc = {`n`tmod_name = { en = `"X`", [`"zh-tw`"] = `"丙`" },`n" +
+            "`tmod_name_boring = { en = `"M`", [`"zh-tw`"] = `"甲`" },`n`tmod_name_pizazz = { en = `"P`", [`"zh-tw`"] = `"乙`" },`n" +
+            "`tmarker_colour = { en = `"Colour`", [`"zh-tw`"] = `"顏色`" },`n}`n" + $templates.apply_color_to_text.text + "`n" +
+            $templates.apply_colours.text + "`napply_colours()`n" + $templates[$Toggle].text + "`nmod.toggle_pizazz()`n$Extra`nreturn loc`n"
+        $arguments = @{ Bytes = [Text.Encoding]::UTF8.GetBytes($source); LuaJitPath = $LuaJitPath; LuaJitReceiptPath = $LuaJitReceiptPath }
+        if ($Bind) { $arguments.SettingTemplates = @('apply_colours', $Toggle) }
+        $run = Invoke-LuaLocalizationExecution @arguments
+        if ($null -eq $Failure) {
+            Get-RunFailure $run | Should -BeExactly ''
+            ($run.output.units['return/mod_name'] | ConvertTo-Json -Compress) | Should -BeExactly $ModName
+            ($run.output.units['return/marker_colour'] | ConvertTo-Json -Compress) | Should -BeExactly '{"en":"Colour","zh-tw":"顏色"}'
+        } else {
+            $run.succeeded | Should -BeFalse
+            Get-RunFailure $run | Should -BeLike $Failure
+        }
+    }
 }

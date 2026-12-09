@@ -2914,6 +2914,204 @@ function Test-LuaLocalizationUnitInRootNamespace {
 
 # Markers game-pickup passthrough: a global read of a host name that the file
 # never declares, assigns or binds as a parameter.
+# Markers settings templates (rule 4). Exact token templates of the
+# settings-dependent code in markers_aio_localization.lua (2.17.2 and 2.18). In
+# each template every branch that depends on a mod:get value only overwrites
+# existing language fields of an existing key, or (toggle_pizazz_v2) copies the
+# languages of mod_name_pizazz or mod_name_boring into mod_name; the execution
+# evidence checks that union. Execution rewrites only the listed snippets.
+$script:LuaSettingTemplates = [ordered]@{
+    apply_color_to_text = [ordered]@{ text = @'
+local apply_color_to_text = function(text, r, g, b)
+	return "{#color(" .. r .. "," .. g .. "," .. b .. ")}" .. text .. "{#reset()}"
+end
+'@; rewrites = @() }
+    apply_colours = [ordered]@{ text = @'
+local apply_colours = function()
+	for key, values in pairs(loc) do
+		if
+			string.find(key, "colour")
+			and not string.find(key, "colour_R")
+			and not string.find(key, "colour_G")
+			and not string.find(key, "colour_B")
+		then
+			local r = mod:get(key .. "_R")
+			local g = mod:get(key .. "_G")
+			local b = mod:get(key .. "_B")
+
+			if r ~= nil and g ~= nil and b ~= nil then
+				for language, text in pairs(values) do
+					local clean = string.gsub(text, "{#.-}", "")
+					clean = string.gsub(clean, "{#reset%(%)%}", "")
+					text = apply_color_to_text(clean, r, g, b)
+
+					loc[key][language] = text
+				end
+			end
+		end
+
+		if key == "Gold" or key == "Silver" or key == "Steel" or key == "Tarnished" then
+			for language, text in pairs(values) do
+				local argb = mod.lookup_border_color(key)
+
+				if argb ~= nil then
+					local temp = apply_color_to_text(key, argb[2], argb[3], argb[4])
+
+					if loc[temp] == nil then
+						loc[temp] = {}
+						loc[temp][language] = temp
+					else
+						loc[temp][language] = temp
+					end
+				end
+			end
+		end
+
+		if string.find(key, "_tooltip") then
+			for language, text in pairs(values) do
+				local rgb = { 144, 155, 136 }
+
+				if rgb ~= nil then
+					local clean = string.gsub(text, "{#.-}", "")
+					local text = apply_color_to_text(clean, rgb[1], rgb[2], rgb[3])
+
+					if loc[key] == nil then
+						loc[key] = {}
+						loc[key][language] = text
+					else
+						loc[key][language] = text
+					end
+				end
+			end
+		end
+	end
+end
+'@; rewrites = @(
+        @('mod:get(key .. "_R")', '__localization_setting(key .. "_R")'),
+        @('mod:get(key .. "_G")', '__localization_setting(key .. "_G")'),
+        @('mod:get(key .. "_B")', '__localization_setting(key .. "_B")'),
+        @('r ~= nil and g ~= nil and b ~= nil', '__localization_setting_branch("all_ne_nil", r, g, b)')) }
+    toggle_pizazz_v1 = [ordered]@{ text = @'
+mod.toggle_pizazz = function()
+	for key, values in pairs(loc) do
+		if key == "mod_name" then
+			for language, text in pairs(values) do
+				if mod:get("mod_name_pizazz_toggle") then
+					loc[key][language] = loc["mod_name_pizazz"][language]
+				else
+					loc[key][language] = loc["mod_name_boring"][language]
+				end
+			end
+		end
+	end
+end
+'@; rewrites = @(
+        ,@('if mod:get("mod_name_pizazz_toggle") then', 'if __localization_setting_branch("truthy", __localization_setting("mod_name_pizazz_toggle")) then')) }
+    toggle_pizazz_v2 = [ordered]@{ text = @'
+mod.toggle_pizazz = function()
+	local source = loc.mod_name_boring
+
+	if mod:get("mod_name_pizazz_toggle") ~= false then
+		source = loc.mod_name_pizazz
+	end
+
+	if type(source) ~= "table" or type(loc.mod_name) ~= "table" then
+		return
+	end
+
+	for language, name in pairs(source) do
+		loc.mod_name[language] = name
+	end
+end
+'@; rewrites = @(
+        ,@('mod:get("mod_name_pizazz_toggle") ~= false', '__localization_setting_branch("ne_false", __localization_setting("mod_name_pizazz_toggle"))')) }
+}
+
+# Each template that occurs, as { name, start, end } token ranges. A template
+# that occurs more than once makes the whole set empty.
+function Get-LuaSettingTemplateMatches {
+    param([object[]] $Tokens)
+    $templateMatches = [Collections.Generic.List[object]]::new()
+    foreach ($name in $script:LuaSettingTemplates.Keys) {
+        $pattern = @(Get-LuaTokens -Text $script:LuaSettingTemplates[$name].text)
+        $found = @()
+        for ($i = 0; $i + $pattern.Count -le $Tokens.Count; $i++) {
+            if (-not [string]::Equals($Tokens[$i].text, $pattern[0].text) -or
+                -not [string]::Equals($Tokens[$i + 1].text, $pattern[1].text) -or
+                -not [string]::Equals($Tokens[$i + 2].text, $pattern[2].text)) { continue }
+            if (Test-LuaExactTokens $Tokens $i ($i + $pattern.Count - 1) $script:LuaSettingTemplates[$name].text) {
+                $found += [pscustomobject]@{ name = $name; start = $i; end = $i + $pattern.Count - 1 }
+            }
+        }
+        if ($found.Count -gt 1) { return }
+        if ($found.Count -eq 1) { $templateMatches.Add($found[0]) }
+    }
+    $templateMatches.ToArray()
+}
+
+# Proven settings templates of a scanned document: apply_colours needs the exact
+# apply_color_to_text before it, declared once and otherwise only called; at most
+# one toggle_pizazz variant; pairs, string and type are unshadowed globals.
+function Get-LuaSettingTemplates {
+    param($Context)
+    $found = @(Get-LuaSettingTemplateMatches $Context.tokens)
+    if ($found.Count -eq 0) { return }
+    foreach ($global in @('pairs', 'string', 'type')) {
+        if (-not (Test-LuaUnshadowedGlobalRead $Context $global)) { return }
+    }
+    $names = @($found | ForEach-Object { $_.name })
+    if (@($names | Where-Object { $_ -clike 'toggle_pizazz_*' }).Count -gt 1) { return }
+    $proven = [Collections.Generic.List[string]]::new()
+    foreach ($item in $found) {
+        if ($item.name -ceq 'apply_color_to_text') { continue }
+        if ($item.name -ceq 'apply_colours') {
+            $helper = @($found | Where-Object { $_.name -ceq 'apply_color_to_text' })
+            if ($helper.Count -ne 1 -or $helper[0].end -ge $item.start -or $Context.layout.depths[$helper[0].start] -ne 0) { continue }
+            $declaration = $helper[0].start + 1
+            $ok = $true
+            foreach ($index in @($Context.references['apply_color_to_text'])) {
+                if ($index -eq $declaration) { continue }
+                if (-not [string]::Equals($Context.tokens[$index + 1].text, '(') -or
+                    ($index -gt 0 -and @('.', ':', 'local', 'function').Contains($Context.tokens[$index - 1].text))) { $ok = $false }
+            }
+            if (-not $ok) { continue }
+        }
+        $proven.Add($item.name)
+    }
+    $proven.ToArray()
+}
+
+# Execution source for proven settings templates: each template's tokens are
+# replaced by its rewritten canonical text on one line, followed by the newlines
+# the original span had, so later lines keep their numbers.
+function ConvertTo-LuaExecutionSettingSource {
+    param([AllowEmptyString()][string] $Text, [string[]] $Names)
+    if (@($Names).Count -eq 0) { return $Text }
+    $tokens = @(Get-LuaTokens $Text)
+    $found = @(Get-LuaSettingTemplateMatches $tokens)
+    $edits = [Collections.Generic.List[object]]::new()
+    foreach ($name in $Names) {
+        $item = @($found | Where-Object { $_.name -ceq $name })
+        if ($item.Count -ne 1 -or $name -ceq 'apply_color_to_text') { throw 'execution_invalid_binding' }
+        $rewritten = $script:LuaSettingTemplates[$name].text
+        foreach ($rewrite in $script:LuaSettingTemplates[$name].rewrites) {
+            if ($rewrite -isnot [array] -or $rewrite.Count -ne 2) { throw 'execution_invalid_binding' }
+            $at = $rewritten.IndexOf($rewrite[0], [StringComparison]::Ordinal)
+            if ($at -lt 0 -or $rewritten.IndexOf($rewrite[0], $at + 1, [StringComparison]::Ordinal) -ge 0) { throw 'execution_invalid_binding' }
+            $rewritten = $rewritten.Replace($rewrite[0], $rewrite[1])
+        }
+        $from = $tokens[$item[0].start].start
+        $to = $tokens[$item[0].end].start + $tokens[$item[0].end].text.Length
+        $newlines = ($Text.Substring($from, $to - $from).ToCharArray() | Where-Object { $_ -eq "`n" }).Count
+        $line = (@(Get-LuaTokens -Text $rewritten) | ForEach-Object { $_.text }) -join ' '
+        $edits.Add([pscustomobject]@{ from = $from; to = $to; text = $line + ("`n" * $newlines) })
+    }
+    foreach ($edit in @($edits | Sort-Object from -Descending)) {
+        $Text = $Text.Substring(0, $edit.from) + $edit.text + $Text.Substring($edit.to)
+    }
+    $Text
+}
+
 function Test-LuaUnshadowedGlobalRead {
     param($Context, [string] $Name)
     $tokens = $Context.tokens
@@ -4197,6 +4395,8 @@ function Get-LuaLocalizationDocument {
                 $document.documentBlockedReasons = @($document.documentBlockedReasons) + @('game_pickup_passthrough_key_collision: ' + $key)
             }
         }
+        $settingTemplates = @(Get-LuaSettingTemplates $context)
+        if ($settingTemplates.Count -gt 0) { $document.settingTemplates = $settingTemplates }
         if ($document.ioDofileLoaderCallCount -gt 0) {
             # Literal io_dofile paths select nested side loads for controlled execution only.
             $literalTargets = @(Get-IoDofileLiteralTargets -Tokens $tokens)
@@ -4980,4 +5180,4 @@ function Test-LuaModLocalizeCall {
     return $false
 }
 
-Export-ModuleMember -Function ConvertTo-LuaExecutionLengthSource, Get-LuaLocalHelperCallArgument, ConvertTo-LuaExecutionAuditSource, ConvertTo-LuaExecutionObservationSource, Get-LuaExecutionLiteral, Get-LuaExecutionProvenValue, Get-LuaExecutionSelfModIdentity, Find-LuaSymbolObservationToken, Test-LuaModLocalizeCall, Get-LuaLocalizationDocument, Test-LuaTableFieldAssignment, Test-LuaNonStringTokenSequence, ConvertFrom-LuaQuotedLiteral, Test-LuaLocalizationUnitInRootNamespace, Get-LuaMoodListKeys, Get-LuaJitInstallIntegrity, Assert-LuaJitIntegrity, Get-LuaJitScanIntegrityReason, Assert-LuaJitScanIntegrity
+Export-ModuleMember -Function ConvertTo-LuaExecutionLengthSource, ConvertTo-LuaExecutionSettingSource, Get-LuaLocalHelperCallArgument, ConvertTo-LuaExecutionAuditSource, ConvertTo-LuaExecutionObservationSource, Get-LuaExecutionLiteral, Get-LuaExecutionProvenValue, Get-LuaExecutionSelfModIdentity, Find-LuaSymbolObservationToken, Test-LuaModLocalizeCall, Get-LuaLocalizationDocument, Test-LuaTableFieldAssignment, Test-LuaNonStringTokenSequence, ConvertFrom-LuaQuotedLiteral, Test-LuaLocalizationUnitInRootNamespace, Get-LuaMoodListKeys, Get-LuaJitInstallIntegrity, Assert-LuaJitIntegrity, Get-LuaJitScanIntegrityReason, Assert-LuaJitScanIntegrity
