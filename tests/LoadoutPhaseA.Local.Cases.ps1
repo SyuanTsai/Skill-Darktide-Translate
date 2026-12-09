@@ -164,6 +164,7 @@ return {
         @{Name='顏色整數與百分號'; Expr='("{#color(%s,%s,%s)}%s%%"):format(0,206,209,Localize("loc_x"))'; Failure=$null; Same='"{#color(0,206,209)}"..Localize("loc_x").."%"'}
         @{Name='d指示詞'; Expr='string.format("%d %s",1,Localize("loc_x"))'; Failure='execution_unsupported_value:'}
         @{Name='寬度'; Expr='string.format("%5s",Localize("loc_x"))'; Failure='execution_unsupported_value:'}
+        @{Name='未消耗參數的指示詞'; Expr='string.format("%s%c",Localize("loc_x"))'; Failure='execution_unsupported_value:'}
         @{Name='非整數'; Expr='string.format("%s%s",1.5,Localize("loc_x"))'; Failure='execution_unsupported_value:'}
         @{Name='參數過多'; Expr='string.format("%s",Localize("loc_x"),"y")'; Failure='execution_unsupported_value:'}
         @{Name='參數不足'; Expr='string.format("%s %s",Localize("loc_x"))'; Failure='execution_unsupported_value:'}
