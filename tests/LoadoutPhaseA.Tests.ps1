@@ -370,6 +370,7 @@ Describe 'Loadout Phase A：靜態單元層（無 runtime 證明）' {
         @{Name='引數不在值中'; Change='other-arg'; Pass=$false}
         @{Name='引數被呼叫切開'; Change='split-arg'; Pass=$false}
         @{Name='不支援的呼叫'; Change='other-call'; Pass=$false}
+        @{Name='gameSource模式'; Change='game-source'; Pass=$false}
     ) {
         InModuleScope LocalizationCoverage -Parameters @{ Change = $Change; Pass = $Pass } {
             $argument = if ($Change -ceq 'empty-arg') { '' } else { '特殊天賦' }
@@ -387,16 +388,18 @@ Describe 'Loadout Phase A：靜態單元層（無 runtime 證明）' {
             } else { @{ kind = 'concat'; parts = @($text, $call) } }
             $zhTw = @{ '$sym' = ($symbol | ConvertTo-Json -Compress -Depth 10) }
             $en = @{ '$sym' = (@{ kind = 'concat'; parts = @('Notable:', $call) } | ConvertTo-Json -Compress -Depth 10) }
+            # gameSource 模式以字面 en 隔離 zh-tw 的 helper 規則，確認只因 zh-tw 被拒。
+            $enRaw = if ($Change -ceq 'game-source') { $en = 'Notable'; '"Notable"' } else { 'h("Notable")' }
             $document = [ordered]@{
                 units = @([ordered]@{ unitId = 'u1'; containerPath = '$'; key = 'mod_description'; blockedReason = $null
-                    sourceExpression = [ordered]@{ raw = 'h("Notable")' }; zhTwExpression = [ordered]@{ raw = $raw } })
+                    sourceExpression = [ordered]@{ raw = $enRaw }; zhTwExpression = [ordered]@{ raw = $raw } })
             }
             if ($Change -cne 'no-helper') { $document.localTemplateHelpers = @('h') }
             $row = @{ en = $en; 'zh-tw' = $zhTw }
             $run = [ordered]@{ output = [ordered]@{
                 units = @{ 'return/mod_description' = $row }; globalStrings = @{}
                 constructionUnits = @{ 'return/mod_description' = @{ en = $en; 'zh-tw' = $zhTw } }; constructionGlobalStrings = @{}
-                generatedKeyWrites = @(); gameSource = [ordered]@{ files = @() } } }
+                generatedKeyWrites = @(); gameSource = [ordered]@{ files = @(if ($Change -ceq 'game-source') { [ordered]@{ path = 'x/y.lua' } }) } } }
             if ($Pass) {
                 $rows = Get-ExecutionRows $document $run 'zh-tw' # When
                 $rows.byId.Keys | Should -Be @('u1') # Then
