@@ -227,6 +227,31 @@ Describe 'Markers runtime rules' -Tag 'RuntimeWorkset' {
         }
     }
 
+    # Scenario: Given apply_colours adding border rows to a full loc table during its traversal, When the pinned LuaJIT runs it in separate processes, Then every run gives the same rows.
+    # Purpose: the proven template's outer pairs(loc) runs over a sorted key snapshot, so every tooltip is decorated once and every border row is added.
+    It 'RuntimeT7492_apply_colours traversal adds keys' {
+        $templates = & (Get-Module LuaLocalizationScanner) { $script:LuaSettingTemplates }
+        $rows = (1..60 | ForEach-Object { "`tk{0:d2}_tooltip = {{ en = `"T{0:d2}`", [`"zh-tw`"] = `"提{0:d2}`" }}," -f $_ }) -join "`n"
+        $source = "local mod = get_mod(`"markers_aio`")`nmod.lookup_border_color = function(key) return { 255, 10, 20, 30 } end`nlocal loc = {`n$rows`n" +
+            "`tGold = { en = `"Gold`" },`n`tSilver = { en = `"Silver`" },`n`tSteel = { en = `"Steel`" },`n`tTarnished = { en = `"Tarnished`" },`n}`n" +
+            $templates.apply_color_to_text.text + "`n" + $templates.apply_colours.text + "`napply_colours()`nreturn loc`n"
+        $hashes = @()
+        foreach ($attempt in 1..4) {
+            $run = Invoke-LuaLocalizationExecution -Bytes ([Text.Encoding]::UTF8.GetBytes($source)) -LuaJitPath $LuaJitPath -LuaJitReceiptPath $LuaJitReceiptPath -SettingTemplates @('apply_colours')
+            Get-RunFailure $run | Should -BeExactly ''
+            $hashes += $run.outputSha256
+            foreach ($index in 1..60) {
+                $key = 'return/k{0:d2}_tooltip' -f $index
+                ($run.output.units[$key] | ConvertTo-Json -Compress) |
+                    Should -BeExactly ('{{"en":"{{#color(144,155,136)}}T{0:d2}{{#reset()}}","zh-tw":"{{#color(144,155,136)}}提{0:d2}{{#reset()}}"}}' -f $index)
+            }
+            foreach ($name in @('Gold', 'Silver', 'Steel', 'Tarnished')) {
+                $run.output.units.ContainsKey("return/{#color(10,20,30)}$name{#reset()}") | Should -BeTrue
+            }
+        }
+        @($hashes | Select-Object -Unique).Count | Should -Be 1
+    }
+
     # Scenario: Given calls recorded inside a pairs() loop over many string keys, When the pinned LuaJIT runs it in separate processes, Then the run is deterministic and the calls are a sorted multiset.
     # Purpose: hash-seeded pairs() order changes only the record order (Markers NEW proximity_subtype_names); every call and row must still match.
     It 'RuntimeT7475_call records in pairs order' {

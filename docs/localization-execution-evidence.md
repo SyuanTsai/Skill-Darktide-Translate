@@ -638,6 +638,8 @@ The template proof also fixes what each settings-dependent branch can write:
 The host rewrites the proven templates in both raw and audit sources. Each one
 becomes one line, followed by its original newline count. Only these snippets
 change:
+- In `apply_colours`, the outer `for key, values in pairs(loc) do` becomes
+  `for key, values in __localization_setting_pairs(loc) do`.
 - Each `mod:get(...)` becomes `__localization_setting(...)`.
 - Each setting condition becomes
   `__localization_setting_branch("<op>", ...)`, where `<op>` is
@@ -652,6 +654,22 @@ In the driver:
 - The branch accepts only setting tokens.
 - The branch is evaluated in the representative all-unset world: `all_ne_nil`
   and `truthy` give false, and `ne_false` gives true.
+- `__localization_setting_pairs(t)` accepts exactly one plain table with no
+  metatable that is not a game proxy, symbol, protected value or stub view, and
+  whose keys are all plain strings; anything else fails with
+  `execution_unsupported_call:setting_pairs`. It iterates a sorted snapshot of
+  the keys present when the loop starts, skips a key whose value has become
+  `nil`, and does not visit a key added during the loop.
+
+Markers NEW adds border rows to `loc` while `apply_colours` traverses it. Lua
+leaves a traversal undefined once a new field is assigned, and LuaJIT's
+per-state string hash seed resolves it differently in each process: a key can
+be skipped (a tooltip keeps its undecorated text, or a border row is missing)
+or visited again. That made two raw runs of the same NEW file differ
+(`execution_nondeterministic:raw.units.return/ammo_status_marker_text_enable_tooltip`).
+The snapshot visits every key present at the start exactly once, so every run
+produces the same rows. Only this template loop is rewritten; every other
+`pairs` keeps the engine order and the existing determinism checks.
 
 Setting reads are not call records, because `apply_colours` reads them in
 `pairs(loc)` order and LuaJIT's string hash seed varies between runs. The

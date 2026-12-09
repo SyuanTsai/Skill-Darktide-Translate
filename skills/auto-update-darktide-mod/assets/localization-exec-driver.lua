@@ -870,6 +870,34 @@ local function run()
         protected[token] = true
         return token
     end)
+    -- Rule 4: the outer pairs(loc) of the proven apply_colours template. Markers
+    -- adds border rows to loc during that traversal, which Lua leaves undefined
+    -- and LuaJIT's per-state string hash seed resolves differently between runs
+    -- (a key may be skipped or visited again). The host runs it over a sorted
+    -- snapshot of the string keys present when the loop starts; a key whose
+    -- value became nil is skipped and an added key is not visited.
+    bindings.__localization_setting_pairs = registerInternalFunction(function(t, ...)
+        if select("#", ...) > 0 or type(t) ~= "table" or gameProxyRecords[t] or protected[t] or nodes[t] or
+            hiddenStubViews[t] or getmetatable(t) ~= nil then
+            fail("execution_unsupported_call", "setting_pairs")
+        end
+        local keys = {}
+        for k in next, t do
+            if type(k) ~= "string" or nodes[k] then fail("execution_unsupported_call", "setting_pairs") end
+            keys[#keys + 1] = k
+        end
+        table.sort(keys)
+        local index = 0
+        return registerInternalFunction(function()
+            while true do
+                index = index + 1
+                local key = keys[index]
+                if key == nil then return nil end
+                local value = rawget(t, key)
+                if value ~= nil then return key, value end
+            end
+        end)
+    end)
     bindings.__localization_setting_branch = registerInternalFunction(function(op, ...)
         local count = select("#", ...)
         if not ((op == "truthy" and count == 1) or (op == "ne_false" and count == 1) or (op == "all_ne_nil" and count == 3)) then

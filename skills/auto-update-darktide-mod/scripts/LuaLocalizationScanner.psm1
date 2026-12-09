@@ -3324,6 +3324,7 @@ local apply_colours = function()
 	end
 end
 '@; rewrites = @(
+        @('for key, values in pairs(loc) do', 'for key, values in __localization_setting_pairs(loc) do'),
         @('mod:get(key .. "_R")', '__localization_setting(key .. "_R")'),
         @('mod:get(key .. "_G")', '__localization_setting(key .. "_G")'),
         @('mod:get(key .. "_B")', '__localization_setting(key .. "_B")'),

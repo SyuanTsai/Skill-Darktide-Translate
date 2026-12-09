@@ -60,6 +60,8 @@ Describe 'Markers settings templates (rule 4, static and host)' {
         $rewritten.Split("`n").Count | Should -Be $source.Split("`n").Count
         $rewritten | Should -Not -Match 'mod:get'
         $rewritten | Should -Match ([regex]::Escape('__localization_setting ( key .. "_G" )'))
+        $rewritten | Should -Match ([regex]::Escape('for key , values in __localization_setting_pairs ( loc ) do'))
+        ([regex]::Matches($rewritten, 'in pairs \( loc \)')).Count | Should -Be 0
         $rewritten | Should -Match ([regex]::Escape('if __localization_setting_branch ( "all_ne_nil" , r , g , b ) then'))
         $rewritten | Should -Match ([regex]::Escape('__localization_setting_branch ( "ne_false" , __localization_setting ( "mod_name_pizazz_toggle" ) )'))
         $rewritten | Should -Not -Match 'ood_naoe'
