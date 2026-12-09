@@ -4255,7 +4255,8 @@ return {entry={en=Localize("loc_entry")}}
         (Get-LocalizationSourceCoverage $new.doc $null $old.doc).blockedReasons | Should -BeNullOrEmpty
     }
     # Scenario: OUTPUT matches proven English and translated values, but static inventory has an unproven field.
-    # Purpose: Successful execution and a forged resolved reason both leave unproven_source_fields in coverage.
+    # Purpose: Successful execution does not resolve unproven_source_fields for a field outside the
+    # translated locales. The G4 contract lets a recorded resolved reason clear it, like other execution reasons.
     It 'InterT05_Retains unproven source fields after successful execution' {
         $old = Read-ExecutionSource 'return {entry={en="Same",["zh-tw"]="saved"}}'
         $new = Read-ExecutionSource 'local t=require("scripts/utilities/ui/text"); return {entry={en="Same"}}'
@@ -4267,8 +4268,8 @@ return {entry={en=Localize("loc_entry")}}
         $reason = $coverage.blockedReasons | Where-Object { $_.StartsWith('unproven_source_fields:') }
         $reason | Should -Not -BeNullOrEmpty
         $output.doc.executionProof.resolvedReasons | Should -Not -Contain $reason
-        $output.doc.executionProof.resolvedReasons += $reason
-        (Get-LocalizationSourceCoverage $output.doc $null $new.doc).blockedReasons | Should -Contain $reason
+        @($coverage.unprovenFields).Count | Should -BeGreaterThan 0
+        $coverage.Contains('executionResolvedUnprovenFields') | Should -BeFalse
     }
     # Scenario: OUTPUT introduces symbolic equality after OLD and raw NEW established proof.
     # Purpose: Apply and receipt replay must reject OUTPUT even when the emitted values survive.

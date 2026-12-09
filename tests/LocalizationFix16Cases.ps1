@@ -24,7 +24,8 @@ function Get-LocalizationFix16Cases {
         # The real mod stub stays immutable. A guest-owned table exercises the
         # Markers-shaped field function without introducing a new capability.
         @{name='input lazy mod field'; modules=$inputModules; source=($guard+'local mod={}; mod._get_x=function(t) local IU=require("scripts/managers/input/input_utils"); return IU.apply_color_to_input_text(t,{255,255,255,255}) end; return {entry={en=mod._get_x("F")}}'); success=$true; value='[1]F'}
-        @{name='mod stub remains immutable'; modules=$inputModules; source=($guard+'mod._get_x=function() local IU=require("scripts/managers/input/input_utils"); return IU end; return {entry={en="bad"}}'); code='execution_global_write'; key='mod:_get_x'; immediate=$true}
+        # Guest-owned MOD fields are recorded (fb821de); driver methods stay immutable.
+        @{name='mod stub methods remain immutable'; modules=$inputModules; source=($guard+'mod.localize=function() local IU=require("scripts/managers/input/input_utils"); return IU end; return {entry={en="bad"}}'); code='execution_global_write'; key='mod:localize'; immediate=$true}
         @{name='absent top-level load only'; modules=$absentModules; source='require("scripts/testmods/fix16_absent"); return {entry={en="loaded"}}'; success=$true; value='loaded'}
         @{name='absent lazy load only'; modules=$absentModules; source='local function load() require("scripts/testmods/fix16_absent") end; load(); return {entry={en="loaded"}}'; success=$true; value='loaded'}
         @{name='absent lazy export read'; modules=$absentModules; source='local a; local function load() a=require("scripts/testmods/fix16_absent") end; load(); return {entry={en=a.value}}'; code='execution_absent_engine_global'; key='Pad1'; immediate=$true}
