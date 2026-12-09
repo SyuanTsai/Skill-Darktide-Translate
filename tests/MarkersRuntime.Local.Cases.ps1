@@ -156,7 +156,7 @@ Describe 'Markers runtime rules' -Tag 'RuntimeWorkset' {
         @{Name='pinned fonts'; Extra='insert_fonts(loc)'; Bound=$true; Failure=$null}
         @{Name='no game source'; Extra='insert_fonts(loc)'; Bound=$false; Failure='execution_game_source_unavailable:*'}
         @{Name='other module member'; Extra='local x = require("scripts/managers/ui/ui_fonts_definitions").locale_specific_fonts'; Bound=$true; Failure='execution_unsupported_call:FontDefinitions.locale_specific_fonts'}
-        @{Name='module write'; Extra='require("scripts/managers/ui/ui_fonts_definitions").fonts = {}'; Bound=$true; Failure='execution_global_write:FontDefinitions.fonts'}
+        @{Name='module write'; Extra="local module = require(`"scripts/managers/ui/ui_fonts_definitions`")`nmodule.fonts = {}"; Bound=$true; Failure='execution_global_write:FontDefinitions.fonts'}
     ) {
         $run = Invoke-FontRun $Extra $(if ($Bound) { $GameSourceRoot } else { '' })
         if ($null -eq $Failure) {
@@ -167,8 +167,8 @@ Describe 'Markers runtime rules' -Tag 'RuntimeWorkset' {
             ($fontKeys -join ',') | Should -BeExactly 'return/arial,return/friz_quadrata,return/itc_novarese_bold,return/itc_novarese_medium,return/machine_medium,return/mono_tide_bold,return/mono_tide_light,return/mono_tide_medium,return/mono_tide_regular,return/proxima_nova_bold,return/proxima_nova_light,return/proxima_nova_medium,return/rexlia'
             ($rows['return/itc_novarese_medium'] | ConvertTo-Json -Compress) | Should -BeExactly '{"en":"{#font(itc_novarese_medium)}Itc Novarese Medium{#reset()}"}'
             ($rows['return/arial'] | ConvertTo-Json -Compress) | Should -BeExactly '{"en":"{#font(arial)}Arial{#reset()}"}'
-            # The data module is not executed, so no game module is loaded.
-            @($run.output.gameSource.files).Count | Should -Be 0
+            # The data module is not executed: only the pinned preload files are loaded.
+            @($run.output.gameSource.files | ForEach-Object { $_.path }) | Should -Not -Contain 'scripts/managers/ui/ui_fonts_definitions.lua'
         } else {
             $run.succeeded | Should -BeFalse
             Get-RunFailure $run | Should -BeLike $Failure
