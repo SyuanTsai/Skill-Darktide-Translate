@@ -145,7 +145,7 @@ function Assert-ExecutionSettingRows($Document, $Rows, $Construction) {
             $initial = if ($Construction.ContainsKey($key)) { $Construction[$key] }
             if ($final -isnot [Collections.IDictionary] -or $initial -isnot [Collections.IDictionary]) { throw "execution_setting_row_unproven:$name" }
             foreach ($language in $final.Keys) {
-                if (-not $initial.Contains($language) -or $final[$language] -isnot [string]) { throw "execution_setting_row_unproven:$name" }
+                if (-not (Test-LocalizationExecutionMapContains $initial ([string]$language)) -or $final[$language] -isnot [string]) { throw "execution_setting_row_unproven:$name" }
             }
             foreach ($language in $initial.Keys) {
                 if ($initial[$language] -isnot [string]) { throw "execution_setting_row_unproven:$name" }
@@ -165,7 +165,7 @@ function Assert-ExecutionSettingRows($Document, $Rows, $Construction) {
     if ($variant[0] -ceq 'toggle_pizazz_v1') {
         if (-not (& $same (& $set $target) (& $set $initial))) { throw $fail }
         foreach ($language in $initial.Keys) {
-            if (-not $pizazz.Contains($language) -or -not $boring.Contains($language) -or
+            if (-not (Test-LocalizationExecutionMapContains $pizazz ([string]$language)) -or -not (Test-LocalizationExecutionMapContains $boring ([string]$language)) -or
                 -not (Test-LocalizationExecutionValueEqual $target[$language] $boring[$language])) { throw $fail }
         }
     } else {

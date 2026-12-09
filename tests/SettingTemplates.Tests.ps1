@@ -158,6 +158,29 @@ Describe 'Markers settings templates (rule 4, static and host)' {
         if ($Ok) { $call | Should -Not -Throw } else { $call | Should -Throw 'execution_setting_row_unproven:*' }
     }
 
+    # Scenario: Given rows parsed by the execution host (ordinal generic dictionaries), When the settings row rule runs, Then language lookups work as for hashtables.
+    # Purpose: the host never yields hashtables for rows; the Markers run failed with a Contains overload error on them.
+    It 'UnitT7488_host dictionary rows <Variant>' -ForEach @(@{Variant='toggle_pizazz_v1'}, @{Variant='toggle_pizazz_v2'}) {
+        function New-Row([hashtable] $Values) {
+            $row = [Collections.Generic.Dictionary[string,object]]::new([StringComparer]::Ordinal)
+            foreach ($key in $Values.Keys) { $row[$key] = $Values[$key] }
+            ,$row
+        }
+        $rows = [Collections.Generic.Dictionary[string,object]]::new([StringComparer]::Ordinal)
+        $construction = [Collections.Generic.Dictionary[string,object]]::new([StringComparer]::Ordinal)
+        $rows['return/marker_colour'] = New-Row @{ en = 'C'; 'zh-tw' = '色' }
+        $construction['return/marker_colour'] = New-Row @{ en = 'C'; 'zh-tw' = '色' }
+        $rows['return/mod_name_pizazz'] = New-Row @{ en = 'P'; 'zh-tw' = '乙' }
+        $rows['return/mod_name_boring'] = New-Row @{ en = 'M'; 'zh-tw' = '甲' }
+        $rows['return/mod_name'] = if ($Variant -ceq 'toggle_pizazz_v1') { New-Row @{ en = 'M'; 'zh-tw' = '甲' } } else { New-Row @{ en = 'P'; 'zh-tw' = '乙' } }
+        $construction['return/mod_name'] = New-Row @{ en = 'M'; 'zh-tw' = '甲' }
+        $document = @{ settingTemplates = @('apply_colours', $Variant) }
+        { & (Get-Module LocalizationCoverage) { param($d, $r, $c) Assert-ExecutionSettingRows $d $r $c } $document $rows $construction } | Should -Not -Throw
+        $construction['return/marker_colour'] = New-Row @{ en = 'C' }
+        { & (Get-Module LocalizationCoverage) { param($d, $r, $c) Assert-ExecutionSettingRows $d $r $c } $document $rows $construction } |
+            Should -Throw 'execution_setting_row_unproven:marker_colour'
+    }
+
     # Scenario: Given a toggle that copies mod_name_pizazz into mod_name, When execution rows are matched to static units, Then the mod_name unit is compared with its construction row.
     # Purpose: rule 4 keeps the static mod_name unit at its construction value; the final row is setting-derived and proven by the toggle row rule.
     It 'UnitT7474_setting-derived mod_name unit <Name>' -ForEach @(
