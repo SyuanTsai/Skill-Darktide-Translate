@@ -105,9 +105,14 @@ has one defined purpose:
   `tests/fixtures/localization-execution/lua-builtins-inventory.json` records
   the reviewed native functions, their guest bindings and debug metadata. The
   LuaJIT runtime test enumerates reachable standard-library tables before any
-  guest runs and compares the complete inventory and executable SHA-256; CI
-  without LuaJIT replays the SHA-bound recorded inventory. The inventory also
-  requires a normal-use test for every exposed member.
+  guest runs and compares the complete inventory. The LuaJIT pin is a
+  source-build contract (version and source commit) with no portable binary
+  hash, so a live run accepts only an executable whose SHA-256 matches a
+  verified managed-install receipt for that version and commit. CI without
+  LuaJIT replays the recorded inventory, which stays bound to the
+  receipt-verified SHA-256 recorded at regeneration: the string-library and
+  builtin inventories, recordings and host probes must all name that same
+  hash. The inventory also requires a normal-use test for every exposed member.
   The driver assigns each game module a unique `@game:` chunk name and records
   its exact name-to-module mapping. Main and sideload chunks use a separate
   driver-assigned name registered as main. An unknown source fails closed as
@@ -458,7 +463,7 @@ exactly one string literal, and the file must not use package-table or
 environment-escape identifiers.
 The game implementation resolves the key in the active language before
 uppercasing it ([source at commit
-e46b8926](https://github.com/Aussiemon/Darktide-Source-Code/blob/e46b8926cfa3fa35503e4b80b15aab7a804314e4/scripts/utilities/ui/text.lua#L12-L16)).
+293af811](https://github.com/Aussiemon/Darktide-Source-Code/blob/293af811c4b37f6dee21188801624e37d3a2cb68/scripts/utilities/ui/text.lua#L12-L16)).
 
 Apply, idempotent workset generation and the receipt verifier reconstruct this
 proof from OLD and raw NEW. The same symbolic observation check applies to
