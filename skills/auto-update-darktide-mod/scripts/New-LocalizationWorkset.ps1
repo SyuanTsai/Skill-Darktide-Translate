@@ -541,7 +541,8 @@ if ($newDocument.Contains('zhTwSidecarPath')) {
 }
 
 Assert-LocalizationWorksetPassthroughCoverage -Prefixes (@($oldDocument['gameLocalizedPassthroughPrefixes']) + @($newDocument['gameLocalizedPassthroughPrefixes'])) `
-    -Units (@($oldDocument.units) + @($newDocument.units))
+    -Units (@($oldDocument.units) + @($newDocument.units)) `
+    -Keys (@(@(if ($oldDocument['gamePickupPassthrough'] -is [Collections.IDictionary]) { $oldDocument['gamePickupPassthrough'].Keys })) + @(@(if ($newDocument['gamePickupPassthrough'] -is [Collections.IDictionary]) { $newDocument['gamePickupPassthrough'].Keys })))
 $oldSidecar = Get-LocalizationWorksetSidecarRelativePath -Document $oldDocument -ModRelativePath $normalizedModPath `
     -MainRelativePath ($oldPath.Substring($normalizedModPath.Length + 1))
 $newSidecar = Get-LocalizationWorksetSidecarRelativePath -Document $newDocument -ModRelativePath $normalizedModPath `

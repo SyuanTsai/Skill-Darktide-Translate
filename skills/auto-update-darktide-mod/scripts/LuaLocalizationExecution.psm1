@@ -231,7 +231,7 @@ function Add-LuaExecutionPacketHexBytesLine([Text.StringBuilder] $Builder, [byte
 }
 
 function New-LuaExecutionPacket([string] $Mode, [string] $SelfMod, [Collections.Generic.Dictionary[string,byte[]]] $Sources,
-    [Collections.IDictionary] $GameSourceBindings, [string] $Locale, [string[]] $AbsentFiles = @()) {
+    [Collections.IDictionary] $GameSourceBindings, [string] $Locale, [string[]] $AbsentFiles = @(), [string[]] $GameTextIds = @()) {
     $packet = [Text.StringBuilder]::new()
     Add-LuaExecutionPacketLine $packet $Mode
     Add-LuaExecutionPacketLine $packet $SelfMod
@@ -298,6 +298,9 @@ function New-LuaExecutionPacket([string] $Mode, [string] $SelfMod, [Collections.
     foreach ($value in $locales) { Add-LuaExecutionPacketHexLine $packet $value }
     Add-LuaExecutionPacketLine $packet ([string]@($AbsentFiles).Count)
     foreach ($value in @($AbsentFiles)) { Add-LuaExecutionPacketHexLine $packet $value }
+    # Game localization IDs that Managers.localization:localize may resolve (Markers game-pickup helper).
+    Add-LuaExecutionPacketLine $packet ([string]@($GameTextIds).Count)
+    foreach ($value in @($GameTextIds)) { Add-LuaExecutionPacketHexLine $packet $value }
     [Text.Encoding]::ASCII.GetBytes($packet.ToString())
 }
 
@@ -415,7 +418,7 @@ function Invoke-LuaLocalizationExecution {
     [CmdletBinding()]
     param([Parameter(Mandatory)][AllowEmptyCollection()][byte[]] $Bytes, [object[]] $Sideloads = @(),
         [string] $LuaJitPath, [string] $LuaJitReceiptPath, [string] $GameSourceRoot,
-        [string] $Locale, [string[]] $AbsentFiles = @())
+        [string] $Locale, [string[]] $AbsentFiles = @(), [string[]] $GameTextIds = @())
     $testBinding = Get-LuaExecutionTestSettings
     $testEngine = $testBinding.engine
     # Test settings live in private module state and never bind workset or entry-script parameters.
@@ -452,6 +455,11 @@ function Invoke-LuaLocalizationExecution {
         }
         if ($total -gt 4MB) { throw 'execution_budget_exceeded' }
         if (($Locale -and $Locale -cnotmatch '\A[a-z]{2}(?:-[a-z]{2})?\z') -or @($AbsentFiles).Count -gt 16) { throw 'execution_invalid_binding' }
+        $gameTextSeen = [Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
+        if (@($GameTextIds).Count -gt 256) { throw 'execution_invalid_binding' }
+        foreach ($id in @($GameTextIds)) {
+            if ($id -cnotmatch '\Aloc_[a-z0-9_]+\z' -or -not $gameTextSeen.Add($id)) { throw 'execution_invalid_binding' }
+        }
         $absentSeen = [Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
         foreach ($absent in @($AbsentFiles)) {
             if ($absent -cnotmatch '\A\./\.\./mods(?!.*/\.{1,2}(?:/|$))(?:/[A-Za-z0-9_.-]+)+\.lua\z' -or
@@ -468,7 +476,7 @@ function Invoke-LuaLocalizationExecution {
                 $data = $sources[$path]
                 if ($data.Length -and $data[0] -eq 27) { throw 'execution_bytecode' }
             }
-            $packets[$mode] = New-LuaExecutionPacket $mode $selfMod $sources $gameSourceBindings $Locale @($AbsentFiles)
+            $packets[$mode] = New-LuaExecutionPacket $mode $selfMod $sources $gameSourceBindings $Locale @($AbsentFiles) @($GameTextIds)
         }
         $inputSha = if ($null -ne $testEngine) { Get-ExecutionHash $Bytes }
         $first = $null

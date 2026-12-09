@@ -406,7 +406,21 @@ Import-Module (Join-Path $PSScriptRoot 'LuaLocalizationScanner.psm1') -Scope Loc
 Import-Module (Join-Path $PSScriptRoot 'PathSafety.psm1') -Scope Local -ErrorAction Stop
 
 function Assert-LocalizationWorksetPassthroughCoverage {
-    param([string[]] $Prefixes, [object[]] $Units)
+    param([string[]] $Prefixes, [object[]] $Units, [string[]] $Keys = @())
+
+    # Exact game-pickup passthrough keys: no OLD or NEW unit may sit at or under
+    # such a key, so no OLD zh-tw translation is silently replaced by game text.
+    foreach ($key in $Keys) {
+        if (-not $key) { continue }
+        foreach ($unit in $Units) {
+            $container = [string]$unit.containerPath
+            if (([string]::Equals($container, '$') -and ([string]::Equals([string]$unit.key, $key) -or ([string]$unit.key).StartsWith('[', [StringComparison]::Ordinal))) -or
+                [string]::Equals($container, '$.' + $key) -or $container.StartsWith('$.' + $key + '.', [StringComparison]::Ordinal) -or
+                $container.StartsWith('$[', [StringComparison]::Ordinal)) {
+                throw "A game-pickup passthrough output could replace a known localization key: $($unit.containerPath) / $($unit.key)"
+            }
+        }
+    }
 
     foreach ($prefix in $Prefixes) {
         if (-not $prefix) { continue }

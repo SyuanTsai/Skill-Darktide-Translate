@@ -178,7 +178,8 @@ Describe 'Loadout Phase A：靜態單元層（無 runtime 證明）' {
             $codes | Should -Be @('execution_test_stop')
             $lines = [Text.Encoding]::ASCII.GetString($captured[0]).TrimEnd("`n").Split("`n")
             $hex = { param($v) [Convert]::ToHexString([Text.Encoding]::UTF8.GetBytes($v)) }
-            ($lines[-4..-1] -join '|') | Should -BeExactly ('1|' + (& $hex 'zh-tw') + '|1|' + (& $hex $Absent[0]))
+            # The trailing 0 is the empty game-text ID list (Markers game-pickup helper).
+            ($lines[-5..-1] -join '|') | Should -BeExactly ('1|' + (& $hex 'zh-tw') + '|1|' + (& $hex $Absent[0]) + '|0')
         } else {
             $captured.Count | Should -Be 0
             $codes | Should -Be @($Failure)

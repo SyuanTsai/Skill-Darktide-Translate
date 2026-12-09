@@ -399,7 +399,8 @@ if ($workset.new.Contains('zhTwSidecar') -or $before.Contains('zhTwSidecarPath')
     $before.units = @($before.units | Where-Object { -not $_['conditionalZhTwSidecar'] })
 }
 Assert-LocalizationWorksetPassthroughCoverage -Prefixes $before['gameLocalizedPassthroughPrefixes'] `
-    -Units (@($before.units) + @($workset.units | ForEach-Object { $_.old }))
+    -Units (@($before.units) + @($workset.units | ForEach-Object { $_.old })) `
+    -Keys @(if ($before['gamePickupPassthrough'] -is [Collections.IDictionary]) { $before['gamePickupPassthrough'].Keys })
 $termEdit = $null
 if ($terminologyRequested) {
     $oldObject = "${ExpectedBaseOid}^{commit}:" + $workset.old.path

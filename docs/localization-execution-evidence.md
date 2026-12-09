@@ -430,6 +430,56 @@ row's own `game_class_name_<class>` key. The game supplies that text in the
 active language, so these rows enter no workset unit and need no translation.
 OUTPUT replay must reproduce the same passthrough rows exactly
 (`execution_survival_failed:locale_passthrough_changed`).
+
+A second passthrough covers the Markers game-pickup names. The scanner must
+prove all of the following:
+- A top-level `local function <helper>(key)` whose tokens equal the Markers
+  `game_pickup_name` helper exactly. It reads `Managers.localization:localize`,
+  falls back to `Localize`, and rejects nil, `""`, the ID itself and text
+  starting with `<`. The helper name has exactly two references: its
+  declaration and the loop call.
+- A single-use literal local map whose values are string literals matching
+  `^loc_[a-z0-9_]+$`, with unique identifier keys. Every mapped key must also be
+  a key of the name table.
+- A single-use literal local name table of literal language tables.
+- The exact loop `for K, V in pairs(<names>) do local game_name =
+  <helper>(<map>[K]) ACC["<prefix>" .. K] = game_name and { en = game_name } or
+  V end`, where `<prefix>` is an identifier-shaped literal.
+- `Managers`, `Localize` and `string` are never declared, assigned or bound as
+  parameters, and the file never mentions `_G`, `_ENV`, `setfenv`, `getfenv` or
+  `rawset`.
+
+Results:
+- Unmapped keys stay ordinary generated translation units (binding
+  `game-pickup-fallback`), located in the name table.
+- Mapped keys are recorded in `gamePickupPassthrough` (key to ID). They are not
+  translation units. Their name-table language fields, and the loop's own `en`
+  field, count as covered.
+- Mapped keys that some other write could reach stay blocked
+  (`generated_pairs_key_collision_unproven`).
+- A mapped key with a unit at, under, or possibly at it (a computed root key)
+  is not passed through. The document is blocked with
+  `game_pickup_passthrough_key_collision`.
+- Workset, Apply and Receipt also reject any OLD or NEW unit at or under a
+  passthrough key. No OLD `zh-tw` translation can be silently replaced by game
+  text.
+
+Execution: the host binds the proven IDs (`gameTextIds`, at most 256).
+`Managers.localization:localize(id)` exists only then. It accepts only the exact
+receiver and a bound ID, and returns the symbol
+`Managers.localization:localize("<id>")`.
+This rests on one explicit assumption: the game has an entry for every bound
+ID. Under that assumption, a game text never equals `""` or its own ID, and
+`string.sub(text, 1, 1)` never equals `"<"`. The audit guards return `false`
+for exactly these comparisons. The first-character value supports nothing else:
+any other comparison, concatenation, string function or emission fails.
+A generated row then passes through only if all of the following hold:
+- Its key is in `gamePickupPassthrough`.
+- Its only field is `en`.
+- Its construction values are absent or identical.
+- Its value is exactly that symbol for the key's own ID.
+
+These rows join the replayed passthrough rows.
 Numeric values use `%.17g`. An operation whose table semantics cannot be
 reproduced by the write recorder blocks the proof.
 

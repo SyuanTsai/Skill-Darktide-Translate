@@ -46,6 +46,36 @@ function Test-ExecutionLocalePassthroughRow([string] $Key, $Row, $ConstructionRo
         [string]::Equals($arguments[0], $expectedArgument, [StringComparison]::Ordinal)
 }
 
+# A generated row of the scanner-proven Markers game-pickup loop (document
+# gamePickupPassthrough maps the row's key to its game localization ID). The row
+# is a top-level generated write whose only field is `en` (the MOD stores the
+# game's active-language text there), with no other construction values, and its
+# value is exactly the symbol Managers.localization:localize("<its own ID>").
+# The game supplies the text, so the row enters no workset unit; OUTPUT replay
+# must reproduce it exactly.
+function Test-ExecutionGamePickupPassthroughRow([string] $Key, $Row, $ConstructionRow, [Collections.Generic.HashSet[string]] $GeneratedWrites, $Document) {
+    $map = $Document['gamePickupPassthrough']
+    if ($map -isnot [Collections.IDictionary] -or $Key -cnotmatch '\Areturn/([^.]+)\z') { return $false }
+    $name = $Matches[1]
+    if (-not (Test-LocalizationExecutionMapContains $map $name) -or -not $GeneratedWrites.Contains($Key) -or
+        $Row -isnot [Collections.IDictionary] -or $Row.Count -ne 1 -or -not (Test-LocalizationExecutionMapContains $Row 'en')) { return $false }
+    $value = $Row['en']
+    if ($value -isnot [Collections.IDictionary] -or $value.Count -ne 1 -or -not (Test-LocalizationExecutionMapContains $value '$sym') -or
+        $value['$sym'] -isnot [string]) { return $false }
+    if ($null -ne $ConstructionRow) {
+        if ($ConstructionRow -isnot [Collections.IDictionary]) { return $false }
+        if ($ConstructionRow.Count -ne 0 -and
+            ((ConvertTo-Json -InputObject $ConstructionRow -Depth 10 -Compress) -cne (ConvertTo-Json -InputObject $Row -Depth 10 -Compress))) { return $false }
+    }
+    try { $symbol = ConvertFrom-Json -AsHashtable -InputObject $value['$sym'] } catch { return $false }
+    if ($symbol -isnot [Collections.IDictionary] -or $symbol.Count -ne 3 -or
+        -not [string]::Equals([string]$symbol['kind'], 'call', [StringComparison]::Ordinal) -or
+        -not [string]::Equals([string]$symbol['name'], 'Managers.localization:localize', [StringComparison]::Ordinal)) { return $false }
+    $arguments = @($symbol['args'])
+    $arguments.Count -eq 1 -and $arguments[0] -is [string] -and
+        [string]::Equals($arguments[0], [string]$map[$name], [StringComparison]::Ordinal)
+}
+
 function Get-ExecutionRows($Document, $Run, [string] $Locale) {
     $rows = [Collections.Generic.Dictionary[string,object]]::new([StringComparer]::Ordinal)
     foreach ($section in @($Run.output.units, $Run.output.globalStrings)) {
@@ -122,7 +152,8 @@ function Get-ExecutionRows($Document, $Run, [string] $Locale) {
     foreach ($key in @($rows.Keys | Sort-Object -CaseSensitive)) {
         if ($located.Contains($key)) { continue }
         $initialRow = if ($construction.ContainsKey($key)) { $construction[$key] } else { $null }
-        if (Test-ExecutionLocalePassthroughRow $key $rows[$key] $initialRow $generatedWrites $Locale $Document) {
+        if ((Test-ExecutionLocalePassthroughRow $key $rows[$key] $initialRow $generatedWrites $Locale $Document) -or
+            (Test-ExecutionGamePickupPassthroughRow $key $rows[$key] $initialRow $generatedWrites $Document)) {
             $passthrough[$key] = $rows[$key]
             continue
         }
@@ -486,19 +517,30 @@ function Get-LocalizationExecutionHostEnvironment {
     # The active locale and the native sidecar probe are bound only for the exact
     # scanner-proven Loadout loader shape, and only after the caller verified that
     # no locale sidecar exists on that side. The probe is then known to return nil.
+    # The game localization IDs are bound only for the exact scanner-proven Markers
+    # game-pickup helper and loop (document gamePickupPassthrough).
     param([Collections.IDictionary] $Document, [bool] $SidecarAbsenceVerified)
-    if (-not $SidecarAbsenceVerified -or $null -eq $Document -or
-        $Document['zhTwSidecarLocaleBindingProven'] -ne $true -or $Document['zhTwSidecarNativeLoaderProven'] -ne $true -or
-        [string]$Document['zhTwSidecarPath'] -cnotmatch '\A[A-Za-z0-9_-]+/scripts/mods/[A-Za-z0-9_-]+/[A-Za-z0-9_-]+_localization_zh-tw\.lua\z') {
-        return $null
+    if ($null -eq $Document) { return $null }
+    $environment = $null
+    if ($SidecarAbsenceVerified -and
+        $Document['zhTwSidecarLocaleBindingProven'] -eq $true -and $Document['zhTwSidecarNativeLoaderProven'] -eq $true -and
+        [string]$Document['zhTwSidecarPath'] -cmatch '\A[A-Za-z0-9_-]+/scripts/mods/[A-Za-z0-9_-]+/[A-Za-z0-9_-]+_localization_zh-tw\.lua\z') {
+        $environment = [ordered]@{ locale = 'zh-tw'; absentFiles = @('./../mods/' + [string]$Document.zhTwSidecarPath) }
     }
-    [ordered]@{ locale = 'zh-tw'; absentFiles = @('./../mods/' + [string]$Document.zhTwSidecarPath) }
+    if ($Document['gamePickupPassthrough'] -is [Collections.IDictionary] -and $Document['gamePickupPassthrough'].Count -gt 0) {
+        if ($null -eq $environment) { $environment = [ordered]@{} }
+        $environment.gameTextIds = @(@($Document['gamePickupPassthrough'].Values) | Sort-Object -Unique -CaseSensitive)
+    }
+    $environment
 }
 
 function Invoke-LocalizationExecutionWithEnvironment([byte[]] $Bytes, $Environment, [string] $LuaJitPath, [string] $LuaJitReceiptPath,
     [string] $GameSourceRoot, [object[]] $Sideloads = @()) {
     $arguments = @{ Bytes = $Bytes; Sideloads = $Sideloads; LuaJitPath = $LuaJitPath; LuaJitReceiptPath = $LuaJitReceiptPath; GameSourceRoot = $GameSourceRoot }
-    if ($null -ne $Environment) { $arguments.Locale = $Environment.locale; $arguments.AbsentFiles = $Environment.absentFiles }
+    if ($null -ne $Environment) {
+        if ($Environment.Contains('locale')) { $arguments.Locale = $Environment.locale; $arguments.AbsentFiles = $Environment.absentFiles }
+        if ($Environment.Contains('gameTextIds')) { $arguments.GameTextIds = @($Environment.gameTextIds) }
+    }
     Invoke-LuaLocalizationExecution @arguments
 }
 
@@ -533,7 +575,7 @@ function Set-LocalizationExecutionPair {
             $failed = $true
             continue
         }
-        try { $rows = Get-ExecutionRows $doc $run $(if ($null -ne $environment) { $environment.locale }) }
+        try { $rows = Get-ExecutionRows $doc $run $(if ($null -ne $environment -and $environment.Contains('locale')) { $environment.locale }) }
         catch { $doc.executionFailure = $_.Exception.Message; $failed = $true; continue }
         $evidence += @{ document=$doc; bytes=$bytes; coverage=$coverage; run=$run; rows=$rows; environment=$environment
             loadedSideloads=(Get-LocalizationExecutionLoadedSideloads $run $sideloads) }
@@ -613,7 +655,7 @@ function Assert-LocalizationExecutionOutput {
     $run = Invoke-LocalizationExecutionWithEnvironment $Bytes $environment $LuaJitPath $LuaJitReceiptPath $GameSourceRoot $sideloads
     if ($run.symbolObservation) { throw ('execution_survival_failed:execution_symbol_observation_unsupported:' + $run.symbolObservation) }
     if (-not $run.succeeded) { throw ('execution_survival_failed:' + $run.blockers[0].code + ':' + $run.blockers[0].key) }
-    try { $rows = Get-ExecutionRows $Output $run $(if ($null -ne $environment) { $environment.locale }) }
+    try { $rows = Get-ExecutionRows $Output $run $(if ($null -ne $environment -and $environment.Contains('locale')) { $environment.locale }) }
     catch {
         $failure = $_.Exception.Message
         if ($failure -cmatch '^execution_static_mismatch:((?:return|global)/.+)$') {

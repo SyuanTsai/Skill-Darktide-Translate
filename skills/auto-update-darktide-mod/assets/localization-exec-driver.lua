@@ -163,6 +163,12 @@ local function run()
         end
         hostAbsentFiles[path] = true
     end
+    -- Game localization IDs from the scanner-proven Markers game-pickup helper.
+    local gameTextIds = {}
+    for _, id in ipairs(readList()) do
+        if gameTextIds[id] or not id:match("^loc_[a-z0-9_]+$") then fail("execution_invalid_binding", id) end
+        gameTextIds[id] = true
+    end
     local env, calls, globals, units, bindings = {}, {}, {}, {}, {}
     local constructionGlobals, constructionUnits = {}, {}
     local generatedKeyWrites = {}
@@ -479,6 +485,8 @@ local function run()
     local meta = {__metatable=false}
     for _, op in ipairs({"__tostring","__len","__index","__newindex","__lt","__le","__add",
         "__sub","__mul","__div","__mod","__pow","__unm"}) do meta[op] = unsupported end
+    -- gameTexts: game-text nodes and their IDs; gameTextFirstChars: string.sub(gameText, 1, 1) results.
+    local gameTexts, gameTextFirstChars = setmetatable({}, {__mode="k"}), setmetatable({}, {__mode="k"})
     local function node(data)
         if activeGameModule then fail("execution_symbol_in_game_module", activeGameModule) end
         -- Retain every handle through the run and charge its bookkeeping to the budget.
@@ -500,6 +508,7 @@ local function run()
         local data = nodes[value]
         local json
         if not data then json = literal(value, key)
+        elseif data.kind == "first_char" then fail("execution_unsupported_value", key)
         elseif data.kind == "call" then
             json = '{"kind":"call","name":' .. quote(data.name) .. ',"args":[' .. literal(data.args[1], key) .. ']}'
         else
@@ -512,6 +521,7 @@ local function run()
     meta.__concat = registerInternalFunction(function(a, b)
         checkProxyArguments(a, b)
         local function part(v)
+            if gameTextFirstChars[v] then unsupported() end
             if nodes[v] or type(v) == "string" then return v end
             if type(v) == "number" then return tostring(v) end
             unsupported()
@@ -1382,6 +1392,12 @@ local function run()
                     if nodes[select(i, ...)] then return symbolicFormat(...) end
                 end
             end
+            if k == "sub" and select("#", ...) == 3 and gameTexts[(...)] and select(2, ...) == 1 and select(3, ...) == 1 then
+                -- First character of a game text: only comparable with "<" (never equal).
+                local first = node({kind="first_char"})
+                gameTextFirstChars[first] = gameTexts[(...)]
+                return first
+            end
             for i = 1, select("#", ...) do
                 if nodes[select(i, ...)] then unsupported() end
             end
@@ -1543,17 +1559,34 @@ local function run()
         protected[view] = true
         return view
     end; registerInternalFunction(sealedView)
-    if hostLocale then
+    if hostLocale or next(gameTextIds) ~= nil then
         local localizationMembers = {}
         local localization = sealedView("Managers.localization", localizationMembers)
-        localizationMembers.language = registerInternalFunction(function(receiver, ...)
-            checkProxyArguments(receiver, ...)
-            if not rawequal(receiver, localization) or select("#", ...) > 0 then
-                fail("execution_unsupported_call", "Managers.localization:language")
-            end
-            record("Managers.localization:language", "")
-            return hostLocale
-        end)
+        if hostLocale then
+            localizationMembers.language = registerInternalFunction(function(receiver, ...)
+                checkProxyArguments(receiver, ...)
+                if not rawequal(receiver, localization) or select("#", ...) > 0 then
+                    fail("execution_unsupported_call", "Managers.localization:language")
+                end
+                record("Managers.localization:language", "")
+                return hostLocale
+            end)
+        end
+        if next(gameTextIds) ~= nil then
+            -- The game's own active-language text for a bound game localization ID.
+            -- Assumption (documented): the game has an entry for every bound ID, so
+            -- the text is non-empty, differs from its ID and does not start with "<".
+            localizationMembers.localize = registerInternalFunction(function(receiver, id, ...)
+                checkProxyArguments(receiver, id, ...)
+                if not rawequal(receiver, localization) or select("#", ...) > 0 or nodes[id] or
+                    type(id) ~= "string" or not gameTextIds[id] then
+                    fail("execution_unsupported_call", "Managers.localization:localize")
+                end
+                local text = symbolicCall("Managers.localization:localize", id)
+                gameTexts[text] = id
+                return text
+            end)
+        end
         hostGlobals.Managers = sealedView("Managers", { localization = localization })
     end
     if next(hostAbsentFiles) ~= nil then
@@ -1745,13 +1778,26 @@ local function run()
         local function observe(value, where)
             if nodes[value] then fail("execution_symbol_observation_unsupported", where) end
         end; registerInternalFunction(observe)
-        bindings.__localization_eq = registerInternalFunction(function(a, b, where)
+        -- Documented game-text observations: a game text never equals "" or its own
+        -- ID, and its first character never equals "<". Everything else on a
+        -- symbolic value stays unsupported.
+        local function gameTextEqual(a, b)
+            if gameTexts[a] and not nodes[b] and (b == "" or b == gameTexts[a]) then return false end
+            if gameTextFirstChars[a] and not nodes[b] and b == "<" then return false end
+            return nil
+        end; registerInternalFunction(gameTextEqual)
+        local function observedEqual(a, b, where)
+            local known = gameTextEqual(a, b)
+            if known == nil then known = gameTextEqual(b, a) end
+            if known ~= nil then return known end
             observe(a, where); observe(b, where)
             return a == b
+        end; registerInternalFunction(observedEqual)
+        bindings.__localization_eq = registerInternalFunction(function(a, b, where)
+            return observedEqual(a, b, where)
         end)
         bindings.__localization_ne = registerInternalFunction(function(a, b, where)
-            observe(a, where); observe(b, where)
-            return a ~= b
+            return not observedEqual(a, b, where)
         end)
         bindings.__localization_key = registerInternalFunction(function(key, where)
             observe(key, where)

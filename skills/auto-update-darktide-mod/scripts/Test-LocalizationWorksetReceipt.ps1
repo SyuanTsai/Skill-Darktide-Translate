@@ -335,7 +335,8 @@ if ($workset.new.Contains('coverage')) {
 }
 $oldUnits = if ($null -ne $oldDocument) { $oldDocument.units }
 Assert-LocalizationWorksetPassthroughCoverage -Prefixes (@($oldPrefixes) + @($before['gameLocalizedPassthroughPrefixes'])) `
-    -Units (@($oldUnits) + @($before.units))
+    -Units (@($oldUnits) + @($before.units)) `
+    -Keys (@(if ($null -ne $oldDocument) { @(if ($oldDocument['gamePickupPassthrough'] -is [Collections.IDictionary]) { $oldDocument['gamePickupPassthrough'].Keys }) }) + @(@(if ($before['gamePickupPassthrough'] -is [Collections.IDictionary]) { $before['gamePickupPassthrough'].Keys })))
 $beforeById = [Collections.Generic.Dictionary[string, object]]::new([StringComparer]::Ordinal)
 foreach ($unit in @($before.units)) { $beforeById[[string]$unit.unitId] = $unit }
 if ($before.Contains('executionGeneratedRows')) {

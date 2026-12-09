@@ -2912,6 +2912,153 @@ function Test-LuaLocalizationUnitInRootNamespace {
     $container.StartsWith('$.' + $Prefix, [StringComparison]::Ordinal) -or $container.StartsWith('$[', [StringComparison]::Ordinal)
 }
 
+# Markers game-pickup passthrough: a global read of a host name that the file
+# never declares, assigns or binds as a parameter.
+function Test-LuaUnshadowedGlobalRead {
+    param($Context, [string] $Name)
+    $tokens = $Context.tokens
+    foreach ($environment in @('_G', '_ENV', 'setfenv', 'getfenv', 'rawset')) {
+        if ($Context.references.ContainsKey($environment)) { return $false }
+    }
+    foreach ($index in $Context.references[$Name]) {
+        if ($index -gt 0 -and @('.', ':').Contains($tokens[$index - 1].text)) { continue }
+        if ($index -gt 0 -and -not $Context.layout.depths.ContainsKey($index) -and
+            @('{', ',', ';').Contains($tokens[$index - 1].text) -and [string]::Equals($tokens[$index + 1].text, '=')) { continue }
+        if ($index -gt 0 -and @('local', 'function', 'for', ',', '(').Contains($tokens[$index - 1].text)) {
+            # `(Name` and `, Name` are only declarations inside a parameter or name list.
+            if (@('local', 'function', 'for').Contains($tokens[$index - 1].text)) { return $false }
+            if (($index + 1) -lt $tokens.Count -and @(',', ')', '=', 'in').Contains($tokens[$index + 1].text) -and
+                -not [string]::Equals($tokens[$index - 1].text, '(')) { return $false }
+        }
+        if (($index + 1) -lt $tokens.Count -and [string]::Equals($tokens[$index + 1].text, '=') -and
+            -not (($index + 2) -lt $tokens.Count -and [string]::Equals($tokens[$index + 2].text, '='))) { return $false }
+    }
+    $true
+}
+
+function Get-LuaGamePickupPairsLoop {
+    param($Context, [string] $Accumulator, [int] $Iterator, [int] $After)
+    # for K, V in pairs(T) do
+    #     local game_name = HELPER(MAP[K])
+    #     ACC["prefix" .. K] = game_name and { en = game_name } or V
+    # end
+    # HELPER is the exact game_pickup_name helper below; MAP is a single-use literal
+    # table of game localization IDs; T is a single-use literal table of language tables.
+    $tokens = $Context.tokens
+    $header = Get-LuaPairsLoopHeader $Context $Iterator
+    if ($null -eq $header -or $header.start -le $After -or $Context.layout.depths[$header.start] -ne 0) { return }
+    $key = $header.keyVariable
+    $value = $header.valueVariable
+    $body = $header.doIndex + 1
+    if (($body + 26) -ne $header.end) { return }
+    $helperName = [string]$tokens[$body + 3].text
+    $mapName = [string]$tokens[$body + 5].text
+    if ($tokens[$body + 3].type -cne 'identifier' -or $tokens[$body + 5].type -cne 'identifier' -or
+        $tokens[$body + 12].type -cne 'string') { return }
+    try { $prefix = ConvertFrom-LuaKeyString $tokens[$body + 12].text -RequireUtf8 } catch { return }
+    if ($prefix -cnotmatch '\A[A-Za-z0-9_]+\z') { return }
+    $names = @($key, $value, $helperName, $mapName, $Accumulator, 'game_name', [string]$tokens[$header.argument].text)
+    if (@($names | Sort-Object -Unique -CaseSensitive).Count -ne $names.Count -or $names -contains '_') { return }
+    $expected = "local game_name = $helperName($mapName[$key]) $Accumulator[$($tokens[$body + 12].text) .. $key] = game_name and { en = game_name } or $value"
+    if (-not (Test-LuaExactTokens $tokens $body ($header.end - 1) $expected)) { return }
+
+    $helper = Get-LuaGamePickupHelper $Context $helperName $header.start
+    if ($null -eq $helper) { return }
+    $map = Get-LuaLiteralLocalTable $Context ($body + 5) ([Collections.Generic.HashSet[int]]::new())
+    if ($null -eq $map) { return }
+    $ids = [Collections.Generic.Dictionary[string,string]]::new([StringComparer]::Ordinal)
+    $mapFields = Get-LuaNamedConstructorFields $tokens $map.open $map.close
+    if ($null -eq $mapFields) { return }
+    foreach ($field in $mapFields) {
+        if ($null -eq $field.key -or $field.key -cnotmatch '\A[A-Za-z0-9_]+\z' -or $field.start -ne $field.end -or
+            $tokens[$field.start].type -cne 'string' -or $ids.ContainsKey($field.key)) { return }
+        try { $id = ConvertFrom-LuaKeyString $tokens[$field.start].text -RequireUtf8 } catch { return }
+        if ($id -cnotmatch '\Aloc_[a-z0-9_]+\z') { return }
+        $ids.Add($field.key, $id)
+    }
+    $fields = Get-LuaLiteralLocalTableKeys $Context $header
+    if ($null -eq $fields) { return }
+    $items = [Collections.Generic.List[object]]::new()
+    foreach ($field in $fields) {
+        if (-not [string]::Equals($tokens[$field.start].text, '{') -or
+            (Get-MatchingTokenIndex $tokens $field.start '{' '}') -ne $field.end -or
+            -not (Test-LuaLiteralLanguageTable $tokens $field.start $field.end -AllLocales)) { return }
+        $items.Add([pscustomobject]@{
+            sourceKey = [string]$field.key; tableIndex = $field.start; tableEnd = $field.end
+            gameId = if ($ids.ContainsKey([string]$field.key)) { $ids[[string]$field.key] } else { $null }
+        })
+    }
+    foreach ($mapped in $ids.Keys) { if (-not @($items | Where-Object { $_.sourceKey -ceq $mapped }).Count) { return } }
+    [pscustomobject]@{
+        start = $header.start; end = $header.end; parameter = $key; prefix = $prefix; items = $items
+        helperStart = $helper.start; helperEnd = $helper.end; languageToken = $body + 20
+    }
+}
+
+function Get-LuaGamePickupHelper {
+    param($Context, [string] $Name, [int] $Before)
+    $tokens = $Context.tokens
+    $references = @($Context.references[$Name] | Where-Object { $null -ne $_ -and -not (Test-LuaReferenceIsField $Context $_) })
+    if ($references.Count -ne 2) { return }
+    $declaration = $references[0]
+    $start = $declaration - 2
+    if ($start -lt 0 -or $declaration -ge $Before -or $Context.layout.depths[$start] -ne 0 -or
+        -not [string]::Equals($tokens[$start].text, 'local') -or -not [string]::Equals($tokens[$start + 1].text, 'function') -or
+        -not $Context.layout.closes.ContainsKey($start + 1)) { return }
+    $end = $Context.layout.closes[$start + 1]
+    # Returns the game's own active-language text for a game localization ID, or nil.
+    $helper = @'
+local function NAME(key)
+    if not key then
+        return nil
+    end
+    local localization_manager = Managers and Managers.localization
+    local name = localization_manager and localization_manager.localize and localization_manager:localize(key)
+    if not name or name == "" or name == key or string.sub(name, 1, 1) == "<" then
+        name = Localize and Localize(key)
+    end
+    if not name or name == "" or name == key or string.sub(name, 1, 1) == "<" then
+        return nil
+    end
+    return name
+end
+'@
+    if ($end -ge $Before -or -not (Test-LuaExactTokens $tokens $start $end ($helper.Replace('NAME', $Name))) -or
+        -not (Test-LuaUnshadowedGlobalRead $Context 'Managers') -or
+        -not (Test-LuaUnshadowedGlobalRead $Context 'Localize') -or
+        -not (Test-LuaUnshadowedGlobalRead $Context 'string')) { return }
+    [pscustomobject]@{ start = $start; end = $end }
+}
+
+function Add-LuaGamePickupLoop {
+    param($Context, $Loop, $Guard)
+    $tokens = $Context.tokens
+    # The loop's own `{ en = game_name }` holds only the game text.
+    $null = $Context.provenLanguageFields.Add($Loop.languageToken)
+    foreach ($item in $Loop.items) {
+        Invoke-LuaScannerProgressHeartbeat
+        $key = $Loop.prefix + $item.sourceKey
+        $reached = $null -ne $Guard -and $Guard.keys.Contains($key)
+        if ($null -ne $Guard) { foreach ($candidate in $Guard.prefixes) { $reached = $reached -or $key.StartsWith($candidate, [StringComparison]::Ordinal) } }
+        if ($reached) {
+            Add-LuaGeneratedBlock $Context $key 'generated_pairs_key_collision_unproven' '$'
+            continue
+        }
+        if ($null -eq $item.gameId) {
+            $binding = [ordered]@{ kind = 'game-pickup-fallback'; parameter = $Loop.parameter; prefix = $Loop.prefix; sourceKey = $item.sourceKey }
+            Add-LuaGeneratedTable $Context $item.tableIndex $key $binding
+            continue
+        }
+        # The game supplies the active-language text; the MOD table is only its fallback.
+        $Context.gamePickupPassthrough[$key] = $item.gameId
+        foreach ($field in (Get-LuaNamedConstructorFields $tokens $item.tableIndex $item.tableEnd)) {
+            $keyToken = if ([string]::Equals($tokens[$field.start - 1].text, '=') -and
+                [string]::Equals($tokens[$field.start - 2].text, ']')) { $field.start - 3 } else { $field.start - 2 }
+            $null = $Context.provenLanguageFields.Add($keyToken)
+        }
+    }
+}
+
 function Get-LuaGameLocalizedPassthrough {
     param($Context, [string] $Accumulator, [int] $After)
     $prefix = 'game_class_name_'
@@ -3127,6 +3274,20 @@ function Add-LuaAccumulatorUnits {
         $events.Add($loop.start, [pscustomobject]@{ type = 'literalListLoop'; loop = $loop })
         for ($index = $loop.start + 1; $index -lt $loop.end; $index++) { $null = $coveredReferences.Add($index) }
     }
+    $gamePickupLoops = @(
+        if ($Context.references.ContainsKey('pairs') -and (Test-LuaUnshadowedPrimitive $Context 'pairs')) {
+            foreach ($iterator in $Context.references['pairs']) {
+                $loop = Get-LuaGamePickupPairsLoop $Context $accumulator $iterator $initialClose
+                if ($null -ne $loop -and -not $events.ContainsKey($loop.start) -and -not $coveredReferences.Contains($loop.start)) { $loop }
+            }
+        }
+    )
+    foreach ($loop in $gamePickupLoops) {
+        $Context.provenStatements[$loop.helperStart] = $loop.helperEnd
+        $Context.provenStatements[$loop.start] = $loop.end
+        $events.Add($loop.start, [pscustomobject]@{ type = 'gamePickupLoop'; loop = $loop })
+        for ($index = $loop.start + 1; $index -lt $loop.end; $index++) { $null = $coveredReferences.Add($index) }
+    }
     $pairsLoops = @(
         if ($Context.references.ContainsKey('pairs') -and (Test-LuaUnshadowedPrimitive $Context 'pairs')) {
             foreach ($iterator in $Context.references['pairs']) {
@@ -3140,7 +3301,7 @@ function Add-LuaAccumulatorUnits {
         $events.Add($loop.start, [pscustomobject]@{ type = 'literalPairsLoop'; loop = $loop })
         for ($index = $loop.start + 1; $index -lt $loop.end; $index++) { $null = $coveredReferences.Add($index) }
     }
-    $pairsGuard = if ($pairsLoops.Count) { Get-LuaPairsWriteGuard $Context $accumulator $accumulatorReferences $coveredReferences }
+    $pairsGuard = if ($pairsLoops.Count -or $gamePickupLoops.Count) { Get-LuaPairsWriteGuard $Context $accumulator $accumulatorReferences $coveredReferences }
     if ($null -ne $generator) {
         $Context.provenStatements[$generator.start - 2] = $generator.end
         foreach ($entry in $generator.calls.GetEnumerator()) {
@@ -3178,6 +3339,7 @@ function Add-LuaAccumulatorUnits {
             'moodLoop' { Add-LuaMoodUnits $Context $mood }
             'literalListLoop' { Add-LuaLiteralListLoop $Context $entry.Value.loop $literalLoopOutputs }
             'literalPairsLoop' { Add-LuaLiteralPairsLoop $Context $entry.Value.loop $pairsGuard }
+            'gamePickupLoop' { Add-LuaGamePickupLoop $Context $entry.Value.loop $pairsGuard }
             'reassignment' {
                 if (-not $hasWritten -and $index -gt $initialClose -and $initialClose -eq ($initial + 3) -and
                     $Context.layout.depths[$index] -eq 0 -and -not @('local', '.', ':', ',').Contains($tokens[$index - 1].text) -and
@@ -3850,6 +4012,7 @@ function Get-LuaLocalizationDocument {
             keyPaths = [Collections.Generic.List[string]]::new()
             descendantsByRoot = [Collections.Generic.Dictionary[string, object]]::new([StringComparer]::Ordinal)
             gameLocalizedPassthroughPrefixes = [Collections.Generic.List[string]]::new()
+            gamePickupPassthrough = [Collections.Generic.SortedDictionary[string,string]]::new([StringComparer]::Ordinal)
             sourceGaps = [Collections.Generic.List[object]]::new()
             numericConcatenations = [Collections.Generic.List[object]]::new()
             calls = $calls
@@ -4008,6 +4171,27 @@ function Get-LuaLocalizationDocument {
         }
         if ($context.gameLocalizedPassthroughPrefixes.Count -gt 0) {
             $document.gameLocalizedPassthroughPrefixes = @($context.gameLocalizedPassthroughPrefixes)
+        }
+        if ($context.gamePickupPassthrough.Count -gt 0) {
+            # A unit at, under, or possibly at (computed root key) a passthrough key
+            # collides: that key is blocked instead of passed through.
+            $passthrough = [ordered]@{}
+            $collisions = [Collections.Generic.List[string]]::new()
+            foreach ($entry in $context.gamePickupPassthrough.GetEnumerator()) {
+                $path = Join-LuaContainerPath '$' $entry.Key
+                $collides = $false
+                foreach ($unit in $document.units) {
+                    $unitPath = Join-LuaContainerPath ([string]$unit.containerPath) ([string]$unit.key)
+                    if ([string]::Equals($unitPath, $path, [StringComparison]::Ordinal) -or
+                        $unitPath.StartsWith($path + '.', [StringComparison]::Ordinal) -or
+                        $unitPath.StartsWith('$[', [StringComparison]::Ordinal)) { $collides = $true; break }
+                }
+                if ($collides) { $collisions.Add($entry.Key) } else { $passthrough[$entry.Key] = $entry.Value }
+            }
+            if ($passthrough.Count -gt 0) { $document.gamePickupPassthrough = $passthrough }
+            foreach ($key in $collisions) {
+                $document.documentBlockedReasons = @($document.documentBlockedReasons) + @('game_pickup_passthrough_key_collision: ' + $key)
+            }
         }
         if ($document.ioDofileLoaderCallCount -gt 0) {
             # Literal io_dofile paths select nested side loads for controlled execution only.
