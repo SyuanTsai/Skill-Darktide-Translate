@@ -485,12 +485,11 @@ local function run()
     local initialValues = setmetatable({}, {__mode="k"})
     local generatedWrites = setmetatable({}, {__mode="k"})
     local rewrittenLocaleValues = setmetatable({}, {__mode="k"})
+    -- A table with several collisions reports its smallest colliding key, so it
+    -- fails the same way whatever order pairs() visits them in. The comparison
+    -- is inlined at each site: run() already declares 197 top-level locals and
+    -- LuaJIT allows 200 active locals per function.
     local collisions = setmetatable({}, {__mode="k"})
-    -- Report the smallest colliding key, so a table with several collisions
-    -- fails the same way whatever order pairs() visits them in.
-    local function noteCollision(t, key)
-        if collisions[t] == nil or key < collisions[t] then collisions[t] = key end
-    end; registerInternalFunction(noteCollision)
     local unobserved = setmetatable({}, {__mode="k"})
     local outputSize = 0
     local function account(n)
@@ -1546,7 +1545,8 @@ local function run()
                 local index = #t + 1
                 local value = select(argc, ...)
                 if recorded[t][index] and not same(rawget(t, index), value) then
-                    noteCollision(t, tostring(index))
+                    local key = tostring(index)
+                    if collisions[t] == nil or key < collisions[t] then collisions[t] = key end
                 end
                 recorded[t][index] = true
             else
@@ -1841,7 +1841,8 @@ local function run()
                     rewrittenLocaleValues[t] = rewrittenLocaleValues[t] or {}
                     rewrittenLocaleValues[t][k] = true
                 else
-                    noteCollision(t, tostring(k))
+                    local key = tostring(k)
+                    if collisions[t] == nil or key < collisions[t] then collisions[t] = key end
                 end
             end
             if constructor and (not initialValues[t] or initialValues[t][k] == nil) then
