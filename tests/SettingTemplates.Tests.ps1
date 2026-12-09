@@ -6,10 +6,11 @@ Describe 'Markers settings templates (rule 4, static and host)' {
         # Consumer gate has no LuaJIT: explicitly inject a successful compiler double.
         $PSDefaultParameterValues = @{ "*:SyntaxCompilerForTest" = { { "valid" } } }
         $scripts = Join-Path $PSScriptRoot '../skills/auto-update-darktide-mod/scripts'
-        Import-Module (Join-Path $scripts 'LuaLocalizationScanner.psm1') -Force
-        Import-Module (Join-Path $scripts 'LocalizationCoverage.psm1') -Force
-        Import-Module (Join-Path $scripts 'LuaLocalizationExecution.psm1') -Force
-        $script:templates = & (Get-Module LuaLocalizationScanner) { $script:LuaSettingTemplates }
+        $script:scanner = Import-Module (Join-Path $scripts 'LuaLocalizationScanner.psm1') -Force -PassThru
+        $script:coverage = Import-Module (Join-Path $scripts 'LocalizationCoverage.psm1') -Force -PassThru
+        $script:execution = Import-Module (Join-Path $scripts 'LuaLocalizationExecution.psm1') -Force -PassThru
+        # In the full suite other modules keep nested scanner copies, so Get-Module can return several; bind the imported modules.
+        $script:templates = & $script:scanner { $script:LuaSettingTemplates }
         function New-SettingSource([string] $Toggle = 'toggle_pizazz_v2', [hashtable] $Edit = @{}, [string] $Before = '', [string] $After = '') {
             $text = @{}
             foreach ($name in $script:templates.Keys) { $text[$name] = $script:templates[$name].text }
@@ -159,7 +160,7 @@ Describe 'Markers settings templates (rule 4, static and host)' {
             'value' { $row['zh-tw'] = '鏽' }
             'number' { $row['zh-tw'] = 1 }
         }
-        $result = & (Get-Module LocalizationCoverage) { param($k, $r, $c, $w, $d, $rs) Test-ExecutionBorderDecorationRow $k $r $c $w $d $rs } $key $row $construction $writes $document $rows
+        $result = & $script:coverage { param($k, $r, $c, $w, $d, $rs) Test-ExecutionBorderDecorationRow $k $r $c $w $d $rs } $key $row $construction $writes $document $rows
         $result | Should -Be $Ok
     }
 
@@ -179,7 +180,7 @@ Describe 'Markers settings templates (rule 4, static and host)' {
         $pass = [ordered]@{}; $pass["return/$decorated"] = [ordered]@{ en = $decorated }
         $oldRows = [ordered]@{ passthrough = $(if ($Side -ceq 'old') { $pass } else { [ordered]@{} }) }
         $newRows = [ordered]@{ passthrough = $(if ($Side -ceq 'new') { $pass } else { [ordered]@{} }) }
-        $check = { & (Get-Module LocalizationCoverage) { param($a, $b, $c, $d) Assert-ExecutionBorderPassthroughPair $a $b $c $d } $old $oldRows $new $newRows }
+        $check = { & $script:coverage { param($a, $b, $c, $d) Assert-ExecutionBorderPassthroughPair $a $b $c $d } $old $oldRows $new $newRows }
         if ($null -eq $Failure) { $check | Should -Not -Throw } else { $check | Should -Throw $Failure }
     }
 
@@ -205,7 +206,7 @@ Describe 'Markers settings templates (rule 4, static and host)' {
         $construction = [Collections.Generic.Dictionary[string,object]]::new([StringComparer]::Ordinal)
         if ($Initial) { $construction['return/mod_name'] = ConvertFrom-Json -AsHashtable $Initial }
         $document = @{ settingTemplates = @('apply_colours', $Variant) }
-        $call = { & (Get-Module LocalizationCoverage) { param($d, $r, $c) Assert-ExecutionSettingRows $d $r $c } $document $rows $construction }
+        $call = { & $script:coverage { param($d, $r, $c) Assert-ExecutionSettingRows $d $r $c } $document $rows $construction }
         if ($Ok) { $call | Should -Not -Throw } else { $call | Should -Throw 'execution_setting_row_unproven:mod_name' }
     }
 
@@ -226,7 +227,7 @@ Describe 'Markers settings templates (rule 4, static and host)' {
         @{Name='other ID'; Audit=@('a_R', 'a_R', 'c_G'); Nondeterministic=$true}
     ) {
         . (Join-Path $PSScriptRoot 'LocalizationExecutionFixtureSupport.ps1')
-        $pin = & (Get-Module LuaLocalizationExecution) { Get-LuaExecutionGameSourcePin }
+        $pin = & $script:execution { Get-LuaExecutionGameSourcePin }
         $script:runIndex = 0
         $auditReads = @($Audit)
         $engine = {
@@ -262,7 +263,7 @@ Describe 'Markers settings templates (rule 4, static and host)' {
         $initialRows = [Collections.Generic.Dictionary[string,object]]::new([StringComparer]::Ordinal)
         $initialRows[$Key] = ConvertFrom-Json -AsHashtable $Construction
         $document = @{ settingTemplates = @('apply_colours') }
-        $call = { & (Get-Module LocalizationCoverage) { param($d, $r, $c) Assert-ExecutionSettingRows $d $r $c } $document $finalRows $initialRows }
+        $call = { & $script:coverage { param($d, $r, $c) Assert-ExecutionSettingRows $d $r $c } $document $finalRows $initialRows }
         if ($Ok) { $call | Should -Not -Throw } else { $call | Should -Throw 'execution_setting_row_unproven:*' }
     }
 
@@ -283,9 +284,9 @@ Describe 'Markers settings templates (rule 4, static and host)' {
         $rows['return/mod_name'] = if ($Variant -ceq 'toggle_pizazz_v1') { New-Row @{ en = 'M'; 'zh-tw' = '甲' } } else { New-Row @{ en = 'P'; 'zh-tw' = '乙' } }
         $construction['return/mod_name'] = New-Row @{ en = 'M'; 'zh-tw' = '甲' }
         $document = @{ settingTemplates = @('apply_colours', $Variant) }
-        { & (Get-Module LocalizationCoverage) { param($d, $r, $c) Assert-ExecutionSettingRows $d $r $c } $document $rows $construction } | Should -Not -Throw
+        { & $script:coverage { param($d, $r, $c) Assert-ExecutionSettingRows $d $r $c } $document $rows $construction } | Should -Not -Throw
         $construction['return/marker_colour'] = New-Row @{ en = 'C' }
-        { & (Get-Module LocalizationCoverage) { param($d, $r, $c) Assert-ExecutionSettingRows $d $r $c } $document $rows $construction } |
+        { & $script:coverage { param($d, $r, $c) Assert-ExecutionSettingRows $d $r $c } $document $rows $construction } |
             Should -Throw 'execution_setting_row_unproven:marker_colour'
     }
 
@@ -312,7 +313,7 @@ Describe 'Markers settings templates (rule 4, static and host)' {
         if ($Construction) { $initial['return/mod_name'] = ConvertFrom-Json -AsHashtable $Construction }
         $run = @{ output = [ordered]@{ units = $units; globalStrings = [ordered]@{}; constructionUnits = $initial
             constructionGlobalStrings = [ordered]@{}; generatedKeyWrites = @(); gameSource = @{ files = @() }; constructorDuplicates = @() } }
-        $call = { & (Get-Module LocalizationCoverage) { param($d, $r) Get-ExecutionRows $d $r 'zh-tw' } $document $run }
+        $call = { & $script:coverage { param($d, $r) Get-ExecutionRows $d $r 'zh-tw' } $document $run }
         if ($Failure) { $call | Should -Throw $Failure; return }
         $rows = & $call
         $unit = @($document.units | Where-Object key -CEQ 'mod_name')[0]
