@@ -459,7 +459,7 @@ function Invoke-LuaLocalizationExecution {
         if ($null -eq $selfMod) { $selfMod = '-' }
         # The localization manager model is bound only for the exact native backend shape.
         # Each modeled language is executed separately; all other output must agree.
-        $nativeLanguages = if (Test-LuaNativeBackendLocalizationSource -Text $main) { @('en','zh-tw') } else { @('') }
+        $nativeLanguages = @(if (Test-LuaNativeBackendLocalizationSource -Text $main) { 'en'; 'zh-tw' } else { '' })
         $packets = @{}
         foreach ($language in $nativeLanguages) {
             foreach ($mode in @('raw','audit')) {
