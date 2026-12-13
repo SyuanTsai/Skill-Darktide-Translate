@@ -148,6 +148,12 @@ local function run()
         if sideloads[path] then fail("execution_invalid_binding", path) end
         sideloads[path] = unhex(assert(io.read("*l")))
     end
+    -- The host adds this line only for the scanner-proven native backend shape.
+    local nativeLanguage = io.read("*l")
+    if nativeLanguage ~= nil then
+        if (nativeLanguage ~= "en" and nativeLanguage ~= "zh-tw") or io.read("*l") ~= nil then fail("execution_invalid_binding") end
+    end
+    local backendStrings = {}
     local env, calls, globals, units, bindings = {}, {}, {}, {}, {}
     local constructionGlobals, constructionUnits = {}, {}
     local generatedKeyWrites = {}
@@ -659,6 +665,70 @@ local function run()
             checkProxyArguments(k, v)
             fail("execution_global_write", "mod:" .. tostring(k))
         end) })
+    -- Minimal localization manager model for the native backend shape: one
+    -- language query, one append of literal strings, then one cache reset.
+    local managers, localizationManager
+    local nativeSteps = 0
+    if nativeLanguage then
+        local function nativeCall(name, receiver, step, ...)
+            checkProxyArguments(receiver, ...)
+            if activeGameModule or not rawequal(receiver, localizationManager) or nativeSteps ~= step then
+                fail("execution_unsupported_call", "Managers.localization:" .. name)
+            end
+            nativeSteps = step + 1
+            record("Managers.localization:" .. name, "")
+        end; registerInternalFunction(nativeCall)
+        local methods = {
+            language = registerInternalFunction(function(receiver, ...)
+                if select("#", ...) ~= 0 then fail("execution_unsupported_call", "Managers.localization:language") end
+                nativeCall("language", receiver, 0)
+                return nativeLanguage
+            end),
+            append_backend_localizations = registerInternalFunction(function(receiver, tbl, ...)
+                if select("#", ...) ~= 0 or type(tbl) ~= "table" or protected[tbl] or gameProxyRecords[tbl] or
+                    getmetatable(tbl) ~= nil or (audit and not recorded[tbl]) then
+                    fail("execution_unsupported_call", "Managers.localization:append_backend_localizations")
+                end
+                nativeCall("append_backend_localizations", receiver, 1, tbl)
+                for k, v in next, tbl do
+                    if type(k) ~= "string" or not k:match("^[A-Za-z_][A-Za-z0-9_]*$") or type(v) ~= "string" then
+                        fail("execution_unsupported_value", "backend")
+                    end
+                    local path = "backend/" .. k
+                    local value = "{" .. quote(nativeLanguage) .. ":" .. encodeLanguageValue(v, path .. "." .. nativeLanguage) .. "}"
+                    account(#value + #path + 8)
+                    backendStrings[path] = value
+                end
+                if next(backendStrings) == nil then fail("execution_unsupported_value", "backend") end
+            end),
+            reset_cache = registerInternalFunction(function(receiver, ...)
+                if select("#", ...) ~= 0 then fail("execution_unsupported_call", "Managers.localization:reset_cache") end
+                nativeCall("reset_cache", receiver, 2)
+            end),
+        }
+        localizationManager = setmetatable({}, { __metatable = false,
+            __index = registerInternalFunction(function(_, k)
+                checkProxyArguments(k)
+                if activeGameModule or methods[k] == nil then fail("execution_unsupported_call", "Managers.localization:" .. tostring(k)) end
+                return methods[k]
+            end),
+            __newindex = registerInternalFunction(function(_, k, v)
+                checkProxyArguments(k, v)
+                fail("execution_global_write", "Managers.localization." .. tostring(k))
+            end) })
+        managers = setmetatable({}, { __metatable = false,
+            __index = registerInternalFunction(function(_, k)
+                checkProxyArguments(k)
+                if activeGameModule or k ~= "localization" then fail("execution_unbound_global", "Managers." .. tostring(k)) end
+                return localizationManager
+            end),
+            __newindex = registerInternalFunction(function(_, k, v)
+                checkProxyArguments(k, v)
+                fail("execution_global_write", "Managers." .. tostring(k))
+            end) })
+        protected[localizationManager] = true
+        protected[managers] = true
+    end
     local wrapGameFunction, copyGameModuleValue, isCallTimePure
     local function gameChildPath(path, key)
         if type(key) == "string" then return path .. "." .. key end
@@ -1688,6 +1758,7 @@ local function run()
     setmetatable(env, { __metatable=false,
         __index=registerInternalFunction(function(_, k)
             if bindings[k] ~= nil then return bindings[k] end
+            if k == "Managers" and managers and not activeGameModule then return managers end
             if k == "rawset" then
                 if activeGameModule and gameModuleLoading[activeGameModule] then return loadingRawset end
                 return rejectGuestRawset
@@ -1845,6 +1916,7 @@ local function run()
     local mainOutput = execute(source)
     if mainGlobalAccess then fail("execution_unbound_global", "_G") end
     if mainStubAccess then fail("execution_unbound_global", mainStubAccess) end
+    if nativeLanguage and nativeSteps ~= 3 then fail("execution_unsupported_call", "Managers.localization:reset_cache") end
     assertGameSnapshotsIntact()
     collect(mainOutput, "return/", units, constructionUnits, 0)
     local generatedPaths = sorted(generatedKeyWrites)
@@ -1855,6 +1927,9 @@ local function run()
         table.concat(loadedGameFiles, ",") .. ']},"generatedKeyWrites":[' .. table.concat(generatedJson, ",") .. '],"globalStrings":' .. object(globals) ..
         ',"loadedSideloads":[' .. table.concat(loadedSideloads, ",") .. '],"symbolCount":' .. tostring(symbolCount) ..
         ',"units":' .. object(units) .. '}'
+    if nativeLanguage then
+        result = result:sub(1, -2) .. ',"backendStrings":' .. object(backendStrings) .. '}'
+    end
     if verifyPureCalls then
         result = result:sub(1, -2) .. ',"selfTestEvidence":' .. evidenceJson() .. '}'
     end

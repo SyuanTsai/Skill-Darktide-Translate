@@ -231,7 +231,7 @@ function Add-LuaExecutionPacketHexBytesLine([Text.StringBuilder] $Builder, [byte
 }
 
 function New-LuaExecutionPacket([string] $Mode, [string] $SelfMod, [Collections.Generic.Dictionary[string,byte[]]] $Sources,
-    [Collections.IDictionary] $GameSourceBindings) {
+    [Collections.IDictionary] $GameSourceBindings, [string] $NativeLanguage) {
     $packet = [Text.StringBuilder]::new()
     Add-LuaExecutionPacketLine $packet $Mode
     Add-LuaExecutionPacketLine $packet $SelfMod
@@ -284,6 +284,8 @@ function New-LuaExecutionPacket([string] $Mode, [string] $SelfMod, [Collections.
         if ($Mode -ceq 'audit') { $sourceText = ConvertTo-LuaExecutionAuditSource $sourceText }
         Add-LuaExecutionPacketHexLine $packet $sourceText
     }
+    # Present only for the scanner-proven native backend shape; other packets are unchanged.
+    if ($NativeLanguage) { Add-LuaExecutionPacketLine $packet $NativeLanguage }
     [Text.Encoding]::ASCII.GetBytes($packet.ToString())
 }
 
@@ -371,6 +373,20 @@ function Invoke-ExecutionProcess($Executable, $Driver, [byte[]] $Packet) {
                 }
                 $output[$section] = $entries
             }
+            $backendElement = [System.Text.Json.JsonElement]::new()
+            if ($document.RootElement.TryGetProperty('backendStrings', [ref]$backendElement)) {
+                $backend = [Collections.Generic.Dictionary[string,object]]::new([StringComparer]::Ordinal)
+                foreach ($entry in $backendElement.EnumerateObject()) {
+                    $languages = [Collections.Generic.Dictionary[string,object]]::new([StringComparer]::Ordinal)
+                    foreach ($language in $entry.Value.EnumerateObject()) {
+                        $value = $language.Value
+                        if ($value.ValueKind -ne 'Object' -or $value.GetProperty('type').GetString() -cne 'string') { throw 'execution_invalid_binding' }
+                        $languages.Add($language.Name, $value.GetProperty('value').GetString())
+                    }
+                    $backend.Add($entry.Name, $languages)
+                }
+                $output.backendStrings = $backend
+            }
             $output.calls = @($document.RootElement.GetProperty('calls').EnumerateArray() | ForEach-Object { $_.GetString() })
             $output.symbolCount = $document.RootElement.GetProperty('symbolCount').GetInt32()
             $output.loadedSideloads = @($document.RootElement.GetProperty('loadedSideloads').EnumerateArray() | ForEach-Object { $_.GetString() })
@@ -441,41 +457,87 @@ function Invoke-LuaLocalizationExecution {
         if ($main.StartsWith([char]0xfeff)) { $main = $main.Substring(1) }
         $selfMod = Get-LuaExecutionSelfModIdentity $main
         if ($null -eq $selfMod) { $selfMod = '-' }
+        # The localization manager model is bound only for the exact native backend shape.
+        # Each modeled language is executed separately; all other output must agree.
+        $nativeLanguages = if (Test-LuaNativeBackendLocalizationSource -Text $main) { @('en','zh-tw') } else { @('') }
         $packets = @{}
-        foreach ($mode in @('raw','audit')) {
-            foreach ($path in $sources.Keys) {
-                $data = $sources[$path]
-                if ($data.Length -and $data[0] -eq 27) { throw 'execution_bytecode' }
+        foreach ($language in $nativeLanguages) {
+            foreach ($mode in @('raw','audit')) {
+                foreach ($path in $sources.Keys) {
+                    $data = $sources[$path]
+                    if ($data.Length -and $data[0] -eq 27) { throw 'execution_bytecode' }
+                }
+                $packets["$mode/$language"] = New-LuaExecutionPacket $mode $selfMod $sources $gameSourceBindings $language
             }
-            $packets[$mode] = New-LuaExecutionPacket $mode $selfMod $sources $gameSourceBindings
         }
         $inputSha = if ($null -ne $testEngine) { Get-ExecutionHash $Bytes }
-        $first = $null
-        $auditData = $null
-        foreach ($mode in @('raw','raw','audit')) {
-            if ($null -eq $testEngine) {
-                $run = Invoke-ExecutionProcess $integrity.executable $driver $packets[$mode]
-            } else {
-                $callingTestEngine = $true
-                $run = & $testEngine $driver $inputSha $packets[$mode] ${function:Invoke-ExecutionProcess}
-                $callingTestEngine = $false
-                if ($run['failure']) {
-                    if ($testBinding.verifyPureCalls -and $run['selfTestEvidence']) { $result.selfTestEvidence = $run.selfTestEvidence }
-                    throw $run.failure
+        $languageRuns = [ordered]@{}
+        foreach ($language in $nativeLanguages) {
+            $first = $null
+            $auditData = $null
+            foreach ($mode in @('raw','raw','audit')) {
+                $packet = $packets["$mode/$language"]
+                if ($null -eq $testEngine) {
+                    $run = Invoke-ExecutionProcess $integrity.executable $driver $packet
+                } else {
+                    $callingTestEngine = $true
+                    $run = & $testEngine $driver $inputSha $packet ${function:Invoke-ExecutionProcess}
+                    $callingTestEngine = $false
+                    if ($run['failure']) {
+                        if ($testBinding.verifyPureCalls -and $run['selfTestEvidence']) { $result.selfTestEvidence = $run.selfTestEvidence }
+                        throw $run.failure
+                    }
+                }
+                if ($null -eq $first) { $first = $run }
+                elseif ($mode -ceq 'raw' -and $first.sha256 -cne $run.sha256) { throw 'execution_nondeterministic' }
+                elseif ($mode -ceq 'audit') {
+                    foreach ($field in @('units','globalStrings','backendStrings','calls','symbolCount','loadedSideloads','gameSource')) {
+                        $rawValue = ConvertTo-Json -InputObject $first.data[$field] -Depth 40 -Compress
+                        $auditValue = ConvertTo-Json -InputObject $run.data[$field] -Depth 40 -Compress
+                        if (-not [string]::Equals($rawValue, $auditValue, [StringComparison]::Ordinal)) { throw 'execution_nondeterministic' }
+                    }
+                    $auditData = $run.data
                 }
             }
-            if ($null -eq $first) { $first = $run }
-            elseif ($mode -ceq 'raw' -and $first.sha256 -cne $run.sha256) { throw 'execution_nondeterministic' }
-            elseif ($mode -ceq 'audit') {
-                foreach ($field in @('units','globalStrings','calls','symbolCount','loadedSideloads','gameSource')) {
-                    $rawValue = ConvertTo-Json -InputObject $first.data[$field] -Depth 40 -Compress
-                    $auditValue = ConvertTo-Json -InputObject $run.data[$field] -Depth 40 -Compress
-                    if (-not [string]::Equals($rawValue, $auditValue, [StringComparison]::Ordinal)) { throw 'execution_nondeterministic' }
-                }
-                $auditData = $run.data
-            }
+            if ($null -eq $auditData) { throw 'execution_nondeterministic' }
+            $hasBackend = ([Collections.IDictionary]$auditData).Contains('backendStrings')
+            if ($hasBackend -ne [bool]$language) { throw 'execution_invalid_binding' }
+            $languageRuns[$language] = @{ first = $first; data = $auditData; sha256 = $run.sha256 }
         }
-        if ($null -eq $auditData) { throw 'execution_nondeterministic' }
+        $auditData = $languageRuns[$nativeLanguages[0]].data
+        $run = @{ sha256 = $languageRuns[$nativeLanguages[0]].sha256 }
+        $first = $languageRuns[$nativeLanguages[0]].first
+        if ($nativeLanguages.Count -gt 1) {
+            $zhTwData = $languageRuns['zh-tw'].data
+            foreach ($field in @('units','globalStrings','constructionUnits','constructionGlobalStrings','generatedKeyWrites','calls','symbolCount','loadedSideloads','gameSource')) {
+                $enValue = ConvertTo-Json -InputObject $auditData[$field] -Depth 40 -Compress
+                $zhTwValue = ConvertTo-Json -InputObject $zhTwData[$field] -Depth 40 -Compress
+                if (-not [string]::Equals($enValue, $zhTwValue, [StringComparison]::Ordinal)) { throw 'execution_nondeterministic' }
+            }
+            # Merge the two modeled locale results. A key is recorded only when both runs produced it.
+            $backend = [Collections.Generic.Dictionary[string,object]]::new([StringComparer]::Ordinal)
+            $enRows = $auditData.backendStrings
+            $zhTwRows = $zhTwData.backendStrings
+            if ($enRows.Count -ne $zhTwRows.Count) { throw 'execution_nondeterministic' }
+            foreach ($path in @($enRows.Keys)) {
+                $enRow = $enRows[$path]
+                $zhTwRow = if (([Collections.IDictionary]$zhTwRows).Contains([string]$path)) { $zhTwRows[$path] } else { $null }
+                if ($null -eq $zhTwRow -or $enRow.Count -ne 1 -or $zhTwRow.Count -ne 1 -or
+                    -not ([Collections.IDictionary]$enRow).Contains('en') -or -not ([Collections.IDictionary]$zhTwRow).Contains('zh-tw') -or
+                    $enRow['en'] -isnot [string] -or $zhTwRow['zh-tw'] -isnot [string]) { throw 'execution_nondeterministic' }
+                $row = [Collections.Generic.Dictionary[string,object]]::new([StringComparer]::Ordinal)
+                $row.Add('en', $enRow['en'])
+                $row.Add('zh-tw', $zhTwRow['zh-tw'])
+                $backend.Add([string]$path, $row)
+            }
+            # Build new objects: the per-language run results stay unchanged.
+            $merged = [ordered]@{}
+            foreach ($field in @($auditData.Keys)) { $merged[$field] = $auditData[$field] }
+            $merged.backendStrings = $backend
+            $auditData = $merged
+            $run.sha256 = Get-ExecutionHash ([Text.Encoding]::UTF8.GetBytes($languageRuns['en'].sha256 + "`n" + $languageRuns['zh-tw'].sha256))
+            $first = @{ data = $null; sha256 = $null }
+        }
         $expectedGameFiles = [Collections.Generic.Dictionary[string,string]]::new([StringComparer]::Ordinal)
         foreach ($file in $gameSourceBindings.sources) { $expectedGameFiles.Add([string]$file.path, [string]$file.sha256) }
         $seenGameFiles = [Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)

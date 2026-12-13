@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "driverSha256": "ec61bd42ccdefaa8a3db9439ac71a5d0b4579bb80b18c8f962944d7a36d0be78",
+  "driverSha256": "a7b4caadbee746443837cb1e8acdb7dcdb7a139a3fe82694237ed5b50355534c",
   "results": {
     "0007d34c1ccab0e5c2b82310838783284a650bb0c093e4598c79194bf8f3127d/5bc89e0e54182cde33d86472afc642840e4fad3a5459a0630f40982a5d236a46": {
       "data": {
@@ -1014,6 +1014,9 @@
     },
     "1172c646e67300395eea3a695ef1e74ff26dbb7a3318c4864cc9a3249543a517/73854d125c1ad3906287fec418107039807fd5ded200742a854bdceac146c2d5": {
       "failure": "execution_game_data_mutated:scripts/testmods/freeze_fix8.lua.alpha"
+    },
+    "12cc885aca9dc4cb834154c801e07b2e7985a8a965536452845fe044c60c2459/d3843b0b596c31e5650d1a6909ef6b143a099465bd59da21990d9d4030ea6673": {
+      "failure": "execution_unbound_global:Managers"
     },
     "13385bf119a29eb044ba48b2bafa327c42928944c383ce8cb50deceaa32cdf8c/2a4c0c54e15e565cb402872b2ff1ffc5eabd12ebaa2519caf0c73d30060704ef": {
       "failure": "execution_absent_engine_global:Pad1"
@@ -2079,6 +2082,9 @@
     },
     "20905b82446000c97f7abcff04ad189123b0023f13c5e3d1c1c1d3f1b97541c5/cbc7a48c2091d5155e5d774ac4974f189c24c7ba03e6dee6a43d1ac331033388": {
       "failure": "execution_unsupported_require:xpcall"
+    },
+    "20be5fb9a4eccb87a850742542d615d657e0f8a7417f224bbd59b7dce2591847/59709df0b6426e5afcc805e4bc1911721be4915857fbd398ad02a0e568cf4bb1": {
+      "failure": "execution_unbound_global:Managers"
     },
     "2177ced7584c06e95caa9c5620ea6beff691b2dd3b5bc13803e68d1060c67b50/4ae243d820a881fa6984e67f917dcca54df75f71e77faff72cbf8132e341321e": {
       "failure": "execution_unsupported_call:Localize"
@@ -9867,6 +9873,9 @@
         "pureTaintedTouches": 0
       }
     },
+    "373569e17018a608d024798c54b3aef8c84857e97b373208b12f1c0883d5b529/cc750036bb5552353c8e56b03faa1a7741456ff33742972f8eee01cb9e79fc2c": {
+      "failure": "execution_unsupported_call:Managers.localization:language"
+    },
     "380a9d706c4164f9361f2127082fdbdb34a4916432cd95be49d2f90d1bc80811/20ab01027d7fb956d5545496df0c99bc46f59849b9bd4b745970b5f92681ab42": {
       "failure": "execution_absent_engine_global:Pad1"
     },
@@ -10015,6 +10024,9 @@
     "3af9fdf2cdd3f0b38b7730677af996d0346c7d0160ba10f69fc618cca3c3a48e/b06158104840df8f7e5153a0864850005959c7ce3c86b0ab5108bfb61ab5a0e5": {
       "failure": "execution_unsupported_call:setmetatable:__mode"
     },
+    "3b482fe20081fa3bfe1a2f5a27117c22cfb29db5b37400ba35c92ed1ed52212b/a42b3b0f046c6d2a4cf1019cc0b0567c986379051a3bbaacbabd9b2406426225": {
+      "failure": "execution_unbound_global:Managers"
+    },
     "3b51b9f5750582618d487d0855a22e5793ff078e0736b07148fab84289cc5935/094bb7543dc8b6814cffe1e36cce78920cb5c068b7f675312886f1e89df4e34a": {
       "data": {
         "units": {
@@ -10081,6 +10093,9 @@
     "3ca8fd15ac7dfa2c1786d34f37eda59bec8264053f0c55c5c2d9873c1085b65a/e2793744bd46d4b4d77abc8885054a95d87680a146f0ca371774acbe05927f18": {
       "failure": "execution_game_data_mutated:scripts/testmods/fix15b_data.lua.events[1]"
     },
+    "3cb3822a282dc06b607d578e619b7889db6e5237fadbe9cc8b98041fa2a75f64/76d3d3824d92e8fa90914a1f740b4b97562899318906e71140a69461c4117ae8": {
+      "failure": "execution_unbound_global:Managers"
+    },
     "3d6304efec803abebd4b8984a30c05514bf18c8260984cafba5da40e05a44a8b/3686878243cf6f4577691c1854610a235ca15c7439acfc89ccaaa9bf997aa313": {
       "data": {
         "units": {
@@ -10135,6 +10150,12 @@
         }
       },
       "sha256": "6421e000953be852a56baa4dd31efb267574f2162c23365eaa5b705d4a0e3380"
+    },
+    "3dd98149a28dfbc61353ae17d834fb8333e935458fabf6f242e4bf6ca294b906/7a9e1224f63f9aba178eff57508dddf3eddee40cbf0b71276ae056a962e08ebd": {
+      "failure": "execution_unbound_global:Managers"
+    },
+    "3dd98149a28dfbc61353ae17d834fb8333e935458fabf6f242e4bf6ca294b906/7e463597219fccc1b7ccc8aaa5d9419e576c4d7620fb930607df8fb0ef07990f": {
+      "failure": "execution_unsupported_call:Managers.localization:reset_cache"
     },
     "3df100f8d6deed8b5b94d8d65aebebbc7b4a6918724f2b2f7d4d9ba34379b4f2/0048c108c16131e450c4685ef0274065c7c0dcb93cc91a75dbea21690b7cc170": {
       "failure": "execution_unbound_global:load"
@@ -10582,8 +10603,221 @@
     "458e37f9f85379802171520ced29a9a806fc78940bd752af304e42b5345b6483/ddf6e21ae665ed1723908be85141afb67c89d7087677ccf895cc86cccb15198e": {
       "failure": "execution_absent_engine_global:Pad1"
     },
+    "45f97098b4693339f5d50ce24b9f2113e2193974bc8a6d1b8102875d8b5a34d1/9fa93209b6cb234984a253a52418b9ea4be5d35df54f24b1971be8cf4f810265": {
+      "failure": "execution_unbound_global:Managers"
+    },
     "46fce33053f6773a707016ef4dae2ca90d88290f2786aee03a04632a87cf18da/6616b1d1bd60fe5e7098be2b131591c91e4e54638e389748575e9b10f79a881e": {
       "failure": "execution_unsupported_call:get_mod:optional"
+    },
+    "47114067adf9a840f1530e38adbfcd13aab4610924ebcc586cb0d61b3e179503/8398a334ae9bea1da98ae8844018adb580910ad87b527546a3039a98ce5721c1": {
+      "data": {
+        "units": {
+          "return/language": {
+            "en": "Language",
+            "zh-tw": "語言"
+          },
+          "return/mod_name": {
+            "en": "Solo Play",
+            "ru": "Игра в соло",
+            "zh-cn": "单人游戏",
+            "zh-tw": "單人遊戲"
+          },
+          "return/version_label": {
+            "en": "Version 1.0.2",
+            "zh-tw": "版本 1.0.2"
+          }
+        },
+        "globalStrings": {},
+        "constructionUnits": {
+          "return/language": {
+            "en": "Language",
+            "zh-tw": "語言"
+          },
+          "return/mod_name": {
+            "en": "Solo Play",
+            "zh-tw": "單人遊戲"
+          },
+          "return/version_label": {
+            "en": "Version 1.0.2",
+            "zh-tw": "版本 1.0.2"
+          }
+        },
+        "constructionGlobalStrings": {},
+        "backendStrings": {
+          "backend/loc_soloplay_mission_options": {
+            "zh-tw": "Mission Options"
+          },
+          "backend/loc_soloplay_scroll_conditions": {
+            "zh-tw": "捲動浩劫條件"
+          }
+        },
+        "calls": [
+          "Managers.localization:language()",
+          "Managers.localization:append_backend_localizations()",
+          "Managers.localization:reset_cache()"
+        ],
+        "symbolCount": 0,
+        "loadedSideloads": [],
+        "generatedKeyWrites": [],
+        "gameSource": {
+          "commit": "synthetic-test-fixture",
+          "files": []
+        }
+      },
+      "sha256": "1587673fd8d90fcec78e828c6151233cff3655f3a2618d91ac20b4f61aa5b058"
+    },
+    "47114067adf9a840f1530e38adbfcd13aab4610924ebcc586cb0d61b3e179503/8b84c4cbe33b91748a53d85eee3e3afa327e1dc67e5fe55f77bcbf6d17131621": {
+      "data": {
+        "units": {
+          "return/language": {
+            "en": "Language",
+            "zh-tw": "語言"
+          },
+          "return/mod_name": {
+            "en": "Solo Play",
+            "ru": "Игра в соло",
+            "zh-cn": "单人游戏",
+            "zh-tw": "單人遊戲"
+          },
+          "return/version_label": {
+            "en": "Version 1.0.2",
+            "zh-tw": "版本 1.0.2"
+          }
+        },
+        "globalStrings": {},
+        "constructionUnits": {
+          "return/language": {
+            "en": "Language",
+            "zh-tw": "語言"
+          },
+          "return/mod_name": {
+            "en": "Solo Play",
+            "zh-tw": "單人遊戲"
+          },
+          "return/version_label": {
+            "en": "Version 1.0.2",
+            "zh-tw": "版本 1.0.2"
+          }
+        },
+        "constructionGlobalStrings": {},
+        "backendStrings": {
+          "backend/loc_soloplay_mission_options": {
+            "en": "Mission Options"
+          },
+          "backend/loc_soloplay_scroll_conditions": {
+            "en": "Scroll Havoc Conditions"
+          }
+        },
+        "calls": [
+          "Managers.localization:language()",
+          "Managers.localization:append_backend_localizations()",
+          "Managers.localization:reset_cache()"
+        ],
+        "symbolCount": 0,
+        "loadedSideloads": [],
+        "generatedKeyWrites": [],
+        "gameSource": {
+          "commit": "synthetic-test-fixture",
+          "files": []
+        }
+      },
+      "sha256": "12c6bd88af668f87eb21c734c2e15aa46bbb0a76f8a7e2117e2a52cc868cc190"
+    },
+    "47114067adf9a840f1530e38adbfcd13aab4610924ebcc586cb0d61b3e179503/8c6043250fb7ba65b6104ea6274f77438908e0ea942af2bc362509a4e860e762": {
+      "data": {
+        "units": {
+          "return/language": {
+            "en": "Language",
+            "zh-tw": "語言"
+          },
+          "return/mod_name": {
+            "en": "Solo Play",
+            "ru": "Игра в соло",
+            "zh-cn": "单人游戏",
+            "zh-tw": "單人遊戲"
+          },
+          "return/version_label": {
+            "en": "Version 1.0.2",
+            "zh-tw": "版本 1.0.2"
+          }
+        },
+        "globalStrings": {},
+        "constructionUnits": {
+          "return/language": {},
+          "return/mod_name": {},
+          "return/version_label": {}
+        },
+        "constructionGlobalStrings": {},
+        "backendStrings": {
+          "backend/loc_soloplay_mission_options": {
+            "en": "Mission Options"
+          },
+          "backend/loc_soloplay_scroll_conditions": {
+            "en": "Scroll Havoc Conditions"
+          }
+        },
+        "calls": [
+          "Managers.localization:language()",
+          "Managers.localization:append_backend_localizations()",
+          "Managers.localization:reset_cache()"
+        ],
+        "symbolCount": 0,
+        "loadedSideloads": [],
+        "generatedKeyWrites": [],
+        "gameSource": {
+          "commit": "synthetic-test-fixture",
+          "files": []
+        }
+      },
+      "sha256": "50f3c79dcdc02ad4e50c456865eb8490ed853cda63280a7c28318cc9a4623b27"
+    },
+    "47114067adf9a840f1530e38adbfcd13aab4610924ebcc586cb0d61b3e179503/be83d7b4509c48767eb33454b51d32a0f395cf5beff69c7c2fea463a4bd866fc": {
+      "data": {
+        "units": {
+          "return/language": {
+            "en": "Language",
+            "zh-tw": "語言"
+          },
+          "return/mod_name": {
+            "en": "Solo Play",
+            "ru": "Игра в соло",
+            "zh-cn": "单人游戏",
+            "zh-tw": "單人遊戲"
+          },
+          "return/version_label": {
+            "en": "Version 1.0.2",
+            "zh-tw": "版本 1.0.2"
+          }
+        },
+        "globalStrings": {},
+        "constructionUnits": {
+          "return/language": {},
+          "return/mod_name": {},
+          "return/version_label": {}
+        },
+        "constructionGlobalStrings": {},
+        "backendStrings": {
+          "backend/loc_soloplay_mission_options": {
+            "zh-tw": "Mission Options"
+          },
+          "backend/loc_soloplay_scroll_conditions": {
+            "zh-tw": "捲動浩劫條件"
+          }
+        },
+        "calls": [
+          "Managers.localization:language()",
+          "Managers.localization:append_backend_localizations()",
+          "Managers.localization:reset_cache()"
+        ],
+        "symbolCount": 0,
+        "loadedSideloads": [],
+        "generatedKeyWrites": [],
+        "gameSource": {
+          "commit": "synthetic-test-fixture",
+          "files": []
+        }
+      },
+      "sha256": "f7903ae6f9e103e23902c8ad8e0e546f2f851e2b4a62f80b3fdc8f53174552b4"
     },
     "473e6f821e035c2cdfdc6384a9d42269213694185c9c48dd0dbbd5c39ddfe70c/446fc77433d49d6ecceed8f0f5ea79ed824506de731ea06ebd5ffd9fb49e3404": {
       "data": {
@@ -12477,6 +12711,12 @@
         }
       },
       "sha256": "2708b2e8b71a4e902a19f29d34b3e9946971c71dd3d49c98471fdf7851a95eca"
+    },
+    "5af22c54350da3ff519de02dd461ee2dc3797be782c5c1b06f55086edc054906/7f3f0befac660fcb8b01b8a628fe1cdc34a2fd5ce2128366f461d2d02edc8e50": {
+      "failure": "execution_unsupported_call:Managers.localization:add_backend_localizations"
+    },
+    "5af22c54350da3ff519de02dd461ee2dc3797be782c5c1b06f55086edc054906/abd7dbacafb119f8d8145ed10a1e7e8e73bc1cbd94727558f3e87d925ad122ff": {
+      "failure": "execution_unbound_global:Managers"
     },
     "5b31db5a2c34ae7935c697c93b5f8bf2ee90f66716e24c24ca5991dc9d366015/2fff97ab64255603fc42d4c03726342cf214435567163fd781acde28c2967e53": {
       "data": {
@@ -15875,6 +16115,9 @@
       },
       "sha256": "d6fe16b429a0adfb167cae32d4b28afb2422afe525f2a836027d8887acb32dbf"
     },
+    "8175724ea67288cdb043e6f5fc82305427463cc9b49b4503d3c769bc307a7b9b/5fe5e1d50b0cd38505bacaf9a8e994eb1a7871a485ba8f80aeaddbbe0da979ca": {
+      "failure": "execution_unbound_global:Managers"
+    },
     "817c4a542ae254c8d2da4eb688dfd9e00ef0e7e2b872aad0e32a3da8639a0335/12f54a49c2fed930dc0dd9b0cb02652b4488b2ac53352d2d878236b50297ea82": {
       "failure": "execution_absent_engine_global:Pad1"
     },
@@ -16108,6 +16351,12 @@
         }
       },
       "sha256": "4e3f4dec42552cf6b1fac06f05359cb430cb2fd1e28f207f04c454f453f55292"
+    },
+    "858c84c21584ed66694e70856d0333e76560d8b4095b1184bc6c7cd144f9bd2d/86005291f292cfdc85ff3505b28e8805e77fcb9446d6719e4c8c0ffbc05f23d5": {
+      "failure": "execution_unsupported_call:Managers.localization:append_backend_localizations"
+    },
+    "858c84c21584ed66694e70856d0333e76560d8b4095b1184bc6c7cd144f9bd2d/dcb6f783ad44fb22504737d3e2d4a861d75bb37f6c6afa75dbc967a609582751": {
+      "failure": "execution_unbound_global:Managers"
     },
     "85a0d06e390f68fbb34b10763c4e03447cf3366abd68699922ee1db6d34e57a0/5732520b2c43031249b091886dcc5d8bac30f0e2a7800277d129d4e9eae14dc0": {
       "failure": "execution_unbound_global:dofile"
@@ -17090,6 +17339,9 @@
     },
     "93516e66e8ca1054d333518c97a7813bfb1071f2aa50cf7931f9c343519c431f/9a7fbf44e7d01e51372ce6a381d0dc1e1ce512c5edef3e4403a6a466ee7563a7": {
       "failure": "execution_absent_engine_global:Pad1"
+    },
+    "93d4c77f81493bc06e11c3f7f8135c995593b0fbecc324fe2243e2dd9d0edfc3/32eef8bbb2ecdbd56ce9b6d99dd38bc23ed87c3f9d95fa1d1f25de1bd1a39d1d": {
+      "failure": "execution_unsupported_value:backend"
     },
     "942d5d632a56691a9f0470f1cb9ce8db3e70ec9cdec23ad47a499e721e103797/4a7a776c5c60d3b64dcfe11f1f2a6228081749deafb4ac0567f286de8b53b9e5": {
       "failure": "execution_absent_engine_global:Pad1"
@@ -18163,6 +18415,9 @@
         }
       },
       "sha256": "8fe0094aea4aa5b2875689f19463c96927d19710298f1c18b22c74b48d218189"
+    },
+    "a4aa7b315c310d4792ed8b18610e38a066a431c1d41020ae06950857c4cefb9c/5fd534ca17132d9b7aedcd9239b44ed77010604b4375e93526b80b90d459eb99": {
+      "failure": "execution_global_write:Managers.localization.language"
     },
     "a5722ff07034eed48b43cdc3b54979c1d97ca40534da69ebbab184013b093002/065283dad6930e48823519a38bbabf97a1d433eccf11aa527b8b869d8c753ae0": {
       "failure": "execution_unbound_global:loadstring"
@@ -19920,6 +20175,216 @@
     "b8a4f6d981cd5026e7c663da23d26c33c6c1a8152cc40e4fdf4016bc689e0ba2/5415531dbda381a276308f33708890cbc4981eccb61343b13f64ff3e7ec40c85": {
       "failure": "execution_unbound_global:debug"
     },
+    "b9623c923ef6bba13f9b8389fb189582e5d341c2aa17b6c7d29009fc47b8252f/5ef270d8343df181bdb42d3ebb47b5fd6c5c01478f6c734b9b2f6d567ed28c94": {
+      "data": {
+        "units": {
+          "return/language": {
+            "en": "Language",
+            "zh-tw": "語言"
+          },
+          "return/mod_name": {
+            "en": "Solo Play",
+            "ru": "Игра в соло",
+            "zh-cn": "单人游戏",
+            "zh-tw": "單人遊戲"
+          },
+          "return/version_label": {
+            "en": "Version 1.0.1",
+            "zh-tw": "版本 1.0.1"
+          }
+        },
+        "globalStrings": {},
+        "constructionUnits": {
+          "return/language": {},
+          "return/mod_name": {},
+          "return/version_label": {}
+        },
+        "constructionGlobalStrings": {},
+        "backendStrings": {
+          "backend/loc_soloplay_mission_options": {
+            "zh-tw": "任務選項"
+          },
+          "backend/loc_soloplay_scroll_conditions": {
+            "zh-tw": "捲動浩劫條件"
+          }
+        },
+        "calls": [
+          "Managers.localization:language()",
+          "Managers.localization:append_backend_localizations()",
+          "Managers.localization:reset_cache()"
+        ],
+        "symbolCount": 0,
+        "loadedSideloads": [],
+        "generatedKeyWrites": [],
+        "gameSource": {
+          "commit": "synthetic-test-fixture",
+          "files": []
+        }
+      },
+      "sha256": "cc73e5cc7f1cb9f5ba4f408eb7dad468f5ae7733e6268b2c21c6e7c8c8b57065"
+    },
+    "b9623c923ef6bba13f9b8389fb189582e5d341c2aa17b6c7d29009fc47b8252f/a20db58123961221775fb221acb9ef899f28d39081600fd8b04b447286b13271": {
+      "data": {
+        "units": {
+          "return/language": {
+            "en": "Language",
+            "zh-tw": "語言"
+          },
+          "return/mod_name": {
+            "en": "Solo Play",
+            "ru": "Игра в соло",
+            "zh-cn": "单人游戏",
+            "zh-tw": "單人遊戲"
+          },
+          "return/version_label": {
+            "en": "Version 1.0.1",
+            "zh-tw": "版本 1.0.1"
+          }
+        },
+        "globalStrings": {},
+        "constructionUnits": {
+          "return/language": {
+            "en": "Language",
+            "zh-tw": "語言"
+          },
+          "return/mod_name": {
+            "en": "Solo Play",
+            "zh-tw": "單人遊戲"
+          },
+          "return/version_label": {
+            "en": "Version 1.0.1",
+            "zh-tw": "版本 1.0.1"
+          }
+        },
+        "constructionGlobalStrings": {},
+        "backendStrings": {
+          "backend/loc_soloplay_mission_options": {
+            "en": "Mission Options"
+          },
+          "backend/loc_soloplay_scroll_conditions": {
+            "en": "Scroll Havoc Conditions"
+          }
+        },
+        "calls": [
+          "Managers.localization:language()",
+          "Managers.localization:append_backend_localizations()",
+          "Managers.localization:reset_cache()"
+        ],
+        "symbolCount": 0,
+        "loadedSideloads": [],
+        "generatedKeyWrites": [],
+        "gameSource": {
+          "commit": "synthetic-test-fixture",
+          "files": []
+        }
+      },
+      "sha256": "f4a9692da0bebf68745fc5ec8f264ed5c221f9a8eff178a9632d447bffae4be5"
+    },
+    "b9623c923ef6bba13f9b8389fb189582e5d341c2aa17b6c7d29009fc47b8252f/d7395c541ab2151c7054f36a87014f2e7f84ac1af68e12c5e296e897ecc0b579": {
+      "data": {
+        "units": {
+          "return/language": {
+            "en": "Language",
+            "zh-tw": "語言"
+          },
+          "return/mod_name": {
+            "en": "Solo Play",
+            "ru": "Игра в соло",
+            "zh-cn": "单人游戏",
+            "zh-tw": "單人遊戲"
+          },
+          "return/version_label": {
+            "en": "Version 1.0.1",
+            "zh-tw": "版本 1.0.1"
+          }
+        },
+        "globalStrings": {},
+        "constructionUnits": {
+          "return/language": {},
+          "return/mod_name": {},
+          "return/version_label": {}
+        },
+        "constructionGlobalStrings": {},
+        "backendStrings": {
+          "backend/loc_soloplay_mission_options": {
+            "en": "Mission Options"
+          },
+          "backend/loc_soloplay_scroll_conditions": {
+            "en": "Scroll Havoc Conditions"
+          }
+        },
+        "calls": [
+          "Managers.localization:language()",
+          "Managers.localization:append_backend_localizations()",
+          "Managers.localization:reset_cache()"
+        ],
+        "symbolCount": 0,
+        "loadedSideloads": [],
+        "generatedKeyWrites": [],
+        "gameSource": {
+          "commit": "synthetic-test-fixture",
+          "files": []
+        }
+      },
+      "sha256": "52f15e79cb5a8d7cf559db10e54c72e968a670ffc5ab303d27b365724285a1ea"
+    },
+    "b9623c923ef6bba13f9b8389fb189582e5d341c2aa17b6c7d29009fc47b8252f/f82fb932673a0e5f8f34623d7be15702ea7eb61407250363aaec4f3c73673f1e": {
+      "data": {
+        "units": {
+          "return/language": {
+            "en": "Language",
+            "zh-tw": "語言"
+          },
+          "return/mod_name": {
+            "en": "Solo Play",
+            "ru": "Игра в соло",
+            "zh-cn": "单人游戏",
+            "zh-tw": "單人遊戲"
+          },
+          "return/version_label": {
+            "en": "Version 1.0.1",
+            "zh-tw": "版本 1.0.1"
+          }
+        },
+        "globalStrings": {},
+        "constructionUnits": {
+          "return/language": {
+            "en": "Language",
+            "zh-tw": "語言"
+          },
+          "return/mod_name": {
+            "en": "Solo Play",
+            "zh-tw": "單人遊戲"
+          },
+          "return/version_label": {
+            "en": "Version 1.0.1",
+            "zh-tw": "版本 1.0.1"
+          }
+        },
+        "constructionGlobalStrings": {},
+        "backendStrings": {
+          "backend/loc_soloplay_mission_options": {
+            "zh-tw": "任務選項"
+          },
+          "backend/loc_soloplay_scroll_conditions": {
+            "zh-tw": "捲動浩劫條件"
+          }
+        },
+        "calls": [
+          "Managers.localization:language()",
+          "Managers.localization:append_backend_localizations()",
+          "Managers.localization:reset_cache()"
+        ],
+        "symbolCount": 0,
+        "loadedSideloads": [],
+        "generatedKeyWrites": [],
+        "gameSource": {
+          "commit": "synthetic-test-fixture",
+          "files": []
+        }
+      },
+      "sha256": "edae4d607ca42f611f847afbe9dbc24b7b2ca2be3b2112c6faad30001eabbf98"
+    },
     "b965eefa43b1c91e53337518aac6d9d2460fa7895e4aae81176a989f75bc0bf0/250f0c9a1e3cd68449b75bc8357bee89e0d32a49fc6745d05df36c17cbff2b45": {
       "data": {
         "units": {
@@ -20690,6 +21155,9 @@
       },
       "sha256": "6a6521a208ba244e67718f2d46700b9fbd3b9debebfbe344b1717ee370894944"
     },
+    "c2671cbe225c54d5f1525df8a7cfb346a21146f2eadb7cd82345afe22cd8ca0a/3d3057ce88210f086ecdcdb6ad13dfebbb84f66793a6ef1519222c284d299595": {
+      "failure": "execution_unbound_global:Managers"
+    },
     "c2a858f0ada53758c6114f55ae202a4419c848d15011e2bac22631e6deab6200/06bd11f6bb3c9819a1d86b9e4532ccab30d45ff8fbadb8be3b5bf95e4655825e": {
       "data": {
         "units": {
@@ -20801,6 +21269,190 @@
     },
     "c34c930bca4f7a0fc39e0d99ab0053da249a9d98ad073fd3582b273a1e8c5594/46c2bc5ff7461540ace9dc8833405618d1240ea9a9c13c04bff265ca056bdba2": {
       "failure": "execution_absent_engine_global:Pad1"
+    },
+    "c378d7dd6e6880c04a22978e9b54949724ec8ccdf2208d3697ea69103d4492e3/26ea60278c6ab987806697b1276362ab624b2485f0044861c8163d9988ac7197": {
+      "data": {
+        "units": {
+          "return/language": {
+            "en": "Language",
+            "zh-tw": "語言"
+          },
+          "return/mod_name": {
+            "en": "Solo Play",
+            "ru": "Игра в соло",
+            "zh-cn": "单人游戏",
+            "zh-tw": "單人遊戲"
+          }
+        },
+        "globalStrings": {},
+        "constructionUnits": {
+          "return/language": {},
+          "return/mod_name": {}
+        },
+        "constructionGlobalStrings": {},
+        "backendStrings": {
+          "backend/loc_soloplay_mission_options": {
+            "en": "Mission Options"
+          },
+          "backend/loc_soloplay_scroll_conditions": {
+            "en": "Scroll Havoc Conditions"
+          }
+        },
+        "calls": [
+          "Managers.localization:language()",
+          "Managers.localization:append_backend_localizations()",
+          "Managers.localization:reset_cache()"
+        ],
+        "symbolCount": 0,
+        "loadedSideloads": [],
+        "generatedKeyWrites": [],
+        "gameSource": {
+          "commit": "synthetic-test-fixture",
+          "files": []
+        }
+      },
+      "sha256": "d15d0fcd5136fb397c19ecbfecf76dcbdfa127a7bc71ade62cc5f26b9f17c22f"
+    },
+    "c378d7dd6e6880c04a22978e9b54949724ec8ccdf2208d3697ea69103d4492e3/43c78050bd900a227d08b49df25190f18565b460207e28adea351fe93487f087": {
+      "data": {
+        "units": {
+          "return/language": {
+            "en": "Language",
+            "zh-tw": "語言"
+          },
+          "return/mod_name": {
+            "en": "Solo Play",
+            "ru": "Игра в соло",
+            "zh-cn": "单人游戏",
+            "zh-tw": "單人遊戲"
+          }
+        },
+        "globalStrings": {},
+        "constructionUnits": {
+          "return/language": {
+            "en": "Language",
+            "zh-tw": "語言"
+          },
+          "return/mod_name": {
+            "en": "Solo Play",
+            "zh-tw": "單人遊戲"
+          }
+        },
+        "constructionGlobalStrings": {},
+        "backendStrings": {
+          "backend/loc_soloplay_mission_options": {
+            "zh-tw": "任務選項"
+          },
+          "backend/loc_soloplay_scroll_conditions": {
+            "zh-tw": "Scroll Havoc Conditions"
+          }
+        },
+        "calls": [
+          "Managers.localization:language()",
+          "Managers.localization:append_backend_localizations()",
+          "Managers.localization:reset_cache()"
+        ],
+        "symbolCount": 0,
+        "loadedSideloads": [],
+        "generatedKeyWrites": [],
+        "gameSource": {
+          "commit": "synthetic-test-fixture",
+          "files": []
+        }
+      },
+      "sha256": "c6f6fd0c8d4094da2b63d8ef28d11af123263a1b16fb16461d31bc9ae4418589"
+    },
+    "c378d7dd6e6880c04a22978e9b54949724ec8ccdf2208d3697ea69103d4492e3/6dea86bf0e97a379fa21b545439e05242e9d24eb2b179a97877c522bf8c8ffc1": {
+      "data": {
+        "units": {
+          "return/language": {
+            "en": "Language",
+            "zh-tw": "語言"
+          },
+          "return/mod_name": {
+            "en": "Solo Play",
+            "ru": "Игра в соло",
+            "zh-cn": "单人游戏",
+            "zh-tw": "單人遊戲"
+          }
+        },
+        "globalStrings": {},
+        "constructionUnits": {
+          "return/language": {},
+          "return/mod_name": {}
+        },
+        "constructionGlobalStrings": {},
+        "backendStrings": {
+          "backend/loc_soloplay_mission_options": {
+            "zh-tw": "任務選項"
+          },
+          "backend/loc_soloplay_scroll_conditions": {
+            "zh-tw": "Scroll Havoc Conditions"
+          }
+        },
+        "calls": [
+          "Managers.localization:language()",
+          "Managers.localization:append_backend_localizations()",
+          "Managers.localization:reset_cache()"
+        ],
+        "symbolCount": 0,
+        "loadedSideloads": [],
+        "generatedKeyWrites": [],
+        "gameSource": {
+          "commit": "synthetic-test-fixture",
+          "files": []
+        }
+      },
+      "sha256": "081fc1050af79a3c8648648223ea83a380a065708331e8e5db8a4db493bd4d8f"
+    },
+    "c378d7dd6e6880c04a22978e9b54949724ec8ccdf2208d3697ea69103d4492e3/f9481b2b1f7ea1f1cc48f5014b62703f6495f317195de822f834c263c79d6bc7": {
+      "data": {
+        "units": {
+          "return/language": {
+            "en": "Language",
+            "zh-tw": "語言"
+          },
+          "return/mod_name": {
+            "en": "Solo Play",
+            "ru": "Игра в соло",
+            "zh-cn": "单人游戏",
+            "zh-tw": "單人遊戲"
+          }
+        },
+        "globalStrings": {},
+        "constructionUnits": {
+          "return/language": {
+            "en": "Language",
+            "zh-tw": "語言"
+          },
+          "return/mod_name": {
+            "en": "Solo Play",
+            "zh-tw": "單人遊戲"
+          }
+        },
+        "constructionGlobalStrings": {},
+        "backendStrings": {
+          "backend/loc_soloplay_mission_options": {
+            "en": "Mission Options"
+          },
+          "backend/loc_soloplay_scroll_conditions": {
+            "en": "Scroll Havoc Conditions"
+          }
+        },
+        "calls": [
+          "Managers.localization:language()",
+          "Managers.localization:append_backend_localizations()",
+          "Managers.localization:reset_cache()"
+        ],
+        "symbolCount": 0,
+        "loadedSideloads": [],
+        "generatedKeyWrites": [],
+        "gameSource": {
+          "commit": "synthetic-test-fixture",
+          "files": []
+        }
+      },
+      "sha256": "348beffc6136dcb2c98a8f8ee2faa6e63591b9cfa44ad416d9446ac7d5a87eca"
     },
     "c392c4cb73cb6e10b1ef5bb81a5811dd33ffb8698be431d54bdc6c816b96887e/34fbfce826242b598dcdc55e758c35a033d9b60cd29eabdd37f534922d930f58": {
       "failure": "execution_absent_engine_global:Pad1"
@@ -22539,6 +23191,216 @@
       },
       "sha256": "446c6baf27147e292fff41509a352ad1f9758291de8e04f625c051beb4946f1f"
     },
+    "c867deb61e885a57108c0c4da38a2402357bc5f1f6c7f65c4be1f3fd5a7d8990/05fe3dcd0dc1d76319cc8e14f945cc42b7cc01708d24990c2c6fecd18ecaba1a": {
+      "data": {
+        "units": {
+          "return/language": {
+            "en": "Language",
+            "zh-tw": "語言"
+          },
+          "return/mod_name": {
+            "en": "Solo Play",
+            "ru": "Игра в соло",
+            "zh-cn": "单人游戏",
+            "zh-tw": "單人遊戲"
+          },
+          "return/version_label": {
+            "en": "Version 1.0.2",
+            "zh-tw": "版本 1.0.2"
+          }
+        },
+        "globalStrings": {},
+        "constructionUnits": {
+          "return/language": {},
+          "return/mod_name": {},
+          "return/version_label": {}
+        },
+        "constructionGlobalStrings": {},
+        "backendStrings": {
+          "backend/loc_soloplay_mission_options": {
+            "en": "Mission Options"
+          },
+          "backend/loc_soloplay_scroll_conditions": {
+            "en": "Scroll Havoc Conditions"
+          }
+        },
+        "calls": [
+          "Managers.localization:language()",
+          "Managers.localization:append_backend_localizations()",
+          "Managers.localization:reset_cache()"
+        ],
+        "symbolCount": 0,
+        "loadedSideloads": [],
+        "generatedKeyWrites": [],
+        "gameSource": {
+          "commit": "synthetic-test-fixture",
+          "files": []
+        }
+      },
+      "sha256": "50f3c79dcdc02ad4e50c456865eb8490ed853cda63280a7c28318cc9a4623b27"
+    },
+    "c867deb61e885a57108c0c4da38a2402357bc5f1f6c7f65c4be1f3fd5a7d8990/37e01669f6ec1f895006b142999af4357cefb33f1cd8307b41063eccf7d4593f": {
+      "data": {
+        "units": {
+          "return/language": {
+            "en": "Language",
+            "zh-tw": "語言"
+          },
+          "return/mod_name": {
+            "en": "Solo Play",
+            "ru": "Игра в соло",
+            "zh-cn": "单人游戏",
+            "zh-tw": "單人遊戲"
+          },
+          "return/version_label": {
+            "en": "Version 1.0.2",
+            "zh-tw": "版本 1.0.2"
+          }
+        },
+        "globalStrings": {},
+        "constructionUnits": {
+          "return/language": {
+            "en": "Language",
+            "zh-tw": "語言"
+          },
+          "return/mod_name": {
+            "en": "Solo Play",
+            "zh-tw": "單人遊戲"
+          },
+          "return/version_label": {
+            "en": "Version 1.0.2",
+            "zh-tw": "版本 1.0.2"
+          }
+        },
+        "constructionGlobalStrings": {},
+        "backendStrings": {
+          "backend/loc_soloplay_mission_options": {
+            "zh-tw": "任務選項"
+          },
+          "backend/loc_soloplay_scroll_conditions": {
+            "zh-tw": "捲動浩劫條件"
+          }
+        },
+        "calls": [
+          "Managers.localization:language()",
+          "Managers.localization:append_backend_localizations()",
+          "Managers.localization:reset_cache()"
+        ],
+        "symbolCount": 0,
+        "loadedSideloads": [],
+        "generatedKeyWrites": [],
+        "gameSource": {
+          "commit": "synthetic-test-fixture",
+          "files": []
+        }
+      },
+      "sha256": "eedfe226590739ee9d064d721f5d7f5b31d1255ecbb2e2600f06f4cb712eb325"
+    },
+    "c867deb61e885a57108c0c4da38a2402357bc5f1f6c7f65c4be1f3fd5a7d8990/a32e46fcd7d3cda7ae3964506ebea520b0e9f154f4212ea48f8e0c5637bfdae1": {
+      "data": {
+        "units": {
+          "return/language": {
+            "en": "Language",
+            "zh-tw": "語言"
+          },
+          "return/mod_name": {
+            "en": "Solo Play",
+            "ru": "Игра в соло",
+            "zh-cn": "单人游戏",
+            "zh-tw": "單人遊戲"
+          },
+          "return/version_label": {
+            "en": "Version 1.0.2",
+            "zh-tw": "版本 1.0.2"
+          }
+        },
+        "globalStrings": {},
+        "constructionUnits": {
+          "return/language": {},
+          "return/mod_name": {},
+          "return/version_label": {}
+        },
+        "constructionGlobalStrings": {},
+        "backendStrings": {
+          "backend/loc_soloplay_mission_options": {
+            "zh-tw": "任務選項"
+          },
+          "backend/loc_soloplay_scroll_conditions": {
+            "zh-tw": "捲動浩劫條件"
+          }
+        },
+        "calls": [
+          "Managers.localization:language()",
+          "Managers.localization:append_backend_localizations()",
+          "Managers.localization:reset_cache()"
+        ],
+        "symbolCount": 0,
+        "loadedSideloads": [],
+        "generatedKeyWrites": [],
+        "gameSource": {
+          "commit": "synthetic-test-fixture",
+          "files": []
+        }
+      },
+      "sha256": "a53a06c74796955a0671df5c05761a1df46592c095af37eb1965071f3072485e"
+    },
+    "c867deb61e885a57108c0c4da38a2402357bc5f1f6c7f65c4be1f3fd5a7d8990/bb31c98c612a860402a1ed591c4bd31f8c0135884e7f4c65b6a66a8b6f622121": {
+      "data": {
+        "units": {
+          "return/language": {
+            "en": "Language",
+            "zh-tw": "語言"
+          },
+          "return/mod_name": {
+            "en": "Solo Play",
+            "ru": "Игра в соло",
+            "zh-cn": "单人游戏",
+            "zh-tw": "單人遊戲"
+          },
+          "return/version_label": {
+            "en": "Version 1.0.2",
+            "zh-tw": "版本 1.0.2"
+          }
+        },
+        "globalStrings": {},
+        "constructionUnits": {
+          "return/language": {
+            "en": "Language",
+            "zh-tw": "語言"
+          },
+          "return/mod_name": {
+            "en": "Solo Play",
+            "zh-tw": "單人遊戲"
+          },
+          "return/version_label": {
+            "en": "Version 1.0.2",
+            "zh-tw": "版本 1.0.2"
+          }
+        },
+        "constructionGlobalStrings": {},
+        "backendStrings": {
+          "backend/loc_soloplay_mission_options": {
+            "en": "Mission Options"
+          },
+          "backend/loc_soloplay_scroll_conditions": {
+            "en": "Scroll Havoc Conditions"
+          }
+        },
+        "calls": [
+          "Managers.localization:language()",
+          "Managers.localization:append_backend_localizations()",
+          "Managers.localization:reset_cache()"
+        ],
+        "symbolCount": 0,
+        "loadedSideloads": [],
+        "generatedKeyWrites": [],
+        "gameSource": {
+          "commit": "synthetic-test-fixture",
+          "files": []
+        }
+      },
+      "sha256": "12c6bd88af668f87eb21c734c2e15aa46bbb0a76f8a7e2117e2a52cc868cc190"
+    },
     "c877a0731ee0837f4847f72f5df2dbe8c8323646910f31712decfca2344eb4b3/173360b0ab8c977061b19af2486ff56f63f6608b30a4c8376096dcaf7a5cc12c": {
       "failure": "execution_unsupported_call:rawget"
     },
@@ -22856,6 +23718,9 @@
         }
       },
       "sha256": "58dbfc92f402ffe4b093acd2bae3ec3a5be385b8c5999264c6e8d91a31ac2940"
+    },
+    "cd926601d75c639f7e1913b199e1f4281425e3b2bdee384815fe491141919db0/3ea24be1bd1df6d57d21d7c6084e8cc79572a6cebf81d6b596616049f5996b78": {
+      "failure": "execution_unbound_global:Managers.ui"
     },
     "ceea9a493e5cfa08acf925447807497b74912cbc3dd6b44a0b6defcbce3c9f17/22b4932303e90bd6cb98151f9873cf88f72560e71606de543c2deb9b57f6ce78": {
       "failure": "execution_absent_engine_global:Pad1"
@@ -30843,6 +31708,196 @@
       },
       "sha256": "cb7205d5f8026641120ca304143dcc0639d731fd8b64f9836e97dcabf3f2fc5c"
     },
+    "d99a345c4254fadbbe3126145c3df833e7acda0ad75965d4bb21668209e9f15d/2e451d6408401f55f22521caeea02559c4317ca8ec69002ce4e67f88b628f1b2": {
+      "data": {
+        "units": {
+          "return/language": {
+            "en": "Language",
+            "zh-tw": "語言"
+          },
+          "return/mod_name": {
+            "en": "Solo Play",
+            "ru": "Игра в соло",
+            "zh-cn": "单人游戏",
+            "zh-tw": "單人遊戲"
+          }
+        },
+        "globalStrings": {},
+        "constructionUnits": {
+          "return/language": {},
+          "return/mod_name": {}
+        },
+        "constructionGlobalStrings": {},
+        "backendStrings": {
+          "backend/loc_soloplay_mission_options": {
+            "zh-tw": "任務選項"
+          },
+          "backend/loc_soloplay_scroll_conditions": {
+            "zh-tw": "捲動浩劫條件"
+          }
+        },
+        "calls": [
+          "Managers.localization:language()",
+          "Managers.localization:append_backend_localizations()",
+          "Managers.localization:reset_cache()"
+        ],
+        "symbolCount": 0,
+        "loadedSideloads": [],
+        "generatedKeyWrites": [],
+        "gameSource": {
+          "commit": "synthetic-test-fixture",
+          "files": []
+        }
+      },
+      "sha256": "ad9a169b21c2ee5b4481d43161b51157154fc94749fe6505d33eb18daf9e9cf8"
+    },
+    "d99a345c4254fadbbe3126145c3df833e7acda0ad75965d4bb21668209e9f15d/37fd9c50230dcfd192d02348870cf72aa56f1f46d8441f615ea513870e8207e1": {
+      "failure": "execution_invalid_binding:"
+    },
+    "d99a345c4254fadbbe3126145c3df833e7acda0ad75965d4bb21668209e9f15d/43bd6f159ab1198193d0ad22d235d5dfeed4bdb3d0fa7c57c36297b4b49bfba2": {
+      "data": {
+        "units": {
+          "return/language": {
+            "en": "Language",
+            "zh-tw": "語言"
+          },
+          "return/mod_name": {
+            "en": "Solo Play",
+            "ru": "Игра в соло",
+            "zh-cn": "单人游戏",
+            "zh-tw": "單人遊戲"
+          }
+        },
+        "globalStrings": {},
+        "constructionUnits": {
+          "return/language": {
+            "en": "Language",
+            "zh-tw": "語言"
+          },
+          "return/mod_name": {
+            "en": "Solo Play",
+            "zh-tw": "單人遊戲"
+          }
+        },
+        "constructionGlobalStrings": {},
+        "backendStrings": {
+          "backend/loc_soloplay_mission_options": {
+            "zh-tw": "任務選項"
+          },
+          "backend/loc_soloplay_scroll_conditions": {
+            "zh-tw": "捲動浩劫條件"
+          }
+        },
+        "calls": [
+          "Managers.localization:language()",
+          "Managers.localization:append_backend_localizations()",
+          "Managers.localization:reset_cache()"
+        ],
+        "symbolCount": 0,
+        "loadedSideloads": [],
+        "generatedKeyWrites": [],
+        "gameSource": {
+          "commit": "synthetic-test-fixture",
+          "files": []
+        }
+      },
+      "sha256": "8c8f1f689ee08fd35a701ea65e4fc43f1303df5aaf75d3d831a85b10dd6a2b12"
+    },
+    "d99a345c4254fadbbe3126145c3df833e7acda0ad75965d4bb21668209e9f15d/c82c968dbcb238022bce8b6857732c73878fcf34ac4589ec3bbd5a5d7493360e": {
+      "data": {
+        "units": {
+          "return/language": {
+            "en": "Language",
+            "zh-tw": "語言"
+          },
+          "return/mod_name": {
+            "en": "Solo Play",
+            "ru": "Игра в соло",
+            "zh-cn": "单人游戏",
+            "zh-tw": "單人遊戲"
+          }
+        },
+        "globalStrings": {},
+        "constructionUnits": {
+          "return/language": {
+            "en": "Language",
+            "zh-tw": "語言"
+          },
+          "return/mod_name": {
+            "en": "Solo Play",
+            "zh-tw": "單人遊戲"
+          }
+        },
+        "constructionGlobalStrings": {},
+        "backendStrings": {
+          "backend/loc_soloplay_mission_options": {
+            "en": "Mission Options"
+          },
+          "backend/loc_soloplay_scroll_conditions": {
+            "en": "Scroll Havoc Conditions"
+          }
+        },
+        "calls": [
+          "Managers.localization:language()",
+          "Managers.localization:append_backend_localizations()",
+          "Managers.localization:reset_cache()"
+        ],
+        "symbolCount": 0,
+        "loadedSideloads": [],
+        "generatedKeyWrites": [],
+        "gameSource": {
+          "commit": "synthetic-test-fixture",
+          "files": []
+        }
+      },
+      "sha256": "348beffc6136dcb2c98a8f8ee2faa6e63591b9cfa44ad416d9446ac7d5a87eca"
+    },
+    "d99a345c4254fadbbe3126145c3df833e7acda0ad75965d4bb21668209e9f15d/dbd9728a6879c23b63f5c5099b6c68ac6ac539f829d495e2ab44423d3bf95290": {
+      "data": {
+        "units": {
+          "return/language": {
+            "en": "Language",
+            "zh-tw": "語言"
+          },
+          "return/mod_name": {
+            "en": "Solo Play",
+            "ru": "Игра в соло",
+            "zh-cn": "单人游戏",
+            "zh-tw": "單人遊戲"
+          }
+        },
+        "globalStrings": {},
+        "constructionUnits": {
+          "return/language": {},
+          "return/mod_name": {}
+        },
+        "constructionGlobalStrings": {},
+        "backendStrings": {
+          "backend/loc_soloplay_mission_options": {
+            "en": "Mission Options"
+          },
+          "backend/loc_soloplay_scroll_conditions": {
+            "en": "Scroll Havoc Conditions"
+          }
+        },
+        "calls": [
+          "Managers.localization:language()",
+          "Managers.localization:append_backend_localizations()",
+          "Managers.localization:reset_cache()"
+        ],
+        "symbolCount": 0,
+        "loadedSideloads": [],
+        "generatedKeyWrites": [],
+        "gameSource": {
+          "commit": "synthetic-test-fixture",
+          "files": []
+        }
+      },
+      "sha256": "d15d0fcd5136fb397c19ecbfecf76dcbdfa127a7bc71ade62cc5f26b9f17c22f"
+    },
+    "d99a345c4254fadbbe3126145c3df833e7acda0ad75965d4bb21668209e9f15d/e1d415fb154faaa28db7a201679237b37bea1fd174e24b1df199746e4a5f4fd7": {
+      "failure": "execution_unbound_global:Managers"
+    },
     "da0bcbb3a1b472e2b22f12856123c7439a0237a7b0e318695166897370ac7056/25af66166a21f400c800deabde17de00a8e0144ebd326f502e958cc1d5716374": {
       "failure": "execution_absent_engine_global:Pad1"
     },
@@ -33268,11 +34323,17 @@
     "f511ec946a9d1621f23e6acd55374ad6390be3233d9c6d7f55feb089948f85bb/5dafbf8aea4922aed66e5e940391562d79508be92212f2687679381c3ff89f99": {
       "failure": "execution_absent_engine_global:Pad1"
     },
+    "f5c359d171ee0aa250cf3375525980a1a9ea7134a051f1ab8a00cc9653d4470c/b6e40eb93e5f2e0fd008d7670a484eb43dfb2808b17ffc67733de656537d6e29": {
+      "failure": "execution_unsupported_value:"
+    },
     "f73c331b79169fb9419a1e84c0475aaf0dd78e4bd57d179bc06481bb75b28c71/3ce93a6d18b4be02b4eb4c580c6d3652a12483b7eaca59b8ac463b6fc44019d9": {
       "failure": "execution_unbound_global:UnexpectedGameGlobal"
     },
     "f7a6aab19616bf9ac2b98ce6323310e83acf3ef468507d2aa96d61bfe2a2ac82/e406b8ed35f4d595af38bcc80f6d616a3d194d63c0f1db6deb47b31a79529d9c": {
       "failure": "execution_absent_engine_global:Pad1"
+    },
+    "f8755df248b0d3a68633591da80e0676a5cbdb28b6920c7fcbeb94e0b53eb55e/acd703a7f5074d4a3bbdbe1a30abfddccffd7e1c209dacba98729cde80a48058": {
+      "failure": "execution_unsupported_call:Managers.localization:reset_cache"
     },
     "f94b7e92f93432f5db979c15c6b0d446e3e220df164fc2768636bd4f55569546/7d66de0206a63dac2c2b887fa3c33388c32628ae8fcdb6558f2a196d9f7dc60b": {
       "failure": "execution_unsupported_call:math.randomseed"
@@ -33364,6 +34425,9 @@
         }
       },
       "sha256": "e2d3c886ec245f772f527c71dfbef921028bc4a83d5ee80a6f1c61d4e82cf53e"
+    },
+    "fb600473e70d64a749f92e0c4dc1db2abb3189e2a0d6b71462276e7b51b7dedf/2be5043e53c96fae6983197541b989dd07613061e3b09cc4685c7bae55bf1eea": {
+      "failure": "execution_unsupported_call:Managers.localization:append_backend_localizations"
     },
     "fba6ac0a681fc77d105675cb71f80f855bce1b732c4657794a4435f2d30f758f/4c3a99595883e54db8c7d559cf387d146a9dc23b46726041a5007b86e6df4d39": {
       "failure": "execution_unsupported_require:load"

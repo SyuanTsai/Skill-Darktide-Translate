@@ -3005,9 +3005,11 @@ Describe 'Localization execution cross-checks' -Tag 'ExecutionRuntime' {
     . "$PSScriptRoot/LocalizationFix15Cases.ps1"
     . "$PSScriptRoot/LocalizationFix15bCases.ps1"
     . "$PSScriptRoot/LocalizationFix16Cases.ps1"
+    . "$PSScriptRoot/LocalizationNativeBackendCases.ps1"
 
     BeforeAll {
         . "$PSScriptRoot/LocalizationExecutionFixtureSupport.ps1"
+        . "$PSScriptRoot/LocalizationNativeBackendCases.ps1"
         . "$PSScriptRoot/LocalizationFix10Cases.ps1"
         . "$PSScriptRoot/LocalizationFix11Cases.ps1"
         . "$PSScriptRoot/LocalizationFix12Cases.ps1"
@@ -5260,5 +5262,77 @@ return loc
             $result.valid | Should -BeFalse
             $result.hasLocalize | Should -BeFalse
         }
+    }
+
+    # Scenario: A Solo Play shaped file registers native strings with the localization manager backend.
+    # Purpose: The modeled manager records the en and zh-tw lookups, including the en fallback, beside normal output.
+    It 'InterT832_ExecutesTheModeledNativeBackendRegistration' {
+        $run = Invoke-LuaLocalizationExecution -Bytes ([Text.Encoding]::UTF8.GetBytes((Get-LocalizationNativeBackendSource))) @runtime
+        $run.succeeded | Should -BeTrue -Because ($run.blockers | ConvertTo-Json -Compress)
+        $run.output.units['return/mod_name']['zh-tw'] | Should -BeExactly '單人遊戲'
+        $run.output.backendStrings.Keys -join ',' | Should -BeExactly 'backend/loc_soloplay_mission_options,backend/loc_soloplay_scroll_conditions'
+        $run.output.backendStrings['backend/loc_soloplay_scroll_conditions']['en'] | Should -BeExactly 'Scroll Havoc Conditions'
+        $run.output.backendStrings['backend/loc_soloplay_scroll_conditions']['zh-tw'] | Should -BeExactly '捲動浩劫條件'
+        @($run.output.calls) -join ',' | Should -BeExactly ('Managers.localization:language(),' +
+            'Managers.localization:append_backend_localizations(),Managers.localization:reset_cache()')
+
+        $fallback = Invoke-LuaLocalizationExecution -Bytes ([Text.Encoding]::UTF8.GetBytes((Get-LocalizationNativeBackendSource -WithoutScrollZhTw))) @runtime
+        $fallback.succeeded | Should -BeTrue
+        $fallback.output.backendStrings['backend/loc_soloplay_scroll_conditions']['zh-tw'] | Should -BeExactly 'Scroll Havoc Conditions'
+        $fallback.output.backendStrings['backend/loc_soloplay_mission_options']['zh-tw'] | Should -BeExactly '任務選項'
+    }
+
+    # Scenario: The registration deviates from the exact proven native backend shape.
+    # Purpose: The host does not bind the manager model, so execution cannot prove the mutated file.
+    It 'InterT832_LeavesManagersUnboundForNativeMutation: <Name>' -ForEach @(Get-LocalizationNativeBackendMutations | ForEach-Object { @{ Name = $_.name; Mutation = $_ } }) {
+        $source = Get-LocalizationNativeBackendMutation $Mutation
+        $run = Invoke-LuaLocalizationExecution -Bytes ([Text.Encoding]::UTF8.GetBytes($source)) @runtime
+        $run.succeeded | Should -BeFalse
+        if ($Mutation.name -ceq 'manager global shadowed') { $run.blockers[0].code | Should -BeExactly 'execution_unsupported_value' }
+        else {
+            $run.blockers[0].code | Should -BeExactly 'execution_unbound_global'
+            $run.blockers[0].key | Should -BeExactly 'Managers'
+        }
+    }
+
+    # Scenario: The driver receives the manager model line for sources that misuse the manager.
+    # Purpose: The model accepts only one language query, one literal append and one cache reset, in order.
+    It 'InterT832_DriverRejectsNativeManagerMisuse: <Name>' -ForEach @(Get-LocalizationNativeBackendDriverCases | ForEach-Object { @{ Name = $_.name; Case = $_ } }) {
+        $luaJit = if ($runtime.ContainsKey('LuaJitPath')) { [string]$runtime.LuaJitPath } else { $null }
+        $result = Invoke-LocalizationNativeBackendDriver -Engine $fixtureEngine -LuaJitPath $luaJit -Source $Case.source -Language $Case.language -Pin $gameSourcePin
+        $result['failure'] | Should -BeExactly ($Case.code + ':' + $Case.key)
+    }
+
+    # Scenario: OLD and NEW change a constant prelude, so execution runs, and NEW drops a native zh-tw.
+    # Purpose: Execution rows bind the native units through New, Apply and the independent receipt.
+    It 'InterT832_ExecutionBackedWorksetRestoresNativeTranslation' {
+        $old = (Get-LocalizationNativeBackendSource).Replace("local localization = {",
+            "local version = `"1.0.1`"`nlocal localization = {`n	version_label = { en = `"Version `" .. version, [`"zh-tw`"] = `"版本 `" .. version },")
+        $new = $old.Replace("		[`"zh-tw`"] = `"任務選項`",`n", '').Replace('"1.0.1"', '"1.0.2"')
+        $worksetRuntime = $runtime.Clone()
+        if ($syntax.ContainsKey('SyntaxCompilerForTest')) { $worksetRuntime.SyntaxCompilerForTest = $syntax.SyntaxCompilerForTest }
+        $fixture = New-ExecutionCoverageFixture $old $new
+        $created = & "$scripts/New-LocalizationWorkset.ps1" @fixture @worksetRuntime -PassThru
+        $created.outcome | Should -BeExactly ready -Because ($created.blockers | ConvertTo-Json -Depth 10 -Compress)
+        $work = Get-Content -LiteralPath $fixture.OutputPath -Raw | ConvertFrom-Json -AsHashtable
+        $work.new.coverage.executionProof.resolvedReasons | Should -Contain 'opaque_expression_prelude_changed: version_label'
+        $mission = @($work.units | Where-Object key -CEQ 'loc_soloplay_mission_options')[0]
+        $mission.containerPath | Should -BeExactly 'backend'
+        $mission.action | Should -BeExactly RESTORE_OLD_ZH_TW
+        $mission.old.executionValues.final['zh-tw'] | Should -BeExactly '任務選項'
+        $mission.new.executionValues.final.Keys -join ',' | Should -BeExactly 'en'
+        (@($work.units | Where-Object key -CEQ 'loc_soloplay_scroll_conditions')[0]).action | Should -BeExactly NONE
+        $label = @($work.units | Where-Object key -CEQ 'version_label')[0]
+        $label.reviewStatus = 'approved'
+        $label.suggestedZhTwExpression = '"版本 " .. version'
+        Save-ExecutionCoverageWorkset $work $fixture.OutputPath
+        $merged = Join-Path $fixture.StagingModPath 'Example_localization.lua'
+        $raw = Join-Path (Split-Path -Parent $fixture.OutputPath) 'new.lua'
+        Copy-Item -LiteralPath $merged -Destination $raw
+        (& "$scripts/Apply-LocalizationWorkset.ps1" -WorksetPath $fixture.OutputPath @worksetRuntime -PassThru).result | Should -BeExactly passed
+        [IO.File]::ReadAllText($merged) | Should -BeExactly $new.Replace('loc_soloplay_mission_options = {', "loc_soloplay_mission_options = {`n		[`"zh-tw`"] = `"任務選項`",")
+        $receipt = @{ WorksetPath=$fixture.OutputPath; NewPath=$raw; MergedPath=$merged; RepositoryRoot=$fixture.RepositoryRoot
+            ExpectedBaseOid=$fixture.BaseOid; ExpectedModRelativePath=$fixture.ModRelativePath }
+        (& "$scripts/Test-LocalizationWorksetReceipt.ps1" @receipt @worksetRuntime -PassThru).result | Should -BeExactly passed
     }
 }
