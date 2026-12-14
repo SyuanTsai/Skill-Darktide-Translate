@@ -12,6 +12,13 @@ $script:executionReasons = @('opaque_call_sequence_changed','opaque_expression_p
     'uncovered_language_fields','generated_prerequisite_opaque_expression','unsupported_generated_localization_key',
     'localization_accumulator_reference_unproven','accumulator_statement_unproven','unproven_localization_units')
 
+function Get-ExecutionUnitSection($Unit) {
+    $container = [string]$Unit.containerPath
+    if ($container -ceq 'global' -or $container.StartsWith('global.', [StringComparison]::Ordinal)) { return 'global' }
+    if ($container -ceq 'backend') { return 'backend' }
+    'return'
+}
+
 function Get-ExecutionRows($Document, $Run) {
     $rows = [Collections.Generic.Dictionary[string,object]]::new([StringComparer]::Ordinal)
     foreach ($section in @($Run.output.units, $Run.output.globalStrings)) {
@@ -21,6 +28,16 @@ function Get-ExecutionRows($Document, $Run) {
     foreach ($section in @($Run.output.constructionUnits, $Run.output.constructionGlobalStrings)) {
         foreach ($key in $section.Keys) { $construction.Add($key, $section[$key]) }
     }
+    # Native backend rows hold the modeled en and zh-tw lookups. Nothing can
+    # change them after registration, so their construction row is the final row.
+    $backendRows = [Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
+    if (([Collections.IDictionary]$Run.output).Contains('backendStrings')) {
+        foreach ($key in $Run.output.backendStrings.Keys) {
+            if (-not ([string]$key).StartsWith('backend/', [StringComparison]::Ordinal)) { throw "execution_unit_without_static_location:$key" }
+            $rows.Add($key, $Run.output.backendStrings[$key])
+            $null = $backendRows.Add($key)
+        }
+    }
     $gameSourceMode = @($Run.output.gameSource.files).Count -gt 0
     $generatedWrites = [Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
     foreach ($path in @($Run.output.generatedKeyWrites)) { $null = $generatedWrites.Add([string]$path) }
@@ -28,10 +45,24 @@ function Get-ExecutionRows($Document, $Run) {
     $constructionById = [Collections.Generic.Dictionary[string,object]]::new([StringComparer]::Ordinal)
     $located = [Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
     foreach ($unit in $Document.units) {
-        $section = if ($unit.containerPath -ceq 'global' -or $unit.containerPath.StartsWith('global.')) { 'global' } else { 'return' }
-        $root = if ($section -ceq 'global') { 'global' } else { '$' }
+        $section = Get-ExecutionUnitSection $unit
+        $root = if ($section -ceq 'return') { '$' } else { $section }
         $path = ($unit.containerPath.Substring($root.Length) + '.' + $unit.key).TrimStart('.')
         $key = $section + '/' + $path
+        if ($section -ceq 'backend' -and $backendRows.Contains($key)) {
+            # The zh-tw run falls back to en when the table has no zh-tw entry.
+            # That fallback must equal en, and is then not a zh-tw value.
+            $backendRow = $rows[$key]
+            $normalized = [Collections.Generic.Dictionary[string,object]]::new([StringComparer]::Ordinal)
+            $normalized.Add('en', $backendRow['en'])
+            if ($null -ne $unit.zhTwExpression) { $normalized.Add('zh-tw', $backendRow['zh-tw']) }
+            elseif (-not [string]::Equals([string]$backendRow['zh-tw'], [string]$backendRow['en'], [StringComparison]::Ordinal)) {
+                throw "execution_static_mismatch:$key"
+            }
+            $rows[$key] = $normalized
+            $construction[$key] = $normalized
+            $null = $backendRows.Remove($key)
+        }
         if (-not $rows.ContainsKey($key)) {
             # A syntactically unresolved dynamic assignment has no static source
             # location. In pinned game-source mode, its actual emitted rows are
@@ -428,11 +459,11 @@ function Assert-LocalizationExecutionOutput {
     try { $rows = Get-ExecutionRows $Output $run }
     catch {
         $failure = $_.Exception.Message
-        if ($failure -cmatch '^execution_static_mismatch:((?:return|global)/.+)$') {
+        if ($failure -cmatch '^execution_static_mismatch:((?:return|global|backend)/.+)$') {
             $failedPath = $Matches[1]
             foreach ($failedUnit in $Output.units) {
-                $root = if ($failedUnit.containerPath -ceq 'global' -or $failedUnit.containerPath.StartsWith('global.')) { 'global' } else { '$' }
-                $section = if ($root -ceq 'global') { 'global' } else { 'return' }
+                $section = Get-ExecutionUnitSection $failedUnit
+                $root = if ($section -ceq 'return') { '$' } else { $section }
                 $path = $section + '/' + ($failedUnit.containerPath.Substring($root.Length) + '.' + $failedUnit.key).TrimStart('.')
                 if ($path -cne $failedPath) { continue }
                 foreach ($expression in @($failedUnit.sourceExpression, $failedUnit.zhTwExpression)) {

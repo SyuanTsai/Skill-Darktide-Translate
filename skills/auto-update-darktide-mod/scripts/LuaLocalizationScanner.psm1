@@ -2847,6 +2847,120 @@ function Add-LuaMoodUnits {
     $Context.moodExpanded = $true
 }
 
+$script:luaNativeBackendContainer = 'backend'
+# The only accepted native backend registration. It must directly follow the
+# literal native table declaration and directly precede the outer return.
+$script:luaNativeBackendTail = @'
+local localization_manager = Managers.localization
+local language = localization_manager:language()
+local backend_localizations = {}
+for key, translations in pairs(native_localization) do
+    backend_localizations[key] = translations[language] or translations.en
+end
+localization_manager:append_backend_localizations(backend_localizations)
+localization_manager:reset_cache()
+'@
+# Each name has this exact number of binding references, all inside the proven span.
+$script:luaNativeBackendNames = [ordered]@{
+    native_localization = 2; Managers = 1; localization_manager = 4; language = 2
+    backend_localizations = 3; key = 2; translations = 3
+}
+
+function Test-LuaNativeBackendTable {
+    param([object[]] $Tokens, [int] $Open, [int] $Close)
+    # Every entry is a game localization key mapped to a table of literal strings.
+    $keys = [Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
+    $position = $Open + 1
+    while ($position -lt $Close) {
+        $keyEnd = if ([string]::Equals($Tokens[$position].text, '[')) { $position + 2 } else { $position }
+        if (($keyEnd + 2) -ge $Close -or ($keyEnd -ne $position -and
+                ($Tokens[$position + 1].type -cne 'string' -or -not [string]::Equals($Tokens[$keyEnd].text, ']'))) -or
+            ($keyEnd -eq $position -and $Tokens[$position].type -cne 'identifier') -or
+            -not [string]::Equals($Tokens[$keyEnd + 1].text, '=') -or -not [string]::Equals($Tokens[$keyEnd + 2].text, '{')) { return $false }
+        try { $key = Get-LuaKey $Tokens $position $keyEnd } catch { return $false }
+        if ($key -cnotmatch '\A[A-Za-z_][A-Za-z0-9_]*\z' -or -not $keys.Add($key)) { return $false }
+        $innerOpen = $keyEnd + 2
+        $innerClose = Get-MatchingTokenIndex $Tokens $innerOpen '{' '}'
+        if ($innerClose -ge $Close) { return $false }
+        $languages = [Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
+        $inner = $innerOpen + 1
+        while ($inner -lt $innerClose) {
+            $languageEnd = if ([string]::Equals($Tokens[$inner].text, '[')) { $inner + 2 } else { $inner }
+            $value = $languageEnd + 2
+            if ($value -ge $innerClose -or ($languageEnd -ne $inner -and
+                    ($Tokens[$inner + 1].type -cne 'string' -or -not [string]::Equals($Tokens[$languageEnd].text, ']'))) -or
+                ($languageEnd -eq $inner -and $Tokens[$inner].type -cne 'identifier') -or
+                -not [string]::Equals($Tokens[$languageEnd + 1].text, '=') -or $Tokens[$value].type -cne 'string') { return $false }
+            try {
+                $language = Get-LuaKey $Tokens $inner $languageEnd
+                $null = ConvertFrom-LuaKeyString $Tokens[$value].text -RequireUtf8
+            }
+            catch { return $false }
+            if ($language -cnotmatch '\A[a-z]{2}(-[a-z]{2})?\z' -or -not $languages.Add($language)) { return $false }
+            $inner = $value + 1
+            if ($inner -lt $innerClose) {
+                if (-not @(',', ';').Contains($Tokens[$inner].text)) { return $false }
+                $inner++
+            }
+        }
+        if (-not $languages.Contains('en')) { return $false }
+        $position = $innerClose + 1
+        if ($position -lt $Close) {
+            if (-not @(',', ';').Contains($Tokens[$position].text)) { return $false }
+            $position++
+        }
+    }
+    $keys.Count -gt 0
+}
+
+function Get-LuaNativeBackendLocalization {
+    param($Context, [string] $Accumulator, [int] $ReturnIndex)
+    $tokens = $Context.tokens
+    if ($script:luaNativeBackendNames.Contains($Accumulator) -or -not $Context.references.ContainsKey('native_localization')) { return }
+    $declaration = @($Context.references['native_localization'] | Where-Object { -not (Test-LuaReferenceIsField $Context $_) })[0]
+    $start = $declaration - 1
+    if ($start -lt 0 -or ($declaration + 2) -ge $ReturnIndex -or -not [string]::Equals($tokens[$start].text, 'local') -or
+        -not $Context.layout.depths.ContainsKey($start) -or $Context.layout.depths[$start] -ne 0 -or
+        -not [string]::Equals($tokens[$declaration + 1].text, '=') -or -not [string]::Equals($tokens[$declaration + 2].text, '{')) { return }
+    $close = Get-MatchingTokenIndex $tokens ($declaration + 2) '{' '}'
+    # Everything between the native table and the outer return is the fixed tail.
+    $tailEnd = $ReturnIndex - 1
+    if (-not (Test-LuaExactTokens $tokens ($close + 1) $tailEnd $script:luaNativeBackendTail)) { return }
+    # A name used outside the span could alias, mutate, shadow, or re-register the table.
+    foreach ($entry in $script:luaNativeBackendNames.GetEnumerator()) {
+        if (-not $Context.references.ContainsKey($entry.Key)) { return }
+        $bindings = @($Context.references[$entry.Key] | Where-Object { -not (Test-LuaReferenceIsField $Context $_) })
+        if ($bindings.Count -ne $entry.Value) { return }
+        foreach ($index in $bindings) { if ($index -le $start -or $index -gt $tailEnd) { return } }
+    }
+    if (-not (Test-LuaUnshadowedPrimitive $Context 'pairs') -or
+        -not (Test-LuaNativeBackendTable $tokens ($declaration + 2) $close)) { return }
+    [pscustomobject]@{ start = $start; end = $tailEnd; open = $declaration + 2; close = $close }
+}
+
+function Test-LuaNativeBackendLocalizationSource {
+    param([Parameter(Mandatory)][AllowEmptyString()][string] $Text)
+    # Execution binds the localization manager model only for this exact proven shape.
+    try { $tokens = @(Get-LuaTokens -Text $Text) }
+    catch { return $false }
+    $last = $tokens.Count - 1
+    while ($last -ge 0 -and [string]::Equals($tokens[$last].text, ';')) { $last-- }
+    if ($last -lt 2 -or $tokens[$last].type -cne 'identifier' -or -not [string]::Equals($tokens[$last - 1].text, 'return')) { return $false }
+    try { $layout = Get-LuaStatementLayout $tokens }
+    catch { return $false }
+    if ($layout.outerReturns.Count -ne 1 -or $layout.outerGotoOrLabel -or $layout.depths[$last - 1] -ne 0) { return $false }
+    $references = [Collections.Generic.Dictionary[string, Collections.Generic.List[int]]]::new([StringComparer]::Ordinal)
+    for ($index = 0; $index -lt $tokens.Count; $index++) {
+        if ($tokens[$index].type -cne 'identifier') { continue }
+        $name = $tokens[$index].text
+        if (-not $references.ContainsKey($name)) { $references.Add($name, [Collections.Generic.List[int]]::new()) }
+        $references[$name].Add($index)
+    }
+    $context = [pscustomobject]@{ tokens = $tokens; layout = $layout; references = $references }
+    try { $null -ne (Get-LuaNativeBackendLocalization $context $tokens[$last].text ($last - 1)) }
+    catch { $false }
+}
+
 function Add-LuaAccumulatorUnits {
     param($Context)
     $tokens = $Context.tokens
@@ -2902,6 +3016,12 @@ function Add-LuaAccumulatorUnits {
     $Context.provenStatements[$declaration - 1] = if ($initial -eq $declaration) { $initialClose } else { $declaration }
     if ($initial -ne $declaration) { $Context.provenStatements[$initial] = $initialClose }
     $Context.provenStatements[$last - 1] = $last
+    $native = Get-LuaNativeBackendLocalization $Context $accumulator ($last - 1)
+    if ($null -ne $native -and $native.start -gt $initialClose) {
+        $Context.provenStatements[$native.start] = $native.end
+        $null = Read-LuaTable -Text $Context.text -Tokens $tokens -OpenIndex $native.open -ContainerPath $script:luaNativeBackendContainer -AssignedKey $null `
+            -SourceId $Context.sourceId -Units $Context.units -BomLength $Context.bomLength -SourceGaps $Context.sourceGaps -KeyPaths $Context.keyPaths -ReviewedPath $Context.reviewedPath -NumericConcatenations $Context.numericConcatenations -Calls $Context.calls
+    }
 
     $generator = Get-LuaPositionalGenerator $Context $accumulator
     $Context.sidecarPath = Get-LuaGeneratedSidecarPath $Context $generator
@@ -4320,4 +4440,4 @@ function Test-LuaModLocalizeCall {
     return $false
 }
 
-Export-ModuleMember -Function ConvertTo-LuaExecutionLengthSource, ConvertTo-LuaExecutionAuditSource, Get-LuaExecutionLiteral, Get-LuaExecutionProvenValue, Get-LuaExecutionSelfModIdentity, Find-LuaSymbolObservationToken, Test-LuaModLocalizeCall, Get-LuaLocalizationDocument, Test-LuaTableFieldAssignment, Test-LuaNonStringTokenSequence, ConvertFrom-LuaQuotedLiteral, Test-LuaLocalizationUnitInRootNamespace, Get-LuaMoodListKeys, Get-LuaJitInstallIntegrity, Assert-LuaJitIntegrity, Get-LuaJitScanIntegrityReason, Assert-LuaJitScanIntegrity
+Export-ModuleMember -Function Test-LuaNativeBackendLocalizationSource, ConvertTo-LuaExecutionLengthSource, ConvertTo-LuaExecutionAuditSource, Get-LuaExecutionLiteral, Get-LuaExecutionProvenValue, Get-LuaExecutionSelfModIdentity, Find-LuaSymbolObservationToken, Test-LuaModLocalizeCall, Get-LuaLocalizationDocument, Test-LuaTableFieldAssignment, Test-LuaNonStringTokenSequence, ConvertFrom-LuaQuotedLiteral, Test-LuaLocalizationUnitInRootNamespace, Get-LuaMoodListKeys, Get-LuaJitInstallIntegrity, Assert-LuaJitIntegrity, Get-LuaJitScanIntegrityReason, Assert-LuaJitScanIntegrity
