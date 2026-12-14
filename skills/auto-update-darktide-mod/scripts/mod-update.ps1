@@ -4069,6 +4069,10 @@ function Invoke-LocalizationWorkset {
     if ([string]::Equals($generation.status, 'blocked')) { throw ('Localization workset generation is blocked: {0}' -f ([string]($generation.reason))) }
     $null = Assert-NoReparsePath -Path $worksetPath -Root ([string]$State.repositoryRoot) -Label 'Localization workset'
     $workset = Get-Content -LiteralPath $worksetPath -Raw | ConvertFrom-Json -AsHashtable
+    # C2/C3 publish only the main localization file, so a registry-backed workset fails closed here.
+    if ($workset.new -is [System.Collections.IDictionary] -and $workset.new.Contains('enemyRegistry')) {
+        throw 'Localization workset generation is blocked: enemy_registry_publication_unsupported'
+    }
     $pending = @($workset.units | Where-Object {
         [string]::Equals($_.action, 'AI_REQUIRED') -and -not [string]::Equals($_.reviewStatus, 'approved') -and
         -not ([string]::Equals($_.reviewStatus, 'preserved') -and $null -eq $_.suggestedZhTwExpression)

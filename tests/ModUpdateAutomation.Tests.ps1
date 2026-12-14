@@ -2228,6 +2228,15 @@ function Suspend-Stage {
         $runner | Should -Match '(?s)Copy-DirectoryBytes -Source \(\[string\]\$State\.installRoot\) -Destination \$stagingModRoot.*?Assert-NoReparseTree -Path \$stagingModRoot -Root \(\[string\]\$State\.runRoot\) -Label ''Localization workset staging tree''.*?& \$generator'
     }
 
+    # Scenario: A staged Another Scoreboard tree yields a workset whose enemy registry file is rewritten beside the main localization file.
+    # Purpose: C2/C3 publish only the main file, so the runner blocks before AI review or Apply instead of committing the registry at upstream bytes.
+    It 'UnitT832R7_BlocksRegistryBackedWorksetsBeforeApplyAndPublication' {
+        $runner = Get-Content -LiteralPath $runnerPath -Raw
+
+        $runner | Should -Match '(?s)function Invoke-LocalizationWorkset.*?\$generation = & \$generator @generationParameters.*?\$workset = Get-Content -LiteralPath \$worksetPath -Raw \| ConvertFrom-Json -AsHashtable\r?\n[^\r\n]*\r?\n\s*if \(\$workset\.new -is \[System\.Collections\.IDictionary\] -and \$workset\.new\.Contains\(''enemyRegistry''\)\) \{\r?\n\s*throw ''Localization workset generation is blocked: enemy_registry_publication_unsupported''\r?\n\s*\}\r?\n\s*\$pending = '
+        $runner | Should -Not -Match 'enemyRegistry[^\r\n]*merged\.lua'
+    }
+
     # Scenario: The installed MOD root is swapped for a junction while localization waits for AI review and the same stage later resumes.
     # Purpose: Reject physical indirection before reading and verify the exact bytes read against the workset NEW digest.
     It 'UnitT147_RechecksTheRawLocalizationPathBeforeResumeReads' {

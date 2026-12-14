@@ -5,6 +5,8 @@
 
 ## Unreleased
 
+- SYP-832: `mod-update.ps1` now blocks a workset that carries an enemy registry file (`enemy_registry_publication_unsupported`) before AI review or Apply, because its C2/C3 checkpoints publish only the main localization file and would otherwise commit the registry at its upstream bytes.
+
 - SYP-832 accepts the VFX Swapper (Nexus 678) upstream mood loop that places exactly `["zh-cn"] = "禁用" .. label,` between `en` and the private `zh-tw` field: the zh-cn field is proven by the loop shape and never written, and every other zh-cn spelling or position still blocks.
 
 - SYP-832 accepts the Another Scoreboard (Nexus 1203) enemy registry loop, and only that MOD: each `specials`/`elites` entry of the sideloaded `AnotherScoreboard_enemies.lua` becomes a unit located in its literal `name` table, New/Apply/Receipt bind that second file, writeback touches only the `name` tables' `zh-tw` fields, and controlled execution binds the sideload and requires each label row to equal its name table.
