@@ -3078,7 +3078,7 @@ function Add-LuaAccumulatorUnits {
         $Context.accumulatorAlias = $alias
         $accumulatorReferences = @($accumulatorReferences | Where-Object { $_ -ne $alias.start -and $_ -ne ($alias.start + 4) })
     }
-    $native =Get-LuaNativeBackendLocalization $Context $accumulator ($last - 1)
+    $native = Get-LuaNativeBackendLocalization $Context $accumulator ($last - 1)
     if ($null -ne $native -and $native.start -gt $initialClose) {
         $Context.provenStatements[$native.start] = $native.end
         $null = Read-LuaTable -Text $Context.text -Tokens $tokens -OpenIndex $native.open -ContainerPath $script:luaNativeBackendContainer -AssignedKey $null `
