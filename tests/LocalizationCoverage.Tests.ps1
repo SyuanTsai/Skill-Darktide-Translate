@@ -3006,10 +3006,12 @@ Describe 'Localization execution cross-checks' -Tag 'ExecutionRuntime' {
     . "$PSScriptRoot/LocalizationFix15bCases.ps1"
     . "$PSScriptRoot/LocalizationFix16Cases.ps1"
     . "$PSScriptRoot/LocalizationNativeBackendCases.ps1"
+    . "$PSScriptRoot/LocalizationAccumulatorAliasCases.ps1"
 
     BeforeAll {
         . "$PSScriptRoot/LocalizationExecutionFixtureSupport.ps1"
         . "$PSScriptRoot/LocalizationNativeBackendCases.ps1"
+        . "$PSScriptRoot/LocalizationAccumulatorAliasCases.ps1"
         . "$PSScriptRoot/LocalizationFix10Cases.ps1"
         . "$PSScriptRoot/LocalizationFix11Cases.ps1"
         . "$PSScriptRoot/LocalizationFix12Cases.ps1"
@@ -5331,6 +5333,40 @@ return loc
         Copy-Item -LiteralPath $merged -Destination $raw
         (& "$scripts/Apply-LocalizationWorkset.ps1" -WorksetPath $fixture.OutputPath @worksetRuntime -PassThru).result | Should -BeExactly passed
         [IO.File]::ReadAllText($merged) | Should -BeExactly $new.Replace('loc_soloplay_mission_options = {', "loc_soloplay_mission_options = {`n		[`"zh-tw`"] = `"任務選項`",")
+        $receipt = @{ WorksetPath=$fixture.OutputPath; NewPath=$raw; MergedPath=$merged; RepositoryRoot=$fixture.RepositoryRoot
+            ExpectedBaseOid=$fixture.BaseOid; ExpectedModRelativePath=$fixture.ModRelativePath }
+        (& "$scripts/Test-LocalizationWorksetReceipt.ps1" @receipt @worksetRuntime -PassThru).result | Should -BeExactly passed
+    }
+
+    # Scenario: OLD and NEW change a constant prelude, so execution runs, and NEW drops the zh-tw of an aliased entry.
+    # Purpose: Execution rows for the alias map to its target unit, and writeback restores only the target table.
+    It 'InterT832R6_ExecutionBackedWorksetMapsTheAliasRowToItsTarget' {
+        $old = (Get-LocalizationAccumulatorAliasSource).Replace("local loc = {",
+            "local version = `"1.0.1`"`nlocal loc = {`n	version_label = { en = `"Version `" .. version, [`"zh-tw`"] = `"版本 `" .. version },")
+        $new = $old.Replace("		[`"zh-tw`"] = `"威力`",`n", '').Replace('"1.0.1"', '"1.0.2"')
+        $worksetRuntime = $runtime.Clone()
+        if ($syntax.ContainsKey('SyntaxCompilerForTest')) { $worksetRuntime.SyntaxCompilerForTest = $syntax.SyntaxCompilerForTest }
+        $fixture = New-ExecutionCoverageFixture $old $new
+        $created = & "$scripts/New-LocalizationWorkset.ps1" @fixture @worksetRuntime -PassThru
+        $created.outcome | Should -BeExactly ready -Because ($created.blockers | ConvertTo-Json -Depth 10 -Compress)
+        $work = Get-Content -LiteralPath $fixture.OutputPath -Raw | ConvertFrom-Json -AsHashtable
+        $work.new.coverage.executionProof.resolvedReasons | Should -Contain 'opaque_expression_prelude_changed: version_label'
+        ($work.units | ForEach-Object key) -join ',' | Should -BeExactly 'version_label,stat_power_output,stat_stamina'
+        $power = @($work.units | Where-Object key -CEQ 'stat_power_output')[0]
+        $power.action | Should -BeExactly RESTORE_OLD_ZH_TW
+        $power.old.executionValues.final['zh-tw'] | Should -BeExactly '威力'
+        $power.new.executionValues.final['en'] | Should -BeExactly 'PWR'
+        $power.new.executionValues.final.ContainsKey('zh-tw') | Should -BeFalse
+        $label = @($work.units | Where-Object key -CEQ 'version_label')[0]
+        $label.reviewStatus = 'approved'
+        $label.suggestedZhTwExpression = '"版本 " .. version'
+        Save-ExecutionCoverageWorkset $work $fixture.OutputPath
+        $merged = Join-Path $fixture.StagingModPath 'Example_localization.lua'
+        $raw = Join-Path (Split-Path -Parent $fixture.OutputPath) 'new.lua'
+        Copy-Item -LiteralPath $merged -Destination $raw
+        (& "$scripts/Apply-LocalizationWorkset.ps1" -WorksetPath $fixture.OutputPath @worksetRuntime -PassThru).result | Should -BeExactly passed
+        # The writer inserts the restored field directly after the target's opening brace; the alias line is unchanged.
+        [IO.File]::ReadAllText($merged) | Should -BeExactly $new.Replace('stat_power_output = {', "stat_power_output = {`n		[`"zh-tw`"] = `"威力`",")
         $receipt = @{ WorksetPath=$fixture.OutputPath; NewPath=$raw; MergedPath=$merged; RepositoryRoot=$fixture.RepositoryRoot
             ExpectedBaseOid=$fixture.BaseOid; ExpectedModRelativePath=$fixture.ModRelativePath }
         (& "$scripts/Test-LocalizationWorksetReceipt.ps1" @receipt @worksetRuntime -PassThru).result | Should -BeExactly passed

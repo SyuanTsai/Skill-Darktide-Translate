@@ -10600,6 +10600,100 @@
     "43d3652aea4f552412e84c2c7c885a613edc1a1806109c415924106f4f2db765/bbf705324ac3a4a31410b9fb2dd0a04a2ed85a471a667efd3b285f454de1df56": {
       "failure": "execution_unsupported_call:mod:localize"
     },
+    "44f2684605a377e709a6b045f08e2260db32121d90941266db95eb03f3bb36dd/9cdf8c87c073dd4da08567406141dc87362027b964ea6d626aff5ddcc2ce28bf": {
+      "data": {
+        "units": {
+          "return/stat_power_output": {
+            "en": "PWR",
+            "ru": "СИЛ",
+            "zh-cn": "威力"
+          },
+          "return/stat_power_output_shield": {
+            "en": "PWR",
+            "ru": "СИЛ",
+            "zh-cn": "威力"
+          },
+          "return/stat_stamina": {
+            "en": "STA",
+            "zh-tw": "體力"
+          },
+          "return/version_label": {
+            "en": "Version 1.0.2",
+            "zh-tw": "版本 1.0.2"
+          }
+        },
+        "globalStrings": {},
+        "constructionUnits": {
+          "return/stat_power_output": {},
+          "return/stat_power_output_shield": {},
+          "return/stat_stamina": {},
+          "return/version_label": {}
+        },
+        "constructionGlobalStrings": {},
+        "calls": [],
+        "symbolCount": 0,
+        "loadedSideloads": [],
+        "generatedKeyWrites": [],
+        "gameSource": {
+          "commit": "synthetic-test-fixture",
+          "files": []
+        }
+      },
+      "sha256": "0d42c8092f294a168ba803fd91aa2d75ce3fb3f5371c84c1cdf98b92c82f4a0c"
+    },
+    "44f2684605a377e709a6b045f08e2260db32121d90941266db95eb03f3bb36dd/e82583b4b945c130bee5f6545a2e6a20f6216a464d87df23b31c3fed8402843b": {
+      "data": {
+        "units": {
+          "return/stat_power_output": {
+            "en": "PWR",
+            "ru": "СИЛ",
+            "zh-cn": "威力"
+          },
+          "return/stat_power_output_shield": {
+            "en": "PWR",
+            "ru": "СИЛ",
+            "zh-cn": "威力"
+          },
+          "return/stat_stamina": {
+            "en": "STA",
+            "zh-tw": "體力"
+          },
+          "return/version_label": {
+            "en": "Version 1.0.2",
+            "zh-tw": "版本 1.0.2"
+          }
+        },
+        "globalStrings": {},
+        "constructionUnits": {
+          "return/stat_power_output": {
+            "en": "PWR"
+          },
+          "return/stat_power_output_shield": {
+            "en": "PWR"
+          },
+          "return/stat_stamina": {
+            "en": "STA",
+            "zh-tw": "體力"
+          },
+          "return/version_label": {
+            "en": "Version 1.0.2",
+            "zh-tw": "版本 1.0.2"
+          }
+        },
+        "constructionGlobalStrings": {},
+        "calls": [],
+        "symbolCount": 0,
+        "loadedSideloads": [],
+        "generatedKeyWrites": [
+          "return/stat_power_output_shield"
+        ],
+        "gameSource": {
+          "commit": "synthetic-test-fixture",
+          "files": []
+        }
+      },
+      "sha256": "7bb8d9a26516d6651ba98c4840b23b5f9740e2b4a1b8072c38fe5100b454eedd"
+    },
     "458e37f9f85379802171520ced29a9a806fc78940bd752af304e42b5345b6483/ddf6e21ae665ed1723908be85141afb67c89d7087677ccf895cc86cccb15198e": {
       "failure": "execution_absent_engine_global:Pad1"
     },
@@ -12966,6 +13060,106 @@
     },
     "5efc7c91692c33dab9196dc9d666c1986988a4077ff725ea9b2e95777ea6ecb5/f9d26908fb9a71be8fc0dca54202c36a8effff4a5b6f0b70e376ad0810ce4737": {
       "failure": "execution_absent_engine_global:Pad1"
+    },
+    "5fa69aaaff028436f48a28868e62e4973f18d1b6675dbf5f26fdd8611319f543/6add198155d80b387eb39faf9882791ce4af714665029943b305db91b615b89b": {
+      "data": {
+        "units": {
+          "return/stat_power_output": {
+            "en": "PWR",
+            "ru": "СИЛ",
+            "zh-cn": "威力",
+            "zh-tw": "威力"
+          },
+          "return/stat_power_output_shield": {
+            "en": "PWR",
+            "ru": "СИЛ",
+            "zh-cn": "威力",
+            "zh-tw": "威力"
+          },
+          "return/stat_stamina": {
+            "en": "STA",
+            "zh-tw": "體力"
+          },
+          "return/version_label": {
+            "en": "Version 1.0.2",
+            "zh-tw": "版本 1.0.2"
+          }
+        },
+        "globalStrings": {},
+        "constructionUnits": {
+          "return/stat_power_output": {},
+          "return/stat_power_output_shield": {},
+          "return/stat_stamina": {},
+          "return/version_label": {}
+        },
+        "constructionGlobalStrings": {},
+        "calls": [],
+        "symbolCount": 0,
+        "loadedSideloads": [],
+        "generatedKeyWrites": [],
+        "gameSource": {
+          "commit": "synthetic-test-fixture",
+          "files": []
+        }
+      },
+      "sha256": "4c60bb38083e68a8271a167e4730a88b2fc77fd7c5ee9088a39c75ed979ccc1b"
+    },
+    "5fa69aaaff028436f48a28868e62e4973f18d1b6675dbf5f26fdd8611319f543/b191c6db78317c2275363b0495c6ed44bdb5a3e24ab6b82c8c0a62a7d9ba9de5": {
+      "data": {
+        "units": {
+          "return/stat_power_output": {
+            "en": "PWR",
+            "ru": "СИЛ",
+            "zh-cn": "威力",
+            "zh-tw": "威力"
+          },
+          "return/stat_power_output_shield": {
+            "en": "PWR",
+            "ru": "СИЛ",
+            "zh-cn": "威力",
+            "zh-tw": "威力"
+          },
+          "return/stat_stamina": {
+            "en": "STA",
+            "zh-tw": "體力"
+          },
+          "return/version_label": {
+            "en": "Version 1.0.2",
+            "zh-tw": "版本 1.0.2"
+          }
+        },
+        "globalStrings": {},
+        "constructionUnits": {
+          "return/stat_power_output": {
+            "en": "PWR",
+            "zh-tw": "威力"
+          },
+          "return/stat_power_output_shield": {
+            "en": "PWR",
+            "zh-tw": "威力"
+          },
+          "return/stat_stamina": {
+            "en": "STA",
+            "zh-tw": "體力"
+          },
+          "return/version_label": {
+            "en": "Version 1.0.2",
+            "zh-tw": "版本 1.0.2"
+          }
+        },
+        "constructionGlobalStrings": {},
+        "calls": [],
+        "symbolCount": 0,
+        "loadedSideloads": [],
+        "generatedKeyWrites": [
+          "return/stat_power_output_shield"
+        ],
+        "gameSource": {
+          "commit": "synthetic-test-fixture",
+          "files": []
+        }
+      },
+      "sha256": "db3166cee7f59d65a7f9bb3ceebed4cd45704dcc1e8687d9cfecf4d0023e3371"
     },
     "5fbf9a22bc59d7f4256d13ed46d9b4a83f6c744cf5912449a0ec77ea12ec2366/4d9d3d2512e622619422708f39bc626b4fc2eb1bb6428e4f9ec6fd6b8a6312a7": {
       "data": {
@@ -18538,6 +18732,106 @@
     },
     "a5722ff07034eed48b43cdc3b54979c1d97ca40534da69ebbab184013b093002/f87dfb567105adc9d7d55547975b0c79af8363bc54cd465a99e0a7108200cc4a": {
       "failure": "execution_unsupported_require:dofile"
+    },
+    "a57c7a5abf2b3c9a7764e66d5d2ce2bd855682cd6e88c5c74d908125fa6949bb/0af4c5b8df7cefd55d85e43c2b3aa76ee47b3e01f196070e147690cf267f0ece": {
+      "data": {
+        "units": {
+          "return/stat_power_output": {
+            "en": "PWR",
+            "ru": "СИЛ",
+            "zh-cn": "威力",
+            "zh-tw": "威力"
+          },
+          "return/stat_power_output_shield": {
+            "en": "PWR",
+            "ru": "СИЛ",
+            "zh-cn": "威力",
+            "zh-tw": "威力"
+          },
+          "return/stat_stamina": {
+            "en": "STA",
+            "zh-tw": "體力"
+          },
+          "return/version_label": {
+            "en": "Version 1.0.1",
+            "zh-tw": "版本 1.0.1"
+          }
+        },
+        "globalStrings": {},
+        "constructionUnits": {
+          "return/stat_power_output": {},
+          "return/stat_power_output_shield": {},
+          "return/stat_stamina": {},
+          "return/version_label": {}
+        },
+        "constructionGlobalStrings": {},
+        "calls": [],
+        "symbolCount": 0,
+        "loadedSideloads": [],
+        "generatedKeyWrites": [],
+        "gameSource": {
+          "commit": "synthetic-test-fixture",
+          "files": []
+        }
+      },
+      "sha256": "0bd6166cd2d7de4f47fad8510317570cecdadd4db6a844847936641a5c11fe1a"
+    },
+    "a57c7a5abf2b3c9a7764e66d5d2ce2bd855682cd6e88c5c74d908125fa6949bb/d70e46ea7c61cad19f8d91fe5ee8c92e31d518f2a1aadcb11231eb371d7ad6a7": {
+      "data": {
+        "units": {
+          "return/stat_power_output": {
+            "en": "PWR",
+            "ru": "СИЛ",
+            "zh-cn": "威力",
+            "zh-tw": "威力"
+          },
+          "return/stat_power_output_shield": {
+            "en": "PWR",
+            "ru": "СИЛ",
+            "zh-cn": "威力",
+            "zh-tw": "威力"
+          },
+          "return/stat_stamina": {
+            "en": "STA",
+            "zh-tw": "體力"
+          },
+          "return/version_label": {
+            "en": "Version 1.0.1",
+            "zh-tw": "版本 1.0.1"
+          }
+        },
+        "globalStrings": {},
+        "constructionUnits": {
+          "return/stat_power_output": {
+            "en": "PWR",
+            "zh-tw": "威力"
+          },
+          "return/stat_power_output_shield": {
+            "en": "PWR",
+            "zh-tw": "威力"
+          },
+          "return/stat_stamina": {
+            "en": "STA",
+            "zh-tw": "體力"
+          },
+          "return/version_label": {
+            "en": "Version 1.0.1",
+            "zh-tw": "版本 1.0.1"
+          }
+        },
+        "constructionGlobalStrings": {},
+        "calls": [],
+        "symbolCount": 0,
+        "loadedSideloads": [],
+        "generatedKeyWrites": [
+          "return/stat_power_output_shield"
+        ],
+        "gameSource": {
+          "commit": "synthetic-test-fixture",
+          "files": []
+        }
+      },
+      "sha256": "89faf2f3d0639d7e0a8a73925cd17684db3d3e016e9be9e7f84ff7ee76260741"
     },
     "a601314ab188bbb8c906e2241159d921fc5c848790913313549f49782691a0fb/3ebd0f5e5831795b70f2e7425aaf7d21d537b3892f54236714b40c15f642438a": {
       "failure": "execution_unbound_global:Application"

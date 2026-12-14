@@ -19,6 +19,28 @@ function Get-ExecutionUnitSection($Unit) {
     'return'
 }
 
+function Add-ExecutionAliasRow($Document, $Alias, $Rows, $Construction, $Located, $GeneratedWrites, [bool] $GameSourceMode) {
+    # The proven accumulator alias shares the target's table, so execution
+    # emits a second row for it. That row is located only through the single
+    # target unit, and must equal the target row both finally and at construction.
+    $aliasKey = 'return/' + [string]$Alias['key']
+    $targetKey = 'return/' + [string]$Alias['targetKey']
+    $targets = @($Document.units | Where-Object {
+        [string]::Equals([string]$_.containerPath, '$') -and [string]::Equals([string]$_.key, [string]$Alias['targetKey'], [StringComparison]::Ordinal)
+    })
+    $constructionEqual = $Construction.ContainsKey($aliasKey) -eq $Construction.ContainsKey($targetKey)
+    if ($constructionEqual -and $Construction.ContainsKey($aliasKey)) {
+        $constructionEqual = Test-LocalizationExecutionGeneratedValueMapEqual $Construction[$targetKey] $Construction[$aliasKey]
+    }
+    $failure = "execution_static_mismatch:$aliasKey"
+    if ($targets.Count -ne 1 -or -not [string]::Equals([string]$targets[0].unitId, [string]$Alias['targetUnitId'], [StringComparison]::Ordinal) -or -not $Located.Contains($targetKey)) { throw $failure }
+    if (-not $Rows.ContainsKey($aliasKey) -or $Located.Contains($aliasKey)) { throw $failure }
+    if ($GameSourceMode -and $GeneratedWrites.Contains($aliasKey)) { throw $failure }
+    if (-not (Test-LocalizationExecutionGeneratedValueMapEqual $Rows[$targetKey] $Rows[$aliasKey])) { throw $failure }
+    if (-not $constructionEqual) { throw $failure }
+    $null = $Located.Add($aliasKey)
+}
+
 function Get-ExecutionRows($Document, $Run) {
     $rows = [Collections.Generic.Dictionary[string,object]]::new([StringComparer]::Ordinal)
     foreach ($section in @($Run.output.units, $Run.output.globalStrings)) {
@@ -113,6 +135,9 @@ function Get-ExecutionRows($Document, $Run) {
         }
         $byId.Add($unit.unitId, $row)
         $constructionById.Add($unit.unitId, $comparisonRow)
+    }
+    if ($Document -is [Collections.IDictionary] -and $Document.Contains('accumulatorAlias') -and $null -ne $Document['accumulatorAlias']) {
+        Add-ExecutionAliasRow $Document $Document.accumulatorAlias $rows $construction $located $generatedWrites $gameSourceMode
     }
     $generated = [Collections.Generic.Dictionary[string,object]]::new([StringComparer]::Ordinal)
     foreach ($key in $rows.Keys) {
