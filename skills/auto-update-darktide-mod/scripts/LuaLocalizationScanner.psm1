@@ -2961,6 +2961,61 @@ function Test-LuaNativeBackendLocalizationSource {
     catch { $false }
 }
 
+# The tokenizer reports keywords as identifiers; an alias key may not be one.
+$script:luaAliasKeywords = [Collections.Generic.HashSet[string]]::new([string[]]@('and', 'break', 'do', 'else', 'elseif', 'end',
+    'false', 'for', 'function', 'goto', 'if', 'in', 'local', 'nil', 'not', 'or', 'repeat', 'return', 'then', 'true', 'until', 'while'),
+    [StringComparer]::Ordinal)
+
+function Test-LuaAccumulatorAliasTarget {
+    param($Context, [string] $Key)
+    # The target is exactly one unblocked literal language table of the initial table, without nested units.
+    $targets = @($Context.units | Where-Object {
+        [string]::Equals($_.containerPath, '$') -and [string]::Equals($_.key, $Key, [StringComparison]::Ordinal)
+    })
+    $targets.Count -eq 1 -and -not $targets[0].blockedReason -and $null -ne $targets[0].tableOpenByte -and
+        -not $Context.descendantsByRoot.ContainsKey($Key)
+}
+
+function Test-LuaAccumulatorAliasKeyFresh {
+    param($Context, [string] $Key)
+    # The alias may not overwrite or extend any key path already present in the table.
+    $path = Join-LuaContainerPath '$' $Key
+    foreach ($known in $Context.keyPaths) {
+        if ([string]::Equals($known, $path, [StringComparison]::Ordinal) -or
+            $known.StartsWith($path + '.', [StringComparison]::Ordinal) -or
+            $known.StartsWith($path + '[', [StringComparison]::Ordinal)) { return $false }
+    }
+    foreach ($unit in $Context.units) {
+        if ([string]::Equals($unit.key, $Key, [StringComparison]::Ordinal) -and
+            ([string]::Equals($unit.containerPath, '$') -or [string]::Equals($unit.containerPath, '$generated'))) { return $false }
+    }
+    $true
+}
+
+function Get-LuaAccumulatorAlias {
+    param($Context, [int[]] $References, [int] $Declaration, [int] $ReturnIndex)
+    # The only accepted alias: one top-level `acc.NEW = acc.OLD` between the
+    # literal accumulator table and the outer return. The accumulator has no
+    # other reference, OLD is a single literal language table of that initial
+    # table, and NEW is a fresh key. NEW then shares OLD's table: it is not a
+    # unit of its own, and only OLD's table is ever written back.
+    $tokens = $Context.tokens
+    # Exactly the declaration, both alias sides and the return. This also
+    # excludes a deferred table assignment, and places the alias after the
+    # initial table: a reference inside the table is not a top-level statement.
+    if ($References.Count -ne 4) { return }
+    $alias = $References[1]
+    if ($References[0] -ne $Declaration -or $References[2] -ne ($alias + 4) -or $References[3] -ne ($ReturnIndex + 1)) { return }
+    if (-not $Context.layout.depths.ContainsKey($alias) -or $Context.layout.depths[$alias] -ne 0 -or @('local', '.', ':', ',', '=').Contains($tokens[$alias - 1].text)) { return }
+    if (-not [string]::Equals($tokens[$alias + 1].text, '.') -or $tokens[$alias + 2].type -cne 'identifier' -or -not [string]::Equals($tokens[$alias + 3].text, '=') -or -not [string]::Equals($tokens[$alias + 5].text, '.') -or $tokens[$alias + 6].type -cne 'identifier' -or $script:luaAliasKeywords.Contains($tokens[$alias + 2].text) -or $script:luaAliasKeywords.Contains($tokens[$alias + 6].text)) { return }
+    if (-not (Test-LuaTableStatementBoundary $tokens ($alias + 6))) { return }
+    $newKey = [string]$tokens[$alias + 2].text
+    $oldKey = [string]$tokens[$alias + 6].text
+    if (-not (Test-LuaAccumulatorAliasTarget $Context $oldKey)) { return }
+    if (-not (Test-LuaAccumulatorAliasKeyFresh $Context $newKey)) { return }
+    [pscustomobject]@{ start = $alias; end = $alias + 6; key = $newKey; targetKey = $oldKey }
+}
+
 function Add-LuaAccumulatorUnits {
     param($Context)
     $tokens = $Context.tokens
@@ -3016,7 +3071,14 @@ function Add-LuaAccumulatorUnits {
     $Context.provenStatements[$declaration - 1] = if ($initial -eq $declaration) { $initialClose } else { $declaration }
     if ($initial -ne $declaration) { $Context.provenStatements[$initial] = $initialClose }
     $Context.provenStatements[$last - 1] = $last
-    $native = Get-LuaNativeBackendLocalization $Context $accumulator ($last - 1)
+    $alias = Get-LuaAccumulatorAlias $Context $accumulatorReferences $declaration ($last - 1)
+    if ($null -ne $alias) {
+        $Context.provenStatements[$alias.start] = $alias.end
+        $Context.keyPaths.Add((Join-LuaContainerPath '$' $alias.key))
+        $Context.accumulatorAlias = $alias
+        $accumulatorReferences = @($accumulatorReferences | Where-Object { $_ -ne $alias.start -and $_ -ne ($alias.start + 4) })
+    }
+    $native =Get-LuaNativeBackendLocalization $Context $accumulator ($last - 1)
     if ($null -ne $native -and $native.start -gt $initialClose) {
         $Context.provenStatements[$native.start] = $native.end
         $null = Read-LuaTable -Text $Context.text -Tokens $tokens -OpenIndex $native.open -ContainerPath $script:luaNativeBackendContainer -AssignedKey $null `
@@ -3762,6 +3824,7 @@ function Get-LuaLocalizationDocument {
             getModPreludes = [Collections.Generic.List[string]]::new()
             provenStatements = [Collections.Generic.Dictionary[int, int]]::new()
             firstUnprovenStatement = $null
+            accumulatorAlias = $null
         }
         Add-LuaAccumulatorUnits $context
         $documentReasons = [Collections.Generic.List[string]]::new()
@@ -3908,6 +3971,16 @@ function Get-LuaLocalizationDocument {
         if ($context.sidecarPath) {
             $document.zhTwSidecarPath = $context.sidecarPath.path
             $document.zhTwSidecarLocaleBindingProven = $context.sidecarPath.localeBindingProven
+        }
+        if ($null -ne $context.accumulatorAlias) {
+            # Execution emits NEW's row from OLD's shared table; coverage maps it to this unit.
+            $target = @($document.units | Where-Object {
+                [string]::Equals($_.containerPath, '$') -and [string]::Equals($_.key, $context.accumulatorAlias.targetKey, [StringComparison]::Ordinal)
+            })
+            if ($target.Count -ne 1) { throw 'accumulator alias target is not a single unit' }
+            $document.accumulatorAlias = [ordered]@{
+                key = $context.accumulatorAlias.key; targetKey = $context.accumulatorAlias.targetKey; targetUnitId = $target[0].unitId
+            }
         }
         if ($context.gameLocalizedPassthroughPrefixes.Count -gt 0) {
             $document.gameLocalizedPassthroughPrefixes = @($context.gameLocalizedPassthroughPrefixes)
