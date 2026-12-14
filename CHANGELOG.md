@@ -5,6 +5,8 @@
 
 ## Unreleased
 
+- SYP-832 accepts the Another Scoreboard (Nexus 1203) enemy registry loop, and only that MOD: each `specials`/`elites` entry of the sideloaded `AnotherScoreboard_enemies.lua` becomes a unit located in its literal `name` table, New/Apply/Receipt bind that second file, writeback touches only the `name` tables' `zh-tw` fields, and controlled execution binds the sideload and requires each label row to equal its name table.
+
 - SYP-832 accepts one top-level accumulator alias `acc.NEW = acc.OLD` (Quick Look Card): the alias adds no unit, writeback edits only the target's literal table, and controlled execution maps the alias row to the target unit only when it equals the target row.
 
 - SYP-832 accepts the exact native backend localization registration used by Solo Play: its literal native table becomes `backend` units that are written back in place, and controlled execution models `Managers.localization` only for that proven shape and checks the recorded backend strings against those units.

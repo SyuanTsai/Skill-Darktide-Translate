@@ -10600,6 +10600,249 @@
     "43d3652aea4f552412e84c2c7c885a613edc1a1806109c415924106f4f2db765/bbf705324ac3a4a31410b9fb2dd0a04a2ed85a471a667efd3b285f454de1df56": {
       "failure": "execution_unsupported_call:mod:localize"
     },
+    "449450772e230a9f6239b9c53e9e486d09c8a0e4015a14f4fcc9811efaace33e/21fc1b4f70ee6450911c34709afceffa731b69097de2df28242348326a6d89d8": {
+      "data": {
+        "units": {
+          "return/player_bot": {
+            "en": "Bot",
+            "zh-cn": "机器人",
+            "zh-tw": "電腦隊友"
+          },
+          "return/player_title": {
+            "en": "BOTS",
+            "zh-tw": "玩家"
+          },
+          "return/row_elite_rager": {
+            "en": "Ragers",
+            "zh-cn": "狂暴者",
+            "zh-tw": "狂暴者"
+          },
+          "return/row_special_pox_hound": {
+            "en": "Pox Hounds",
+            "zh-cn": "瘟疫猎犬",
+            "zh-tw": "瘟疫獵犬"
+          },
+          "return/row_special_spewer": {
+            "en": "Poxwalker Spewers",
+            "zh-tw": "瘟疫行屍噴吐者"
+          }
+        },
+        "globalStrings": {},
+        "constructionUnits": {
+          "return/player_bot": {},
+          "return/player_title": {},
+          "return/row_elite_rager": {},
+          "return/row_special_pox_hound": {},
+          "return/row_special_spewer": {}
+        },
+        "constructionGlobalStrings": {},
+        "calls": [
+          "get_mod(AnotherScoreboard)",
+          "mod:io_dofile(AnotherScoreboard/scripts/mods/AnotherScoreboard/AnotherScoreboard_enemies)"
+        ],
+        "symbolCount": 0,
+        "loadedSideloads": [
+          "AnotherScoreboard/scripts/mods/AnotherScoreboard/AnotherScoreboard_enemies"
+        ],
+        "generatedKeyWrites": [],
+        "gameSource": {
+          "commit": "synthetic-test-fixture",
+          "files": []
+        }
+      },
+      "sha256": "4868c5ff310167c79476b4b83b7d6d7947038ee16c44aa2f1b689135542571c2"
+    },
+    "449450772e230a9f6239b9c53e9e486d09c8a0e4015a14f4fcc9811efaace33e/228da3095121be6d8fe5d2524a9f5ad097898919bc26894a0744132dfdd54a81": {
+      "data": {
+        "units": {
+          "return/player_bot": {
+            "en": "Bot",
+            "zh-cn": "机器人",
+            "zh-tw": "電腦隊友"
+          },
+          "return/player_title": {
+            "en": "BOTS",
+            "zh-tw": "玩家"
+          },
+          "return/row_elite_rager": {
+            "en": "Ragers",
+            "zh-cn": "狂暴者",
+            "zh-tw": "狂暴者"
+          },
+          "return/row_special_pox_hound": {
+            "en": "Pox Hounds",
+            "zh-cn": "瘟疫猎犬",
+            "zh-tw": "瘟疫獵犬"
+          },
+          "return/row_special_spewer": {
+            "en": "Poxwalker Spewers"
+          }
+        },
+        "globalStrings": {},
+        "constructionUnits": {
+          "return/player_bot": {
+            "en": "Bot",
+            "zh-tw": "電腦隊友"
+          },
+          "return/player_title": {
+            "en": "BOTS",
+            "zh-tw": "玩家"
+          },
+          "return/row_elite_rager": {
+            "en": "Ragers",
+            "zh-tw": "狂暴者"
+          },
+          "return/row_special_pox_hound": {
+            "en": "Pox Hounds",
+            "zh-tw": "瘟疫獵犬"
+          },
+          "return/row_special_spewer": {
+            "en": "Poxwalker Spewers"
+          }
+        },
+        "constructionGlobalStrings": {},
+        "calls": [
+          "get_mod(AnotherScoreboard)",
+          "mod:io_dofile(AnotherScoreboard/scripts/mods/AnotherScoreboard/AnotherScoreboard_enemies)"
+        ],
+        "symbolCount": 0,
+        "loadedSideloads": [
+          "AnotherScoreboard/scripts/mods/AnotherScoreboard/AnotherScoreboard_enemies"
+        ],
+        "generatedKeyWrites": [
+          "return/row_elite_rager",
+          "return/row_special_pox_hound",
+          "return/row_special_spewer"
+        ],
+        "gameSource": {
+          "commit": "synthetic-test-fixture",
+          "files": []
+        }
+      },
+      "sha256": "2c325cfa41124a59f5c53de21efc05f23a8963eb15d4adc25e4f8651d0a5ab5b"
+    },
+    "449450772e230a9f6239b9c53e9e486d09c8a0e4015a14f4fcc9811efaace33e/2c30524704685cc146edfa6fda4c9b355dfbe42402b02e1cd7d07792ca0529a7": {
+      "data": {
+        "units": {
+          "return/player_bot": {
+            "en": "Bot",
+            "zh-cn": "机器人",
+            "zh-tw": "電腦隊友"
+          },
+          "return/player_title": {
+            "en": "BOTS",
+            "zh-tw": "玩家"
+          },
+          "return/row_elite_rager": {
+            "en": "Ragers",
+            "zh-cn": "狂暴者",
+            "zh-tw": "狂暴者"
+          },
+          "return/row_special_pox_hound": {
+            "en": "Pox Hounds",
+            "zh-cn": "瘟疫猎犬",
+            "zh-tw": "瘟疫獵犬"
+          },
+          "return/row_special_spewer": {
+            "en": "Poxwalker Spewers"
+          }
+        },
+        "globalStrings": {},
+        "constructionUnits": {
+          "return/player_bot": {},
+          "return/player_title": {},
+          "return/row_elite_rager": {},
+          "return/row_special_pox_hound": {},
+          "return/row_special_spewer": {}
+        },
+        "constructionGlobalStrings": {},
+        "calls": [
+          "get_mod(AnotherScoreboard)",
+          "mod:io_dofile(AnotherScoreboard/scripts/mods/AnotherScoreboard/AnotherScoreboard_enemies)"
+        ],
+        "symbolCount": 0,
+        "loadedSideloads": [
+          "AnotherScoreboard/scripts/mods/AnotherScoreboard/AnotherScoreboard_enemies"
+        ],
+        "generatedKeyWrites": [],
+        "gameSource": {
+          "commit": "synthetic-test-fixture",
+          "files": []
+        }
+      },
+      "sha256": "38181406d8b050e3bb1eaca3492cc527699075c259f3c8dd4823deb225a8c912"
+    },
+    "449450772e230a9f6239b9c53e9e486d09c8a0e4015a14f4fcc9811efaace33e/c5390338b0a2e2bef7c0440cfd23ab7d4360230f911a6aafc6c81f6635114c38": {
+      "data": {
+        "units": {
+          "return/player_bot": {
+            "en": "Bot",
+            "zh-cn": "机器人",
+            "zh-tw": "電腦隊友"
+          },
+          "return/player_title": {
+            "en": "BOTS",
+            "zh-tw": "玩家"
+          },
+          "return/row_elite_rager": {
+            "en": "Ragers",
+            "zh-cn": "狂暴者",
+            "zh-tw": "狂暴者"
+          },
+          "return/row_special_pox_hound": {
+            "en": "Pox Hounds",
+            "zh-cn": "瘟疫猎犬",
+            "zh-tw": "瘟疫獵犬"
+          },
+          "return/row_special_spewer": {
+            "en": "Poxwalker Spewers",
+            "zh-tw": "瘟疫行屍噴吐者"
+          }
+        },
+        "globalStrings": {},
+        "constructionUnits": {
+          "return/player_bot": {
+            "en": "Bot",
+            "zh-tw": "電腦隊友"
+          },
+          "return/player_title": {
+            "en": "BOTS",
+            "zh-tw": "玩家"
+          },
+          "return/row_elite_rager": {
+            "en": "Ragers",
+            "zh-tw": "狂暴者"
+          },
+          "return/row_special_pox_hound": {
+            "en": "Pox Hounds",
+            "zh-tw": "瘟疫獵犬"
+          },
+          "return/row_special_spewer": {
+            "en": "Poxwalker Spewers",
+            "zh-tw": "瘟疫行屍噴吐者"
+          }
+        },
+        "constructionGlobalStrings": {},
+        "calls": [
+          "get_mod(AnotherScoreboard)",
+          "mod:io_dofile(AnotherScoreboard/scripts/mods/AnotherScoreboard/AnotherScoreboard_enemies)"
+        ],
+        "symbolCount": 0,
+        "loadedSideloads": [
+          "AnotherScoreboard/scripts/mods/AnotherScoreboard/AnotherScoreboard_enemies"
+        ],
+        "generatedKeyWrites": [
+          "return/row_elite_rager",
+          "return/row_special_pox_hound",
+          "return/row_special_spewer"
+        ],
+        "gameSource": {
+          "commit": "synthetic-test-fixture",
+          "files": []
+        }
+      },
+      "sha256": "e9f317685333cfb2e8cf5b52255024fd6a2da5718bd8e77db8ea0f9a1c357f05"
+    },
     "44f2684605a377e709a6b045f08e2260db32121d90941266db95eb03f3bb36dd/9cdf8c87c073dd4da08567406141dc87362027b964ea6d626aff5ddcc2ce28bf": {
       "data": {
         "units": {
@@ -13556,6 +13799,129 @@
     },
     "6647b64eef04c8dd45f290d6361d444449985569f937839a90c4a5e488c609b2/43ae39c8fb645f8f0f8b93666acd9d22c97dc56e16da3c5be871f5026a5fc542": {
       "failure": "execution_absent_engine_global:Pad1"
+    },
+    "671c9af9b3168105efb5f4ea084c9c7d262feef9f7a95654b508402ce35c16c8/9d9b45cc4409afb08b01b72bccad46c427d61a0b49cfa6ff17264e661039557a": {
+      "data": {
+        "units": {
+          "return/player_bot": {
+            "en": "Bot",
+            "zh-cn": "机器人",
+            "zh-tw": "電腦隊友"
+          },
+          "return/player_title": {
+            "en": "BOT",
+            "zh-tw": "玩家"
+          },
+          "return/row_elite_rager": {
+            "en": "Ragers",
+            "zh-cn": "狂暴者",
+            "zh-tw": "狂暴者"
+          },
+          "return/row_special_pox_hound": {
+            "en": "Pox Hounds",
+            "zh-cn": "瘟疫猎犬",
+            "zh-tw": "瘟疫獵犬"
+          },
+          "return/row_special_spewer": {
+            "en": "Poxwalker Spewers",
+            "zh-tw": "瘟疫行屍噴吐者"
+          }
+        },
+        "globalStrings": {},
+        "constructionUnits": {
+          "return/player_bot": {},
+          "return/player_title": {},
+          "return/row_elite_rager": {},
+          "return/row_special_pox_hound": {},
+          "return/row_special_spewer": {}
+        },
+        "constructionGlobalStrings": {},
+        "calls": [
+          "get_mod(AnotherScoreboard)",
+          "mod:io_dofile(AnotherScoreboard/scripts/mods/AnotherScoreboard/AnotherScoreboard_enemies)"
+        ],
+        "symbolCount": 0,
+        "loadedSideloads": [
+          "AnotherScoreboard/scripts/mods/AnotherScoreboard/AnotherScoreboard_enemies"
+        ],
+        "generatedKeyWrites": [],
+        "gameSource": {
+          "commit": "synthetic-test-fixture",
+          "files": []
+        }
+      },
+      "sha256": "32f40aab2bd41d6e578deab491072fab7fa255ebebfcf4b44cfc1b1f07a5cafd"
+    },
+    "671c9af9b3168105efb5f4ea084c9c7d262feef9f7a95654b508402ce35c16c8/bf7c3cbb4b6d03f7e6466c0474b3a0d9714b1a2fe0a73e4a025f938c3a7e9f83": {
+      "data": {
+        "units": {
+          "return/player_bot": {
+            "en": "Bot",
+            "zh-cn": "机器人",
+            "zh-tw": "電腦隊友"
+          },
+          "return/player_title": {
+            "en": "BOT",
+            "zh-tw": "玩家"
+          },
+          "return/row_elite_rager": {
+            "en": "Ragers",
+            "zh-cn": "狂暴者",
+            "zh-tw": "狂暴者"
+          },
+          "return/row_special_pox_hound": {
+            "en": "Pox Hounds",
+            "zh-cn": "瘟疫猎犬",
+            "zh-tw": "瘟疫獵犬"
+          },
+          "return/row_special_spewer": {
+            "en": "Poxwalker Spewers",
+            "zh-tw": "瘟疫行屍噴吐者"
+          }
+        },
+        "globalStrings": {},
+        "constructionUnits": {
+          "return/player_bot": {
+            "en": "Bot",
+            "zh-tw": "電腦隊友"
+          },
+          "return/player_title": {
+            "en": "BOT",
+            "zh-tw": "玩家"
+          },
+          "return/row_elite_rager": {
+            "en": "Ragers",
+            "zh-tw": "狂暴者"
+          },
+          "return/row_special_pox_hound": {
+            "en": "Pox Hounds",
+            "zh-tw": "瘟疫獵犬"
+          },
+          "return/row_special_spewer": {
+            "en": "Poxwalker Spewers",
+            "zh-tw": "瘟疫行屍噴吐者"
+          }
+        },
+        "constructionGlobalStrings": {},
+        "calls": [
+          "get_mod(AnotherScoreboard)",
+          "mod:io_dofile(AnotherScoreboard/scripts/mods/AnotherScoreboard/AnotherScoreboard_enemies)"
+        ],
+        "symbolCount": 0,
+        "loadedSideloads": [
+          "AnotherScoreboard/scripts/mods/AnotherScoreboard/AnotherScoreboard_enemies"
+        ],
+        "generatedKeyWrites": [
+          "return/row_elite_rager",
+          "return/row_special_pox_hound",
+          "return/row_special_spewer"
+        ],
+        "gameSource": {
+          "commit": "synthetic-test-fixture",
+          "files": []
+        }
+      },
+      "sha256": "45a8168d0079ddda757cfc509771e564000739413903355662fdba9f37927eaf"
     },
     "67212349a60e4ac993d4f6adb61c0b364711936471c4b8a9d1dd20e22d06b73d/e7597c357c5ee47d3fd74b3421c56eb9090e4d62f0752f91f9679f5dec3b3d63": {
       "failure": "execution_unsupported_value:return/entry.en"
