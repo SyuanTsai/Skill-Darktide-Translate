@@ -261,6 +261,51 @@ return {
         { & (Join-Path $scriptRoot 'Test-LocalizationWorksetReceipt.ps1') @receipt -PassThru } | Should -Throw
     }
 
+    # Scenario: Only the registry has edits, and Apply stopped after its pending receipt but before writing the registry.
+    # Purpose: The unchanged localization file does not count as written; New and Apply resume and finish both files.
+    It 'InterT832R7_ResumesARegistryOnlyApplyInterruptedBeforeTheRegistryWrite' {
+        $main = Get-LocalizationEnemyRegistryMainSource
+        $old = Get-LocalizationEnemyRegistrySource
+        $new = Get-LocalizationEnemyRegistrySource -WithoutSpewerZhTw
+        $fixture = New-RegistryWorksetFixture $main $old $main $new
+        $newMainPath = Join-Path $fixture.StagingModPath "$registryInner/AnotherScoreboard_localization.lua"
+        $newRegistryPath = Join-Path $fixture.StagingModPath "$registryInner/AnotherScoreboard_enemies.lua"
+        $rawMainPath = Join-Path (Split-Path -Parent $fixture.OutputPath) 'new.lua'
+        Copy-Item -LiteralPath $newMainPath -Destination $rawMainPath
+        $registryInput = [IO.File]::ReadAllBytes($newRegistryPath)
+
+        $created = & (Join-Path $scriptRoot 'New-LocalizationWorkset.ps1') @fixture -SourceId registry -PassThru
+        $created.status | Should -BeExactly 'ready' -Because ($created.blockers | ConvertTo-Json -Depth 10 -Compress)
+        $applied = & (Join-Path $scriptRoot 'Apply-LocalizationWorkset.ps1') -WorksetPath $fixture.OutputPath -PassThru
+        $applied.result | Should -BeExactly 'passed'
+        $registryOutput = [IO.File]::ReadAllBytes($newRegistryPath)
+        $workset = Get-Content -LiteralPath $fixture.OutputPath -Raw | ConvertFrom-Json -AsHashtable
+        $workset.apply.inputSha256 | Should -BeExactly $workset.apply.outputSha256
+        @($workset.apply.enemyRegistry.edits).Count | Should -BeGreaterThan 0
+
+        # Rewind to the pending receipt with the registry still at its input bytes.
+        $workset.status = 'applying'
+        $workset.apply.status = 'pending'
+        $workset | ConvertTo-Json -Depth 40 | Set-Content -LiteralPath $fixture.OutputPath
+        $pending = Get-Content -LiteralPath $fixture.OutputPath -Raw
+        [IO.File]::WriteAllBytes($newRegistryPath, $registryInput)
+
+        (& (Join-Path $scriptRoot 'New-LocalizationWorkset.ps1') @fixture -SourceId registry -PassThru).status | Should -BeExactly 'applying'
+        $resumed = & (Join-Path $scriptRoot 'Apply-LocalizationWorkset.ps1') -WorksetPath $fixture.OutputPath -PassThru
+        $resumed.result | Should -BeExactly 'passed'
+        $resumed.idempotent | Should -BeFalse
+        [Convert]::ToHexString([IO.File]::ReadAllBytes($newRegistryPath)) | Should -BeExactly ([Convert]::ToHexString($registryOutput))
+        $receipt = @{ WorksetPath = $fixture.OutputPath; NewPath = $rawMainPath; MergedPath = $newMainPath
+            RepositoryRoot = $fixture.RepositoryRoot; ExpectedBaseOid = $fixture.BaseOid; ExpectedModRelativePath = $fixture.ModRelativePath }
+        (& (Join-Path $scriptRoot 'Test-LocalizationWorksetReceipt.ps1') @receipt -PassThru).result | Should -BeExactly 'passed'
+
+        # An applied receipt with the registry still at its input bytes stays rejected.
+        Set-Content -LiteralPath $fixture.OutputPath -Value $pending.Replace('"status": "pending"', '"status": "applied"').Replace('"status": "applying"', '"status": "applied"') -NoNewline
+        [IO.File]::WriteAllBytes($newRegistryPath, $registryInput)
+        { & (Join-Path $scriptRoot 'Apply-LocalizationWorkset.ps1') -WorksetPath $fixture.OutputPath -PassThru } | Should -Throw
+        { & (Join-Path $scriptRoot 'New-LocalizationWorkset.ps1') @fixture -SourceId registry -PassThru } | Should -Throw '*enemy registry output changed*'
+    }
+
     # Scenario: NEW removes a translated registry entry, renames its label, or makes its name table non-literal.
     # Purpose: OLD zh-tw survival blocks; nothing is silently dropped and Apply refuses the workset.
     It 'InterT832R7_BlocksSilentLossOfRegistryZhTw: <Name>' -ForEach @(

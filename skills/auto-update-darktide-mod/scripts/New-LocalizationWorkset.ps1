@@ -421,11 +421,17 @@ if ($existingWorkset -and @('applying', 'applied').Contains([string]$existingWor
         $registrySha = Get-Sha256Bytes $existingRegistryBytes
         if (-not [string]::Equals((Get-Sha256Bytes $proofNewRegistryBytes), [string]$existingWorkset.new.enemyRegistry.sha256) -or
             $null -eq $registryReceipt -or -not @([string]$registryReceipt.inputSha256, [string]$registryReceipt.outputSha256).Contains($registrySha) -or
-            (([string]::Equals([string]$existingWorkset.status, 'applied') -or [string]::Equals($existingNewSha, [string]$existingWorkset.apply.outputSha256)) -and
+            (([string]::Equals([string]$existingWorkset.status, 'applied') -or
+                ([string]::Equals($existingNewSha, [string]$existingWorkset.apply.outputSha256) -and
+                    -not [string]::Equals([string]$existingWorkset.apply.inputSha256, [string]$existingWorkset.apply.outputSha256))) -and
                 -not [string]::Equals($registrySha, [string]$registryReceipt.outputSha256))) {
             throw 'Existing applying or applied enemy registry output changed.'
         }
     }
+    # A main file without edits is at its output hash before the registry is written:
+    # the existing output exists only once every bound file is at its output hash.
+    $existingHasOutput = [string]::Equals($existingNewSha, [string]$existingWorkset.apply.outputSha256) -and
+        ($null -eq $existingRegistryBytes -or [string]::Equals((Get-Sha256Bytes $existingRegistryBytes), [string]$existingWorkset.apply.enemyRegistry.outputSha256))
     if ($existingWorkset.new.Contains('coverage')) {
         $proofOldBytes = Get-LocalizationGitBlobBytes -WorkingDirectory $repository -Object ($resolvedBaseOid + ':' + $existingWorkset.old.path) -HeartbeatAction $HeartbeatAction
         $proofNewBytes = [Convert]::FromBase64String($existingWorkset.new.coverageInputBase64)
@@ -439,7 +445,7 @@ if ($existingWorkset -and @('applying', 'applied').Contains([string]$existingWor
         Assert-LocalizationExecutionGeneratedWorkset $existingWorkset $proofOld $proofNew
         Assert-LocalizationSourceCoverage $existingWorkset.old.coverage $proofOld 'OLD' -DynamicList $dynamicList
         Assert-LocalizationSourceCoverage $existingWorkset.new.coverage $proofNew 'NEW' $proofOld -DynamicList $dynamicList
-        $hasOutput = [string]::Equals($existingNewSha, [string]$existingWorkset.apply.outputSha256)
+        $hasOutput = $existingHasOutput
         if ($hasOutput) {
             Assert-LocalizationExecutionOutput $proofOld $proofNew $proofOutput $existingNewBytes $dynamicList $LuaJitPath $LuaJitReceiptPath -GameSourceRoot $GameSourceRoot -Workset $existingWorkset
         }
@@ -492,8 +498,8 @@ if ($existingWorkset -and @('applying', 'applied').Contains([string]$existingWor
     if ($existingWorkset.new.Contains('zhTwSidecar')) {
         $proofNew.units = @($proofNew.units | Where-Object { -not $_['conditionalZhTwSidecar'] })
     }
-    $outputCheck = if ([string]::Equals($existingNewSha, [string]$existingWorkset.apply.outputSha256)) { @{ OutputBytes = $existingNewBytes } } else { @{} }
-    if ($null -ne $existingRegistryBytes -and [string]::Equals((Get-Sha256Bytes $existingRegistryBytes), [string]$existingWorkset.apply.enemyRegistry.outputSha256)) {
+    $outputCheck = if ($existingHasOutput) { @{ OutputBytes = $existingNewBytes } } else { @{} }
+    if ($existingHasOutput -and $null -ne $existingRegistryBytes) {
         $outputCheck.EnemyRegistryOutputBytes = $existingRegistryBytes
     }
     try {

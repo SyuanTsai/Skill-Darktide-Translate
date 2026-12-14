@@ -366,12 +366,16 @@ if ($hasApplyReceipt) {
     }
     $alreadyWritten = [string]::Equals($currentSha, [string]$workset.apply.outputSha256)
     if ($null -ne $registryPath) {
-        # The registry is written before the main file, so a written main file implies a written registry.
+        # The registry is written before the main file, so a main file written with edits implies a
+        # written registry. A main file without edits is at its output hash before either write.
         $registryReceipt = $workset.apply['enemyRegistry']
+        $mainHasEdits = -not [string]::Equals([string]$workset.apply.inputSha256, [string]$workset.apply.outputSha256)
         if ($null -eq $registryReceipt -or -not @([string]$registryReceipt.inputSha256, [string]$registryReceipt.outputSha256).Contains($registryCurrentSha) -or
-            ($alreadyWritten -and -not [string]::Equals($registryCurrentSha, [string]$registryReceipt.outputSha256))) {
+            ($alreadyWritten -and $mainHasEdits -and -not [string]::Equals($registryCurrentSha, [string]$registryReceipt.outputSha256))) {
             throw 'Workset NEW enemy registry SHA-256 differs from both sides of its pending apply receipt.'
         }
+        # The apply is complete only when both files are at their output hashes.
+        if (-not [string]::Equals($registryCurrentSha, [string]$registryReceipt.outputSha256)) { $alreadyWritten = $false }
     }
     if ($alreadyWritten) {
         if ($currentBytes.LongLength -ne [int64]$workset.apply.outputSize) {
