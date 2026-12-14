@@ -5,6 +5,8 @@
 
 ## Unreleased
 
+- SYP-832 accepts the VFX Swapper (Nexus 678) upstream mood loop that places exactly `["zh-cn"] = "禁用" .. label,` between `en` and the private `zh-tw` field: the zh-cn field is proven by the loop shape and never written, and every other zh-cn spelling or position still blocks.
+
 - SYP-832 accepts the Another Scoreboard (Nexus 1203) enemy registry loop, and only that MOD: each `specials`/`elites` entry of the sideloaded `AnotherScoreboard_enemies.lua` becomes a unit located in its literal `name` table, New/Apply/Receipt bind that second file, writeback touches only the `name` tables' `zh-tw` fields, and controlled execution binds the sideload and requires each label row to equal its name table.
 
 - SYP-832 accepts one top-level accumulator alias `acc.NEW = acc.OLD` (Quick Look Card): the alias adds no unit, writeback edits only the target's literal table, and controlled execution maps the alias row to the target unit only when it equals the target row.

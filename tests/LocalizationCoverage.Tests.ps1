@@ -1655,6 +1655,64 @@ Describe 'Localization source coverage and OLD zh-tw survival' {
         }
     }
 
+    # SYP-832 R5: VFX Swapper 678 places a fixed zh-cn field between en and zh-tw.
+    $script:moodZhCnEnglish = 'en = "Disable " .. label,'
+    $script:moodZhCnField = '["zh-cn"] = "禁用" .. label,'
+    foreach ($testCase in @(
+        @{ TrailingComma = $true }
+        @{ TrailingComma = $false }
+    )) {
+        $testCaseNumber++
+        It "InterT832R5_${testCaseNumber}_RestoresMoodNameWithUpstreamZhCnField: trailing comma $($testCase.TrailingComma)" -ForEach @($testCase) {
+            $lua = [IO.File]::ReadAllText((Join-Path $fixtures 'vfx_swapper.localized.lua'))
+            $lua = $lua.Replace($moodZhCnEnglish, "$moodZhCnEnglish`n        $moodZhCnField")
+            if (-not $TrailingComma) { $lua = $lua.Replace('or label),', 'or label)') }
+            $new = $lua.Replace('"被擊倒"', '"倒下"')
+            $f = New-CoverageFixture $lua $new
+            Add-MoodEvidence $f
+            $files = Assert-ReadyCoverageRoundTrip $f 1
+            $output = [IO.File]::ReadAllText($files.path)
+            # Only the OLD name literal is restored; the zh-cn field is never written.
+            $output | Should -BeExactly $new.Replace('"倒下"', '"被擊倒"')
+            $w = Get-Content $f.OutputPath -Raw | ConvertFrom-Json -AsHashtable
+            $moods = @($w.units | Where-Object key -CLike 'hide_mood_vfx_*')
+            $moods.Count | Should -Be 2
+            $moods[0].new.sourceExpression.constantValue | Should -BeExactly 'Disable knocked down'
+            $moods[0].new.zhTwExpression.constantValue | Should -BeExactly '停用 倒下'
+            @($w.new.zhTwSurvival | Where-Object { $_.key -clike 'hide_mood_vfx_*' -and $_.reason -ceq 'preserve_old_zh_tw' }).Count | Should -Be 2
+            Assert-RehashedCoverageOutputBlocked $f $files ($output.Replace('"被擊倒"', '"偽造"')) 'unchanged source lost its original translation'
+        }
+    }
+
+    foreach ($testCase in @(
+        @{ Case='different zh-cn text'; Field='["zh-cn"] = "关闭" .. label,' }
+        @{ Case='zh-cn without label'; Field='["zh-cn"] = "禁用",' }
+        @{ Case='zh-cn reads the zh-tw names'; Field='["zh-cn"] = "禁用" .. (mood_names_zh_tw[mood_type] or label),' }
+        @{ Case='zh-cn under another key'; Field='["zh-hk"] = "禁用" .. label,' }
+        @{ Case='zh-cn as a name key'; Field='zh_cn = "禁用" .. label,' }
+        @{ Case='duplicated zh-cn field'; Field='["zh-cn"] = "禁用" .. label, ["zh-cn"] = "禁用" .. label,' }
+        @{ Case='zh-cn after zh-tw'; Field='' }
+        @{ Case='zh-cn before en'; Field='' }
+    )) {
+        $testCaseNumber++
+        It "InterT832R5_${testCaseNumber}_BlocksUnprovenZhCnMoodField: $($testCase.Case)" -ForEach @($testCase) {
+            $lua = [IO.File]::ReadAllText((Join-Path $fixtures 'vfx_swapper.localized.lua'))
+            $zhTw = '["zh-tw"] = "停用 " .. (mood_names_zh_tw[mood_type] or label),'
+            $new = switch ($Case) {
+                'zh-cn after zh-tw' { $lua.Replace($zhTw, "$zhTw $moodZhCnField") }
+                'zh-cn before en' { $lua.Replace($moodZhCnEnglish, "$moodZhCnField $moodZhCnEnglish") }
+                default { $lua.Replace($moodZhCnEnglish, "$moodZhCnEnglish $Field") }
+            }
+            $new | Should -Not -BeExactly $lua
+            $f = New-CoverageFixture $lua $new
+            Add-MoodEvidence $f
+            $result = & (Join-Path $scripts 'New-LocalizationWorkset.ps1') @f -PassThru
+            $result.status | Should -BeExactly 'blocked'
+            $result.reason | Should -BeLike '*dynamic_mood_loop_unproven*'
+            Assert-CoverageConsumersBlocked $f 'dynamic_mood_loop_unproven'
+        }
+    }
+
     foreach ($testCase in @(
         @{ Case='missing'; Lua=''; Reason='dynamic_list_source_missing' }
         @{ Case='computed list'; Lua='return { mood_types = get_moods() }'; Reason='dynamic_list_source_unproven' }
