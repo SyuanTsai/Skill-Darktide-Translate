@@ -2782,9 +2782,20 @@ end
     }
     $englishField = 'en = "Disable " .. label,'
     $zhTwField = '["zh-tw"] = "停用 " .. (mood_names_zh_tw[mood_type] or label)'
-    $localized = $loop.Replace($englishField, "$englishField $zhTwField")
-    if (-not (Test-LuaExactTokens $tokens $start $end $localized) -and
-        -not (Test-LuaExactTokens $tokens $start $end ($localized.Replace($zhTwField, "$zhTwField,")))) { return }
+    # Upstream may place exactly this simplified Chinese field between en and zh-tw.
+    $zhCnField = '["zh-cn"] = "禁用" .. label,'
+    $hasZhCn = $false
+    $matched = $false
+    foreach ($middle in @('', $zhCnField)) {
+        $localized = $loop.Replace($englishField, (@($englishField, $middle, $zhTwField) -join ' '))
+        if ((Test-LuaExactTokens $tokens $start $end $localized) -or
+            (Test-LuaExactTokens $tokens $start $end ($localized.Replace($zhTwField, "$zhTwField,")))) {
+            $matched = $true
+            $hasZhCn = $middle.Length -gt 0
+            break
+        }
+    }
+    if (-not $matched) { return }
     $mapLookup = @($Context.references['mood_names_zh_tw'] | Where-Object { $_ -gt $start -and $_ -lt $end })
     if ($mapLookup.Count -ne 1) { return }
     $table = Get-LuaLiteralLocalTable $Context $mapLookup[0] ([Collections.Generic.HashSet[int]]::new())
@@ -2801,6 +2812,8 @@ end
     [pscustomobject]@{
         start = $start; end = $end; prefix = $prefix; localized = $true; fields = $fields
         zhTwFieldIndex = $mapLookup[0] - 7
+        # `["zh-cn"] = "禁用" .. label ,` is eight tokens directly before the zh-tw field.
+        zhCnFieldIndex = if ($hasZhCn) { $mapLookup[0] - 15 } else { $null }
     }
 }
 
@@ -2819,7 +2832,7 @@ function Add-LuaMoodUnits {
     $tokens = $Context.tokens
     # The loop shape proves these two fields. The writable zh-tw literal is
     # separately located in the lookup table and has one consumer per key.
-    $enIndex = $Loop.zhTwFieldIndex - 6
+    $enIndex = if ($null -ne $Loop.zhCnFieldIndex) { $Loop.zhCnFieldIndex - 6 } else { $Loop.zhTwFieldIndex - 6 }
     $null = $Context.provenLanguageFields.Add($Loop.zhTwFieldIndex + 1)
     foreach ($field in $Loop.fields.Values) {
         $index = $field.fieldStartIndex
