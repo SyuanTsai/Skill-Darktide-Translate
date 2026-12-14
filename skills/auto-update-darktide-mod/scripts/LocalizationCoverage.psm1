@@ -101,6 +101,21 @@ function Get-ExecutionRows($Document, $Run) {
             ($null -ne $constructionRow -and $constructionRow.ContainsKey('zh-tw') -and $constructionRow['zh-tw'] -is [Collections.IDictionary])
         $comparisonRow = if ($gameSourceMode -or $symbolicZhTw) { $constructionRow } else { $row }
         if ($gameSourceMode -and $generatedWrites.Contains($key)) { throw "execution_unit_without_static_location:$key" }
+        if ($unit.Contains('sideloadPath')) {
+            # Enemy registry rows come from all-literal name tables: the final and
+            # construction rows both carry exactly the static en and zh-tw literals.
+            foreach ($registryRow in @($row, $constructionRow)) {
+                if ($null -eq $registryRow) { throw "execution_static_mismatch:$key" }
+                foreach ($language in @('en', 'zh-tw')) {
+                    $expression = if ($language -ceq 'en') { $unit.sourceExpression } else { $unit.zhTwExpression }
+                    $literal = if ($null -ne $expression) { Get-LuaExecutionLiteral ([string]$expression.raw) } else { $null }
+                    if ($registryRow.ContainsKey($language) -ne ($null -ne $literal) -or
+                        ($null -ne $literal -and -not (Test-LocalizationExecutionValueEqual $literal $registryRow[$language]))) {
+                        throw "execution_static_mismatch:$key"
+                    }
+                }
+            }
+        }
         foreach ($language in @('en','zh-tw')) {
             $staticRow = if ($language -ceq 'en' -and -not $gameSourceMode) { $row } else { $comparisonRow }
             $expression = if ($language -ceq 'en') { $unit.sourceExpression } else { $unit.zhTwExpression }
@@ -399,7 +414,7 @@ function Set-LocalizationExecutionPair {
         $doc = if ($side -ceq 'old') { $Old } else { $New }
         $bytes = if ($side -ceq 'old') { ,$OldBytes } else { ,$NewBytes }
         $coverage = if ($side -ceq 'old') { $oldCoverage } else { $newCoverage }
-        $run = Invoke-LuaLocalizationExecution -Bytes $bytes -LuaJitPath $LuaJitPath -LuaJitReceiptPath $LuaJitReceiptPath -GameSourceRoot $GameSourceRoot
+        $run = Invoke-LuaLocalizationExecution -Bytes $bytes -Sideloads (Get-LuaEnemyRegistrySideloads $doc) -LuaJitPath $LuaJitPath -LuaJitReceiptPath $LuaJitReceiptPath -GameSourceRoot $GameSourceRoot
         if (-not $run.succeeded) {
             $errorRecord = $run.blockers[0]
             $doc.executionFailure = $errorRecord.code
@@ -478,7 +493,7 @@ function Assert-LocalizationExecutionOutput {
     param($Old, $New, $Output, [byte[]] $Bytes, $DynamicList, [string] $LuaJitPath, [string] $LuaJitReceiptPath,
         [string] $GameSourceRoot, [Collections.IDictionary] $Workset)
     if (-not $New.Contains('executionProof')) { return }
-    $run = Invoke-LuaLocalizationExecution -Bytes $Bytes -LuaJitPath $LuaJitPath -LuaJitReceiptPath $LuaJitReceiptPath -GameSourceRoot $GameSourceRoot
+    $run = Invoke-LuaLocalizationExecution -Bytes $Bytes -Sideloads (Get-LuaEnemyRegistrySideloads $Output) -LuaJitPath $LuaJitPath -LuaJitReceiptPath $LuaJitReceiptPath -GameSourceRoot $GameSourceRoot
     if (-not $run.succeeded) { throw ('execution_survival_failed:' + $run.blockers[0].code + ':' + $run.blockers[0].key) }
     if ($run.symbolObservation) { throw ('execution_survival_failed:execution_symbol_observation_unsupported:' + $run.symbolObservation) }
     try { $rows = Get-ExecutionRows $Output $run }
@@ -752,6 +767,11 @@ function Get-LocalizationSourceCoverage {
         $paths = [Collections.Generic.HashSet[string]]::new([string[]]$Document.sourceInventory.keyPaths, [StringComparer]::Ordinal)
         foreach ($unit in $PreviousDocument.units) {
             $path = $unit.containerPath + '.' + $unit.key
+            # A removed enemy registry entry is never an accepted deletion.
+            if ($unit.Contains('sideloadPath') -and -not $ids.Contains($unit.unitId)) {
+                $reasons.Add('enemy_registry_unit_removed: ' + $unit.key)
+                continue
+            }
             if (-not $ids.Contains($unit.unitId) -and $paths.Contains($path)) {
                 $reasons.Add('localization_key_no_longer_unit: ' + $path)
             }
@@ -833,7 +853,8 @@ function Get-LocalizationZhTwSurvival {
         if ($null -eq $old.zhTwExpression) { continue }
         $new = if ($newById.ContainsKey($old.unitId)) { $newById[$old.unitId] }
         $reason = if ($null -eq $new) {
-                if ($paths.Contains($old.containerPath + '.' + $old.key)) { 'localization_key_no_longer_unit' }
+                if ($old.Contains('sideloadPath')) { 'enemy_registry_unit_removed' }
+                elseif ($paths.Contains($old.containerPath + '.' + $old.key)) { 'localization_key_no_longer_unit' }
                 elseif ($null -ne $NewCoverage -and $NewCoverage.version -eq 2 -and $NewCoverage['keyPathsProven'] -eq $true -and
                     $NewCoverage.Contains('keyPaths') -and $NewCoverage.blockedReasons.Count -eq 0) { 'deleted_in_new_source' }
                 else { 'new_key_set_unproven' }
@@ -876,6 +897,7 @@ function Assert-LocalizationZhTwSurvival {
     foreach ($entry in $actual) {
         if ([string]::Equals($entry.reason, 'new_key_set_unproven')) { throw 'OLD zh-tw survival BLOCKED: NEW key set unproven.' }
         if ([string]::Equals($entry.reason, 'localization_key_no_longer_unit')) { throw "OLD zh-tw survival BLOCKED: localization_key_no_longer_unit: $($entry.key)" }
+        if ([string]::Equals($entry.reason, 'enemy_registry_unit_removed')) { throw "OLD zh-tw survival BLOCKED: enemy_registry_unit_removed: $($entry.key)" }
         if ([string]::Equals($entry.reason, 'deleted_in_new_source')) { continue }
         $output = if ($outputs.ContainsKey($entry.unitId)) { $outputs[$entry.unitId] }
         if ($null -eq $output -or $output.blockedReason -or $null -eq $output.zhTwExpression) {

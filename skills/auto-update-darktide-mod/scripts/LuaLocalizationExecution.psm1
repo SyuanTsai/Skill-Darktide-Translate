@@ -456,6 +456,7 @@ function Invoke-LuaLocalizationExecution {
         $main = $utf8.GetString($Bytes)
         if ($main.StartsWith([char]0xfeff)) { $main = $main.Substring(1) }
         $selfMod = Get-LuaExecutionSelfModIdentity $main
+        if ($null -eq $selfMod) { $selfMod = Get-LuaEnemyRegistrySelfModIdentity -Text $main }
         if ($null -eq $selfMod) { $selfMod = '-' }
         # The localization manager model is bound only for the exact native backend shape.
         # Each modeled language is executed separately; all other output must agree.

@@ -25,6 +25,30 @@ A named accumulator file may contain exactly one alias statement, `<acc>.<NEW> =
 
 The alias shares `<OLD>`'s table, so it adds no unit: translations for `<NEW>` come from `<OLD>`, writeback edits only `<OLD>`'s literal table, and the alias line stays byte-identical. The document records `accumulatorAlias` (`key`, `targetKey`, `targetUnitId`), and `$.<NEW>` stays in the key paths, so an OLD translated `<NEW>` entry that becomes an alias is blocked as `localization_key_no_longer_unit` instead of being treated as a deletion. When controlled execution runs, the driver emits rows for both keys. The `return/<NEW>` row is located only through the single target unit, and its final and construction values must equal the `return/<OLD>` rows; a missing, different or generated-write alias row fails as `execution_static_mismatch`, and without a proven alias the row has no static location.
 
+## Another Scoreboard enemy registry
+
+One MOD, Another Scoreboard (Nexus 1203), builds part of its localization from a sideloaded enemy registry. Only that exact shape is accepted. The localization file must start with exactly `local mod = get_mod("AnotherScoreboard")` and `local enemies = mod:io_dofile("AnotherScoreboard/scripts/mods/AnotherScoreboard/AnotherScoreboard_enemies")`, directly followed by `local localization = { ... }`. The literal table must be directly followed by exactly this loop, matched token for token, and then by `return localization`:
+
+```lua
+for _, category in ipairs({ "specials", "elites" }) do
+	for _, enemy in ipairs(enemies[category]) do
+		localization[enemy.label] = {
+			en = enemy.name.en,
+			["zh-cn"] = enemy.name["zh-cn"],
+			["zh-tw"] = enemy.name["zh-tw"],
+		}
+	end
+end
+```
+
+`mod`, `get_mod`, `enemies`, `_`, `category`, `enemy` and `ipairs` must have exactly their expected binding references, all inside the prelude and the loop; `ipairs` and `get_mod` must be unshadowed; and the accumulator may be referenced only by its declaration, the loop write and the return. Any other MOD name, sideload path, category list, loop body, extra statement, or reference leaves the loop as `accumulator_statement_unproven`.
+
+The proven loop reads its units from the registry file `scripts/mods/AnotherScoreboard/AnotherScoreboard_enemies.lua` in the same MOD folder; the workset loads it only when the MOD folder is `AnotherScoreboard`, from the base tree for OLD and from staging for NEW. Without it the document is blocked as `enemy_registry_source_unavailable`. The registry must pass the LuaJIT syntax check, use uniform newlines, and be exactly `return { ... }` built only from literal strings, unsigned numbers, booleans and nested tables, with unique keys. `specials` and `elites` must hold positional entry tables; each entry must have a literal identifier `label`, unique across both categories and not used by any key of the localization table, and a `name` table of literal strings keyed only by `en`, `zh-cn` and `zh-tw`, with `en` present. Other categories such as `lesser` stay out. Any violation is `enemy_registry_unproven`.
+
+Each label becomes a `$` unit whose expressions and table offsets are located in the registry's `name` table and which records `sideloadPath`. The workset records `old.enemyRegistry` and `new.enemyRegistry` (path, hashes, raw NEW bytes) in its immutable contract. Apply writes only `zh-tw` fields of those `name` tables, as literal strings, records the registry edits under `apply.enemyRegistry`, writes the registry before the localization file, and leaves every other byte of both files unchanged; the receipt verifier checks both files. An OLD registry unit missing from NEW is blocked as `enemy_registry_unit_removed`, never accepted as a deletion.
+
+When controlled execution runs, the host binds `get_mod("AnotherScoreboard")` to the executing MOD and supplies the registry as the only sideload, only for this exact shape. Each `return/<label>` row is located through its registry unit, and both its final and construction rows must carry exactly the unit's literal `en` and `zh-tw` values; anything else fails as `execution_static_mismatch`, and without the registry proof the label rows have no static location.
+
 ## Controlled LuaJIT execution evidence
 
 The workset attempts execution when OLD or raw NEW coverage reports one of

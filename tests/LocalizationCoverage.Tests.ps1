@@ -3007,11 +3007,13 @@ Describe 'Localization execution cross-checks' -Tag 'ExecutionRuntime' {
     . "$PSScriptRoot/LocalizationFix16Cases.ps1"
     . "$PSScriptRoot/LocalizationNativeBackendCases.ps1"
     . "$PSScriptRoot/LocalizationAccumulatorAliasCases.ps1"
+    . "$PSScriptRoot/LocalizationEnemyRegistryCases.ps1"
 
     BeforeAll {
         . "$PSScriptRoot/LocalizationExecutionFixtureSupport.ps1"
         . "$PSScriptRoot/LocalizationNativeBackendCases.ps1"
         . "$PSScriptRoot/LocalizationAccumulatorAliasCases.ps1"
+        . "$PSScriptRoot/LocalizationEnemyRegistryCases.ps1"
         . "$PSScriptRoot/LocalizationFix10Cases.ps1"
         . "$PSScriptRoot/LocalizationFix11Cases.ps1"
         . "$PSScriptRoot/LocalizationFix12Cases.ps1"
@@ -5367,6 +5369,67 @@ return loc
         (& "$scripts/Apply-LocalizationWorkset.ps1" -WorksetPath $fixture.OutputPath @worksetRuntime -PassThru).result | Should -BeExactly passed
         # The writer inserts the restored field directly after the target's opening brace; the alias line is unchanged.
         [IO.File]::ReadAllText($merged) | Should -BeExactly $new.Replace('stat_power_output = {', "stat_power_output = {`n		[`"zh-tw`"] = `"威力`",")
+        $receipt = @{ WorksetPath=$fixture.OutputPath; NewPath=$raw; MergedPath=$merged; RepositoryRoot=$fixture.RepositoryRoot
+            ExpectedBaseOid=$fixture.BaseOid; ExpectedModRelativePath=$fixture.ModRelativePath }
+        (& "$scripts/Test-LocalizationWorksetReceipt.ps1" @receipt @worksetRuntime -PassThru).result | Should -BeExactly passed
+    }
+
+    # Scenario: OLD and NEW change an opaque call, so execution runs with the sideloaded enemy registry, and NEW drops a registry zh-tw.
+    # Purpose: Execution rows for each label map to its registry unit, and writeback restores only the registry name table.
+    It 'InterT832R7_ExecutionBackedWorksetRestoresRegistryTranslation' {
+        $entry = '	player_title = { en = string.upper("bot"), ["zh-tw"] = "玩家" },'
+        $base = Get-LocalizationEnemyRegistryMainSource
+        $oldMain = $base.Replace("local localization = {", "local localization = {`n$entry")
+        $newMain = $oldMain.Replace('string.upper("bot")', 'string.upper("bots")')
+        $newRegistry = Get-LocalizationEnemyRegistrySource -WithoutSpewerZhTw
+        $root = Join-Path $TestDrive ([guid]::NewGuid().ToString('N'))
+        Copy-Item -LiteralPath $executionTranslationRepositoryTemplate -Destination $root -Recurse -Force
+        $inner = 'scripts/mods/AnotherScoreboard'
+        $oldDirectory = Join-Path $root "mods/AnotherScoreboard/$inner"
+        $null = [IO.Directory]::CreateDirectory($oldDirectory)
+        [IO.File]::WriteAllText((Join-Path $oldDirectory 'AnotherScoreboard_localization.lua'), $oldMain)
+        [IO.File]::WriteAllText((Join-Path $oldDirectory 'AnotherScoreboard_enemies.lua'), (Get-LocalizationEnemyRegistrySource))
+        & git -C $root add -- mods
+        & git -C $root commit --quiet -m fixture
+        $LASTEXITCODE | Should -Be 0
+        $run = Join-Path $root 'runs/review'
+        $stage = Join-Path $run 'staging/localization-workset-input/AnotherScoreboard'
+        $stageDirectory = Join-Path $stage $inner
+        $null = [IO.Directory]::CreateDirectory($stageDirectory)
+        $null = [IO.Directory]::CreateDirectory((Join-Path $run 'review-artifacts'))
+        $merged = Join-Path $stageDirectory 'AnotherScoreboard_localization.lua'
+        $registry = Join-Path $stageDirectory 'AnotherScoreboard_enemies.lua'
+        [IO.File]::WriteAllText($merged, $newMain)
+        [IO.File]::WriteAllText($registry, $newRegistry)
+        $fixture = @{
+            RepositoryRoot = $root; BaseOid = (& git -C $root rev-parse HEAD).Trim()
+            ModRelativePath = 'mods/AnotherScoreboard'; StagingModPath = $stage; SourceId = 'coverage'
+            OutputPath = Join-Path $run 'review-artifacts/localization-workset.json'
+        }
+        $worksetRuntime = $runtime.Clone()
+        if ($syntax.ContainsKey('SyntaxCompilerForTest')) { $worksetRuntime.SyntaxCompilerForTest = $syntax.SyntaxCompilerForTest }
+        $created = & "$scripts/New-LocalizationWorkset.ps1" @fixture @worksetRuntime -PassThru
+        $created.outcome | Should -BeExactly ready -Because ($created.blockers | ConvertTo-Json -Depth 10 -Compress)
+        $work = Get-Content -LiteralPath $fixture.OutputPath -Raw | ConvertFrom-Json -AsHashtable
+        $work.new.coverage.executionProof.resolvedReasons | Should -Contain 'opaque_call_sequence_changed'
+        ($work.units | ForEach-Object key) -join ',' | Should -BeExactly 'player_title,player_bot,row_special_pox_hound,row_special_spewer,row_elite_rager'
+        $spewer = @($work.units | Where-Object key -CEQ 'row_special_spewer')[0]
+        $spewer.new.sideloadPath | Should -BeExactly 'AnotherScoreboard/scripts/mods/AnotherScoreboard/AnotherScoreboard_enemies'
+        $spewer.action | Should -BeExactly RESTORE_OLD_ZH_TW
+        $spewer.old.executionValues.final['zh-tw'] | Should -BeExactly '瘟疫行屍噴吐者'
+        $spewer.new.executionValues.final['en'] | Should -BeExactly 'Poxwalker Spewers'
+        $spewer.new.executionValues.final.ContainsKey('zh-tw') | Should -BeFalse
+        @($work.units | Where-Object key -CEQ 'row_elite_rager')[0].new.executionValues.final['zh-tw'] | Should -BeExactly '狂暴者'
+        $title = @($work.units | Where-Object key -CEQ 'player_title')[0]
+        $title.action | Should -BeExactly AI_REQUIRED
+        $title.reviewStatus = 'preserved'
+        Save-ExecutionCoverageWorkset $work $fixture.OutputPath
+        $raw = Join-Path (Split-Path -Parent $fixture.OutputPath) 'new.lua'
+        Copy-Item -LiteralPath $merged -Destination $raw
+        (& "$scripts/Apply-LocalizationWorkset.ps1" -WorksetPath $fixture.OutputPath @worksetRuntime -PassThru).result | Should -BeExactly passed
+        [IO.File]::ReadAllText($merged) | Should -BeExactly $newMain
+        [IO.File]::ReadAllText($registry) | Should -BeExactly $newRegistry.Replace("name = {`n				en = `"Poxwalker Spewers`",",
+            "name = {`n				[`"zh-tw`"] = `"瘟疫行屍噴吐者`",`n				en = `"Poxwalker Spewers`",")
         $receipt = @{ WorksetPath=$fixture.OutputPath; NewPath=$raw; MergedPath=$merged; RepositoryRoot=$fixture.RepositoryRoot
             ExpectedBaseOid=$fixture.BaseOid; ExpectedModRelativePath=$fixture.ModRelativePath }
         (& "$scripts/Test-LocalizationWorksetReceipt.ps1" @receipt @worksetRuntime -PassThru).result | Should -BeExactly passed
