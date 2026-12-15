@@ -3991,6 +3991,134 @@ function Invoke-ApprovedSpans {
     $result
 }
 
+function Get-PublishedLocalizationRegistryAllowList {
+    # Published localization registry allow-list. Adding an entry (another MOD or file) requires its own
+    # Jira issue plus counter-example tests for the runner and the Candidate Gate; Pester pins the count to 1.
+    @(
+        [ordered]@{ worksetKey = 'enemyRegistry'; modDirectory = 'AnotherScoreboard'; relativeToMod = 'scripts/mods/AnotherScoreboard/AnotherScoreboard_enemies.lua' }
+    )
+}
+
+function Get-LocalizationWorksetPublishedRegistry {
+    param(
+        [Parameter(Mandatory)][Collections.IDictionary] $State,
+        [Parameter(Mandatory)][Collections.IDictionary] $Workset,
+        [Parameter(Mandatory)][string] $StagingModRoot,
+        [switch] $RequireApplyReceipt
+    )
+    # C2/C3 publish the main localization file and, beside it, only the allow-listed
+    # Another Scoreboard enemy registry. Any other NEW evidence key fails closed.
+    $allowedNewKeys = @('root', 'path', 'sha256', 'size', 'bom', 'newline', 'coverage', 'coverageInputBase64', 'zhTwSurvival', 'zhTwSidecar', 'enemyRegistry')
+    if ($Workset.new -isnot [Collections.IDictionary] -or $Workset.old -isnot [Collections.IDictionary]) {
+        throw 'Localization workset generation is blocked: workset_file_evidence_malformed'
+    }
+    $unknownKeys = @($Workset.new.Keys | Where-Object { [string]$_ -cnotin $allowedNewKeys })
+    if ($unknownKeys.Count -ne 0) {
+        throw ('Localization workset generation is blocked: unsupported_published_file: {0}' -f ((@($unknownKeys | ForEach-Object { [string]$_ }) | Sort-Object) -join ', '))
+    }
+    $applyRegistry = if ($Workset.Contains('apply') -and $Workset.apply -is [Collections.IDictionary] -and $Workset.apply.Contains('enemyRegistry')) { $Workset.apply.enemyRegistry } else { $null }
+    if (-not $Workset.new.Contains('enemyRegistry')) {
+        if ($Workset.old.Contains('enemyRegistry') -or $null -ne $applyRegistry) {
+            throw 'Localization workset generation is blocked: enemy_registry_publication_mismatch'
+        }
+        return $null
+    }
+    $registry = $Workset.new.enemyRegistry
+    $registryKeys = @('bom', 'coverageInputBase64', 'newline', 'path', 'sha256', 'size')
+    if ($registry -isnot [Collections.IDictionary] -or
+        -not [string]::Equals((@($registry.Keys | ForEach-Object { [string]$_ }) | Sort-Object -CaseSensitive) -join ',', ($registryKeys -join ','), [StringComparison]::Ordinal) -or
+        [string]$registry.sha256 -cnotmatch '\A[0-9a-f]{64}\z' -or [string]::IsNullOrWhiteSpace([string]$registry.path)) {
+        throw 'Localization workset generation is blocked: enemy_registry_publication_mismatch'
+    }
+    $allowList = @(Get-PublishedLocalizationRegistryAllowList)
+    if ($allowList.Count -ne 1 -or -not [string]::Equals([string]$allowList[0].worksetKey, 'enemyRegistry', [StringComparison]::Ordinal)) {
+        throw 'Localization workset generation is blocked: published_registry_allow_list_changed'
+    }
+    $allowedRelativeToMod = [string]$allowList[0].relativeToMod
+    $stagedRegistry = [IO.Path]::GetFullPath([string]$registry.path)
+    $registryRelativeToMod = [IO.Path]::GetRelativePath([IO.Path]::GetFullPath($StagingModRoot), $stagedRegistry).Replace('\', '/')
+    if (-not [string]::Equals($registryRelativeToMod, $allowedRelativeToMod, [StringComparison]::Ordinal)) {
+        throw 'Localization workset generation is blocked: enemy_registry_path_not_allowlisted'
+    }
+    $relative = ([string]$State.modRelativePath).TrimEnd('/') + '/' + $allowedRelativeToMod
+    $mainRelativeToMod = [IO.Path]::GetRelativePath([IO.Path]::GetFullPath($StagingModRoot), [IO.Path]::GetFullPath([string]$Workset.new.path)).Replace('\', '/')
+    if ([string]::Equals($mainRelativeToMod, $allowedRelativeToMod, [StringComparison]::OrdinalIgnoreCase)) {
+        throw 'Localization workset generation is blocked: enemy_registry_path_not_allowlisted'
+    }
+    if ($Workset.old.Contains('enemyRegistry') -and
+        ($Workset.old.enemyRegistry -isnot [Collections.IDictionary] -or
+            -not [string]::Equals([string]$Workset.old.enemyRegistry.path, $relative, [StringComparison]::Ordinal))) {
+        throw 'Localization workset generation is blocked: enemy_registry_publication_mismatch'
+    }
+    if ($RequireApplyReceipt) {
+        if ($applyRegistry -isnot [Collections.IDictionary] -or
+            -not [string]::Equals([string]$applyRegistry.inputSha256, [string]$registry.sha256, [StringComparison]::Ordinal) -or
+            [string]$applyRegistry.outputSha256 -cnotmatch '\A[0-9a-f]{64}\z' -or
+            -not $applyRegistry.Contains('outputSize') -or [int64]$applyRegistry.outputSize -lt 0 -or -not $applyRegistry.Contains('edits')) {
+            throw 'Localization workset generation is blocked: enemy_registry_apply_receipt_missing'
+        }
+    }
+    [ordered]@{
+        stagedPath = $stagedRegistry
+        relativePath = $relative
+        sha256 = [string]$registry.sha256
+        applyReceipt = $applyRegistry
+    }
+}
+
+function New-LocalizationWorksetFileRecord {
+    param(
+        [Parameter(Mandatory)][Collections.IDictionary] $State,
+        [Parameter(Mandatory)][ValidateSet('main', 'enemy-registry')][string] $Role,
+        [Parameter(Mandatory)][string] $RelativePath,
+        [Parameter(Mandatory)][string] $WorktreeFile,
+        [Parameter(Mandatory)][byte[]] $RawBytes,
+        [Parameter(Mandatory)][byte[]] $MergedRawBytes,
+        [AllowNull()][string] $OldRepositoryPath,
+        [Parameter(Mandatory)][string] $WorksetPath,
+        [Parameter(Mandatory)][string] $WorksetSha256,
+        [Parameter(Mandatory)][int] $UnitCount,
+        [Parameter(Mandatory)][int] $EditCount,
+        [switch] $RawAlreadyFrozen
+    )
+    $safeId = (Get-Sha256Bytes -Bytes ([Text.Encoding]::UTF8.GetBytes($RelativePath))).Substring(0, 16)
+    $artifactDirectory = Join-Path (Join-Path ([string]$State.artifactsRoot) 'localization') $safeId
+    $rawBlobOid = (Invoke-Git -WorkingDirectory $State.worktreePath -Arguments @('-c', 'core.autocrlf=true', 'hash-object', '-w', "--path=$RelativePath", '--', $WorktreeFile)).output.Trim()
+    $indexedBytes = Get-GitBlobBytes -WorkingDirectory $State.worktreePath -Object $rawBlobOid
+    if (-not [string]::Equals((Get-Sha256Bytes -Bytes (Read-FileBytesWithHeartbeat -Path $WorktreeFile)), (Get-Sha256Bytes -Bytes $RawBytes))) {
+        throw 'Raw worktree localization changed while its indexed evidence was recorded.'
+    }
+    # Freeze the verified merged bytes first, then index the frozen artifact under the target path.
+    $mergedArtifact = Join-Path $artifactDirectory 'merged.lua'
+    Write-ByteFile -Path $mergedArtifact -Bytes $MergedRawBytes
+    $mergedBlobOid = (Invoke-Git -WorkingDirectory $State.worktreePath -Arguments @('-c', 'core.autocrlf=true', 'hash-object', '-w', "--path=$RelativePath", '--', $mergedArtifact)).output.Trim()
+    $mergedIndexedBytes = Get-GitBlobBytes -WorkingDirectory $State.worktreePath -Object $mergedBlobOid
+    if (-not [string]::Equals((Get-FileSha256 -Path $mergedArtifact), (Get-Sha256Bytes -Bytes $MergedRawBytes))) {
+        throw 'Merged localization artifact changed while its indexed evidence was recorded.'
+    }
+    if (-not [string]::IsNullOrWhiteSpace($OldRepositoryPath)) {
+        $oldObject = ('{0}:{1}' -f ([string]($State.baseOid)), $OldRepositoryPath)
+        Write-ByteFile -Path (Join-Path $artifactDirectory 'old.lua') -Bytes (Get-GitBlobBytes -WorkingDirectory $State.worktreePath -Object $oldObject)
+    }
+    if (-not $RawAlreadyFrozen) { Write-ByteFile -Path (Join-Path $artifactDirectory 'new.lua') -Bytes $RawBytes }
+    Write-ByteFile -Path (Join-Path $artifactDirectory 'indexed.lua') -Bytes $indexedBytes
+    Write-ByteFile -Path (Join-Path $artifactDirectory 'merged-indexed.lua') -Bytes $mergedIndexedBytes
+    [ordered]@{
+        role = $Role
+        relativePath = $RelativePath
+        safeId = $safeId
+        rawSha256 = Get-Sha256Bytes -Bytes $RawBytes
+        indexedSha256 = Get-Sha256Bytes -Bytes $indexedBytes
+        mergedRawSha256 = Get-Sha256Bytes -Bytes $MergedRawBytes
+        mergedSha256 = Get-Sha256Bytes -Bytes $mergedIndexedBytes
+        artifactDirectory = $artifactDirectory
+        decisionsSha256 = $WorksetSha256
+        worksetPath = $WorksetPath
+        worksetUnitCount = $UnitCount
+        worksetEditCount = $EditCount
+    }
+}
+
 function Invoke-LocalizationWorkset {
     param([Collections.IDictionary] $State, [string] $TerminologyRequestPath)
     $terminologyPath = if ($TerminologyRequestPath) {
@@ -4069,10 +4197,8 @@ function Invoke-LocalizationWorkset {
     if ([string]::Equals($generation.status, 'blocked')) { throw ('Localization workset generation is blocked: {0}' -f ([string]($generation.reason))) }
     $null = Assert-NoReparsePath -Path $worksetPath -Root ([string]$State.repositoryRoot) -Label 'Localization workset'
     $workset = Get-Content -LiteralPath $worksetPath -Raw | ConvertFrom-Json -AsHashtable
-    # C2/C3 publish only the main localization file, so a registry-backed workset fails closed here.
-    if ($workset.new -is [System.Collections.IDictionary] -and $workset.new.Contains('enemyRegistry')) {
-        throw 'Localization workset generation is blocked: enemy_registry_publication_unsupported'
-    }
+    # C2/C3 publish the main file plus only the allow-listed enemy registry; anything else fails closed before AI review or Apply.
+    $publishedRegistry = Get-LocalizationWorksetPublishedRegistry -State $State -Workset $workset -StagingModRoot $stagingModRoot
     $pending = @($workset.units | Where-Object {
         [string]::Equals($_.action, 'AI_REQUIRED') -and -not [string]::Equals($_.reviewStatus, 'approved') -and
         -not ([string]::Equals($_.reviewStatus, 'preserved') -and $null -eq $_.suggestedZhTwExpression)
@@ -4098,6 +4224,15 @@ function Invoke-LocalizationWorkset {
     $worktreeFile = Assert-NoReparsePath -Path $worktreeFile -Root ([string]$State.worktreePath) -Label 'Raw worktree localization input'
     $rawBytes = Read-FileBytesWithHeartbeat -Path $worktreeFile
     if (-not [string]::Equals((Get-Sha256Bytes -Bytes $rawBytes), [string]$workset.new.sha256)) { throw 'Raw worktree localization differs from the workset NEW input.' }
+    $registryWorktreeFile = $null
+    $registryRawBytes = $null
+    if ($null -ne $publishedRegistry) {
+        # C2 stages the raw worktree registry, so it must be exactly the workset NEW registry input.
+        $registryWorktreeFile = Assert-ContainedPath -Candidate (Join-Path ([string]$State.worktreePath) ([string]$publishedRegistry.relativePath)) -Root ([string]$State.worktreePath) -Label 'Enemy registry worktree target'
+        $registryWorktreeFile = Assert-NoReparsePath -Path $registryWorktreeFile -Root ([string]$State.worktreePath) -Label 'Raw worktree enemy registry input'
+        $registryRawBytes = Read-FileBytesWithHeartbeat -Path $registryWorktreeFile
+        if (-not [string]::Equals((Get-Sha256Bytes -Bytes $registryRawBytes), [string]$publishedRegistry.sha256)) { throw 'Raw worktree enemy registry differs from the workset NEW input.' }
+    }
     $localizationRoot = Join-Path ([string]$State.artifactsRoot) 'localization'
     $safeId = (Get-Sha256Bytes -Bytes ([Text.Encoding]::UTF8.GetBytes($relative))).Substring(0, 16)
     $artifactDirectory = Join-Path $localizationRoot $safeId
@@ -4116,32 +4251,39 @@ function Invoke-LocalizationWorkset {
     if (-not [string]::Equals($applied.result, 'passed')) { throw 'Localization workset apply did not pass.' }
     $null = Assert-NoReparsePath -Path $worksetPath -Root ([string]$State.repositoryRoot) -Label 'Applied localization workset'
     $workset = Get-Content -LiteralPath $worksetPath -Raw | ConvertFrom-Json -AsHashtable
+    $publishedRegistry = Get-LocalizationWorksetPublishedRegistry -State $State -Workset $workset -StagingModRoot $stagingModRoot -RequireApplyReceipt
+    if (($null -eq $publishedRegistry) -ne ($null -eq $registryRawBytes)) { throw 'Localization workset enemy registry changed during Apply.' }
     $null = Assert-NoReparsePath -Path $stagedLocalization -Root ([string]$State.repositoryRoot) -Label 'Applied localization output'
-    $rawBlobOid = (Invoke-Git -WorkingDirectory $State.worktreePath -Arguments @('-c', 'core.autocrlf=true', 'hash-object', '-w', "--path=$relative", '--', $worktreeFile)).output.Trim()
-    $indexedBytes = Get-GitBlobBytes -WorkingDirectory $State.worktreePath -Object $rawBlobOid
     $mergedRawBytes = Read-FileBytesWithHeartbeat -Path $stagedLocalization
-    $mergedBlobOid = (Invoke-Git -WorkingDirectory $State.worktreePath -Arguments @('-c', 'core.autocrlf=true', 'hash-object', '-w', "--path=$relative", '--', $stagedLocalization)).output.Trim()
-    $mergedIndexedBytes = Get-GitBlobBytes -WorkingDirectory $State.worktreePath -Object $mergedBlobOid
-    $oldObject = ('{0}:{1}' -f ([string]($State.baseOid)), ([string]$workset.old.path))
-    Write-ByteFile -Path (Join-Path $artifactDirectory 'old.lua') -Bytes (Get-GitBlobBytes -WorkingDirectory $State.worktreePath -Object $oldObject)
-    if (-not $terminologyPath) { Write-ByteFile -Path $rawPath -Bytes $rawBytes }
-    Write-ByteFile -Path (Join-Path $artifactDirectory 'indexed.lua') -Bytes $indexedBytes
-    Write-ByteFile -Path (Join-Path $artifactDirectory 'merged.lua') -Bytes $mergedRawBytes
-    Write-ByteFile -Path (Join-Path $artifactDirectory 'merged-indexed.lua') -Bytes $mergedIndexedBytes
+    if (-not [string]::Equals((Get-Sha256Bytes -Bytes $mergedRawBytes), [string]$workset.apply.outputSha256) -or
+        $mergedRawBytes.LongLength -ne [int64]$workset.apply.outputSize) {
+        throw 'Applied localization output differs from its apply receipt.'
+    }
+    $registryMergedBytes = $null
+    if ($null -ne $publishedRegistry) {
+        # Freeze the staged registry only when it is exactly the Apply receipt output.
+        $stagedRegistry = Assert-NoReparsePath -Path ([string]$publishedRegistry.stagedPath) -Root ([string]$State.runRoot) -Label 'Applied enemy registry output'
+        $registryMergedBytes = Read-FileBytesWithHeartbeat -Path $stagedRegistry
+        if (-not [string]::Equals((Get-Sha256Bytes -Bytes $registryMergedBytes), [string]$publishedRegistry.applyReceipt.outputSha256) -or
+            $registryMergedBytes.LongLength -ne [int64]$publishedRegistry.applyReceipt.outputSize) {
+            throw 'Applied enemy registry output differs from its apply receipt.'
+        }
+    }
     $worksetSha = Get-FileSha256 -Path $worksetPath
-    $records = @([ordered]@{
-        relativePath = $relative
-        safeId = $safeId
-        rawSha256 = Get-Sha256Bytes -Bytes $rawBytes
-        indexedSha256 = Get-Sha256Bytes -Bytes $indexedBytes
-        mergedRawSha256 = Get-Sha256Bytes -Bytes $mergedRawBytes
-        mergedSha256 = Get-Sha256Bytes -Bytes $mergedIndexedBytes
-        artifactDirectory = $artifactDirectory
-        decisionsSha256 = $worksetSha
-        worksetPath = [IO.Path]::GetFullPath($worksetPath)
-        worksetUnitCount = @($workset.units).Count
-        worksetEditCount = @($workset.apply.edits).Count
-    })
+    $worksetFull = [IO.Path]::GetFullPath($worksetPath)
+    $unitCount = @($workset.units).Count
+    $records = @(New-LocalizationWorksetFileRecord -State $State -Role main -RelativePath $relative -WorktreeFile $worktreeFile -RawBytes $rawBytes `
+            -MergedRawBytes $mergedRawBytes -OldRepositoryPath ([string]$workset.old.path) -WorksetPath $worksetFull -WorksetSha256 $worksetSha `
+            -UnitCount $unitCount -EditCount @($workset.apply.edits).Count -RawAlreadyFrozen:([bool]$terminologyPath))
+    $targetPaths = @($workset.old.path, $relative)
+    if ($null -ne $publishedRegistry) {
+        $oldRegistryPath = if ($workset.old.Contains('enemyRegistry')) { [string]$workset.old.enemyRegistry.path } else { $null }
+        $records += New-LocalizationWorksetFileRecord -State $State -Role enemy-registry -RelativePath ([string]$publishedRegistry.relativePath) `
+            -WorktreeFile $registryWorktreeFile -RawBytes $registryRawBytes -MergedRawBytes $registryMergedBytes -OldRepositoryPath $oldRegistryPath `
+            -WorksetPath $worksetFull -WorksetSha256 $worksetSha -UnitCount $unitCount -EditCount @($publishedRegistry.applyReceipt.edits).Count
+        $targetPaths += [string]$publishedRegistry.relativePath
+        if ($null -ne $oldRegistryPath) { $targetPaths += $oldRegistryPath }
+    }
     $manifestPath = Join-Path ([string]$State.artifactsRoot) 'localization-manifest.json'
     Write-AtomicJson -Path $manifestPath -Value ([ordered]@{
         schemaVersion = 2
@@ -4157,7 +4299,7 @@ function Invoke-LocalizationWorkset {
     $State.localizationMode = 'zh-tw'
     $State.localizationFiles = $records
     $State.localizationRemovedPaths = @()
-    $targetContract = Get-PortablePathSetContract -Paths @($workset.old.path, $relative)
+    $targetContract = Get-PortablePathSetContract -Paths $targetPaths
     $State.evidenceTargetPaths = $targetContract.paths
     $State.evidenceTargetPathsSha256 = $targetContract.sha256
     $State.localizationManifestPath = $manifestPath
@@ -4180,7 +4322,7 @@ function Invoke-LocalizationWorkset {
     }
     $State.waitingReason = $null
     $State.status = 'localized'
-    Complete-Stage -State $State -Context $stage -ArtifactSha256 (Get-FileSha256 -Path $manifestPath) -Data ([ordered]@{ mode = 'zh-tw-workset'; fileCount = 1; workset = $State.localizationWorkset })
+    Complete-Stage -State $State -Context $stage -ArtifactSha256 (Get-FileSha256 -Path $manifestPath) -Data ([ordered]@{ mode = 'zh-tw-workset'; fileCount = $records.Count; workset = $State.localizationWorkset })
 }
 
 function Invoke-Localization {
