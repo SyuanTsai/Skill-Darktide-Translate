@@ -123,6 +123,8 @@ pwsh -NoLogo -NoProfile -File ./scripts/Install-TestEnvironment.ps1
 pwsh -NoLogo -NoProfile -File ./scripts/Test-TestEnvironment.ps1
 ```
 
+`Install-TestEnvironment.ps1` and `Install-LuaJit.ps1` share `<ToolRoot>/install-receipt.json` and the lock file `.luajit-install.lock` beside it. Each installer re-reads the receipt under that lock, replaces only its own entry, and writes the file atomically, so running them at the same time does not lose either entry; a run that cannot get the lock within five seconds stops without writing the receipt. Transaction recovery and the leftover paths that are safe to delete manually are described in the help of `scripts/Install-LuaJit.ps1` (`Get-Help ./scripts/Install-LuaJit.ps1 -Full`).
+
 Repository contract tests require Pester 6.2.0 or later. Run the repository-owned checks directly when reproducing a consumer-gate result locally:
 
 ```powershell

@@ -1,15 +1,39 @@
 # SPDX-FileCopyrightText: 2026 SyuanTsai
 # SPDX-License-Identifier: Apache-2.0
+
+<#
+.SYNOPSIS
+Install the latest stable PowerShell and Pester for the repository tests.
+
+.DESCRIPTION
+install-receipt.json in the tool root is shared with the manual LuaJIT installer.
+Both installers update it only while holding the same lock file,
+.luajit-install.lock, beside the receipt. This installer does not hold the lock
+while it downloads or installs a package. It takes the lock only to re-read the
+receipt, replace its own entry (pester or powerShell), keep every other field
+unchanged, and write the result atomically through a temporary
+install-receipt.<id>.tmp file. A receipt that is not a JSON object is rejected
+without being rewritten. If the lock is not acquired within five seconds, the
+installer stops without writing the receipt; the installed files stay in place
+and the next run repairs the receipt entry.
+
+.PARAMETER ReceiptWriteHookForTest
+Test only. Runs after the package is installed and before the receipt lock is
+taken. Receives the receipt path and the component's receipt entry name.
+#>
 [CmdletBinding()]
 param(
     [string] $ToolRoot,
     [ValidateSet('Pester', 'PowerShell')][string[]] $Component = @('Pester', 'PowerShell'),
     [string] $OfflinePackagePath,
-    [string] $ExpectedSha256
+    [string] $ExpectedSha256,
+    [scriptblock] $ReceiptWriteHookForTest
 )
 
 $ErrorActionPreference = 'Stop'
 $repositoryRoot = Split-Path -Parent $PSScriptRoot
+Import-Module (Join-Path $repositoryRoot 'skills/auto-update-darktide-mod/scripts/PathSafety.psm1')
+$receiptLockName = '.luajit-install.lock'
 $config = Get-Content -LiteralPath (Join-Path $repositoryRoot 'config/test-environment.json') -Raw | ConvertFrom-Json
 $runningOnWindows = $env:OS -eq 'Windows_NT'
 if ([string]::IsNullOrWhiteSpace($ToolRoot)) {
@@ -35,9 +59,44 @@ function Read-InstallReceipt([string] $Path) {
     [pscustomobject][ordered]@{ schemaVersion = 1; pester = $null; powerShell = $null }
 }
 
-function Write-InstallReceipt([string] $Path, [object] $Receipt) {
-    $json = $Receipt | ConvertTo-Json -Depth 10
-    [IO.File]::WriteAllText($Path, $json + "`n", [Text.UTF8Encoding]::new($false))
+function Write-InstallReceiptEntry([string] $Path, [string] $Name, [object] $Entry) {
+    # The manual LuaJIT installer merges its luajit entry into the same file under the same lock. Re-read the receipt
+    # inside the lock so a concurrent update is never overwritten with the copy read when this run started.
+    if ($null -ne $ReceiptWriteHookForTest) { & $ReceiptWriteHookForTest $Path $Name }
+    $root = Split-Path -Parent $Path
+    try {
+        $lock = Enter-PortableFileLock -Root $root -Leaf $receiptLockName -TimeoutMilliseconds 5000 -Label 'install receipt'
+    }
+    catch [TimeoutException] {
+        throw "$($_.Exception.Message) Another LuaJIT or test environment installer run is updating '$Path'. The $Name receipt entry was not written; the installed files are in place, and rerunning this installer after the other run finishes records them."
+    }
+    $temporary = Join-Path $root ('install-receipt.' + [guid]::NewGuid().ToString('N') + '.tmp')
+    try {
+        # Replace only this component's member. Other members keep their JSON tokens, including high-precision numbers.
+        $text = if ([IO.File]::Exists($Path)) { [IO.File]::ReadAllText($Path) }
+        else { '{"schemaVersion":1,"pester":null,"powerShell":null}' }
+        $documentOptions = [Text.Json.JsonDocumentOptions]::new()
+        $documentOptions.MaxDepth = 128
+        $receiptNode = [Text.Json.Nodes.JsonNode]::Parse($text, $null, $documentOptions)
+        if ($receiptNode -isnot [Text.Json.Nodes.JsonObject]) { throw "Install receipt must be a JSON object: $Path" }
+        $entryJson = ConvertTo-Json -InputObject $Entry -Depth 10 -Compress -WarningAction Stop
+        $receiptNode[$Name] = [Text.Json.Nodes.JsonNode]::Parse($entryJson)
+        $options = [Text.Json.JsonSerializerOptions]::new()
+        $options.WriteIndented = $true
+        $options.Encoder = [Text.Encodings.Web.JavaScriptEncoder]::UnsafeRelaxedJsonEscaping
+        $bytes = [Text.UTF8Encoding]::new($false).GetBytes($receiptNode.ToJsonString($options) + [char]10)
+        $stream = [IO.File]::Open($temporary, 'CreateNew', 'Write', 'None')
+        try {
+            $stream.Write($bytes, 0, $bytes.Length)
+            $stream.Flush($true)
+        }
+        finally { $stream.Dispose() }
+        [IO.File]::Move($temporary, $Path, $true)
+    }
+    finally {
+        try { if ([IO.File]::Exists($temporary)) { [IO.File]::Delete($temporary) } }
+        finally { $lock.Dispose() }
+    }
 }
 
 function Move-InstallDirectoryIntoPlace([string] $Staging, [string] $Target) {
@@ -195,16 +254,25 @@ foreach ($name in $Component) {
     try {
         $actual = Get-InstallSha256 $packagePath
         if ($actual -cne $expected.ToLowerInvariant()) { throw "Package sha256 mismatch: expected $($expected.ToLowerInvariant()), actual $actual." }
-        if ($name -eq 'Pester') { $receipt.pester = Install-PesterPackage $packagePath $sourceUrl $actual $receipt }
+        if ($name -eq 'Pester') {
+            $entryName = 'pester'
+            $entry = Install-PesterPackage $packagePath $sourceUrl $actual $receipt
+        }
         else {
             if ([string]::IsNullOrWhiteSpace($version)) {
                 $leaf = Split-Path -Leaf $packagePath
                 if ($leaf -notmatch '(?i)PowerShell-(?<version>\d+\.\d+\.\d+)-') { throw 'Offline PowerShell ZIP filename must contain PowerShell-<version>-.' }
                 $version = $Matches.version
             }
-            $receipt.powerShell = Install-PowerShellPackage $packagePath $sourceUrl $actual $version $receipt
+            $entryName = 'powerShell'
+            $entry = Install-PowerShellPackage $packagePath $sourceUrl $actual $version $receipt
         }
-        Write-InstallReceipt $receiptPath $receipt
+        # The fast path returns the recorded entry unchanged, so the receipt already holds it.
+        $recorded = $receipt.PSObject.Properties[$entryName]
+        if ($null -eq $recorded -or -not [object]::ReferenceEquals($entry, $recorded.Value)) {
+            Write-InstallReceiptEntry $receiptPath $entryName $entry
+            $receipt | Add-Member -NotePropertyName $entryName -NotePropertyValue $entry -Force
+        }
     }
     finally { if ($deletePackage -and (Test-Path -LiteralPath $packagePath)) { Remove-Item -LiteralPath $packagePath -Force } }
 }
