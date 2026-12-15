@@ -193,6 +193,8 @@ if ([string]::IsNullOrWhiteSpace([string]$workset.immutableContractSha256) -or
     -not [string]::Equals((Get-ImmutableWorksetContractSha256 -Workset $workset), [string]$workset.immutableContractSha256)) {
     throw 'Localization workset immutable contract changed.'
 }
+# SYP-738: a workset without document-proof v2 coverage is refused before any read, plan or write.
+Assert-LocalizationWorksetCoverageV2 -Workset $workset
 if ($workset.generatorVersion -eq 2 -and $bindingValueCount -ne 3) {
     throw 'Version 2 translation binding verification requires the immutable OLD verification inputs.'
 }

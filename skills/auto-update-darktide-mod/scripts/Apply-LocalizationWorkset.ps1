@@ -274,6 +274,8 @@ if ([string]::IsNullOrWhiteSpace([string]$workset.immutableContractSha256) -or
     -not [string]::Equals((Get-ImmutableWorksetContractSha256 -Workset $workset), [string]$workset.immutableContractSha256)) {
     throw 'Localization workset immutable contract changed.'
 }
+# SYP-738: a workset without document-proof v2 coverage is refused before any read, plan or write.
+Assert-LocalizationWorksetCoverageV2 -Workset $workset
 if ([string]::Equals([string]$workset.status, 'blocked', [StringComparison]::OrdinalIgnoreCase) -or @($workset.units | Where-Object { [string]::Equals($_.action, 'BLOCKED') }).Count -gt 0) { throw 'Blocked localization workset cannot be applied.' }
 foreach ($unit in @($workset.units)) {
     if (-not [string]::Equals([string]$unit.action, 'AI_REQUIRED') -and

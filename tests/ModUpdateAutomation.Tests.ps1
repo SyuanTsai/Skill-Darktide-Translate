@@ -2383,9 +2383,10 @@ function Suspend-Stage {
             }
         } | ConvertTo-Json -Depth 10 | Set-Content -LiteralPath $worksetPath -NoNewline
         # The stub Apply "passes" but leaves the staged registry at its input bytes.
-        '[pscustomobject]@{ status = ''ready'' }' |
+        # SYP-738: the stubs report document-proof-v2 so the runner's coverage assertion lets them through.
+        '[pscustomobject]@{ status = ''ready''; coverageAssurance = ''document-proof-v2'' }' |
             Set-Content -LiteralPath (Join-Path $harness 'New-LocalizationWorkset.ps1') -NoNewline
-        '[pscustomobject]@{ result = ''passed'' }' |
+        '[pscustomobject]@{ result = ''passed''; coverageAssurance = ''document-proof-v2'' }' |
             Set-Content -LiteralPath (Join-Path $harness 'Apply-LocalizationWorkset.ps1') -NoNewline
         $stubs = @'
 Set-StrictMode -Version Latest
@@ -2404,6 +2405,8 @@ function Update-ActiveSharedCoordinationHeartbeat { param([switch] $Force) }
 function Invoke-Git { throw 'Records must not be created from an unverified staged registry.' }
 function Write-ByteFile { throw 'Artifacts must not be frozen from an unverified staged registry.' }
 '@
+        # The runner imports Assert-CoverageV2 from the workset contract module at load time.
+        $stubs += "`nImport-Module -Name '" + (Join-Path $skillRoot 'scripts/LocalizationWorksetContract.psm1') + "' -ErrorAction Stop"
         $harnessScript = Join-Path $harness 'runner-functions.ps1'
         ($stubs + "`n" + ($texts -join "`n")) | Set-Content -LiteralPath $harnessScript
         $module = New-Module -ArgumentList $harnessScript -ScriptBlock { param($path) . $path }
@@ -2419,6 +2422,127 @@ function Write-ByteFile { throw 'Artifacts must not be frozen from an unverified
         [IO.File]::WriteAllBytes((Join-Path $staging "$inner/AnotherScoreboard_enemies.lua"), $registryOutput)
         [IO.File]::WriteAllBytes((Join-Path $install "$inner/AnotherScoreboard_enemies.lua"), $registryOutput)
         { & $module { param($s) Invoke-LocalizationWorkset -State $s } $state } | Should -Throw '*Raw worktree enemy registry differs from the workset NEW input*'
+    }
+
+    # Scenario: New or Apply reports legacy-no-document-proof (a workset whose four coverage fields were stripped and rehashed) or no coverageAssurance at all.
+    # Purpose: SYP-738 - the runner fails closed at Assert-CoverageV2 before AI review (the paid translation step) or Apply; v2 results pass both call sites.
+    It 'UnitT738_RunnerRefusesNonV2NewAndApplyResultsBeforeTranslation' {
+        $tokens = $null
+        $parseErrors = $null
+        $ast = [Management.Automation.Language.Parser]::ParseFile($runnerPath, [ref]$tokens, [ref]$parseErrors)
+        @($parseErrors).Count | Should -Be 0
+        $names = @('Invoke-LocalizationWorkset', 'Get-PublishedLocalizationRegistryAllowList', 'Get-LocalizationWorksetPublishedRegistry', 'Get-Sha256Bytes')
+        $texts = foreach ($name in $names) {
+            $ast.Find({ param($node) $node -is [Management.Automation.Language.FunctionDefinitionAst] -and $node.Name -ceq $name }, $true).Extent.Text
+        }
+        $harness = Join-Path $TestDrive 'coverage-v2-harness'
+        $run = Join-Path $harness 'run'
+        $worktree = Join-Path $harness 'worktree'
+        $modRelative = 'mods/Example'
+        $inner = 'scripts/mods/Example'
+        $staging = Join-Path $run 'staging/localization-workset-input/Example'
+        $install = Join-Path $worktree $modRelative
+        $mainBytes = [Text.UTF8Encoding]::new($false).GetBytes('return {}')
+        $mainSha = [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($mainBytes)).ToLowerInvariant()
+        foreach ($root in @($install, $staging)) {
+            New-Item -ItemType Directory -Path (Join-Path $root $inner) -Force | Out-Null
+            [IO.File]::WriteAllBytes((Join-Path $root "$inner/Example_localization.lua"), $mainBytes)
+        }
+        New-Item -ItemType Directory -Path (Join-Path $run 'review-artifacts') -Force | Out-Null
+        $worksetPath = Join-Path $run 'review-artifacts/localization-workset.json'
+        $translationLog = Join-Path $harness 'translation-handoffs.log'
+        $applyLog = Join-Path $harness 'apply-calls.log'
+        $stubs = @'
+Set-StrictMode -Version Latest
+$LuaJitPath = $null; $LuaJitReceiptPath = $null; $GameSourceRoot = $null
+function Get-CompletedStageResult { param($State, $Name) $null }
+function Start-Stage { param($Name) @{} }
+function Assert-LockOwner { param($State) }
+function Assert-NoReparseTree { param($Path, $Root, $Label) }
+function Assert-NoReparsePath { param($Path, $Root, $Label, [switch] $AllowMissing) [IO.Path]::GetFullPath($Path) }
+function Assert-ContainedPath { param($Candidate, $Root, $Label) [IO.Path]::GetFullPath($Candidate) }
+function Read-FileBytesWithHeartbeat { param($Path) [IO.File]::ReadAllBytes($Path) }
+function Get-FileSha256 { param($Path) Get-Sha256Bytes -Bytes ([IO.File]::ReadAllBytes($Path)) }
+function Update-ActiveReservationHeartbeat { param([switch] $Force) }
+function Write-ByteFile { throw 'Artifacts must not be frozen in this harness.' }
+function New-LocalizationWorksetFileRecord { throw 'reached localization records after a v2 Apply result' }
+'@
+        # Suspending for AI review is the hand-off to the paid translation step; it is stubbed and counted here.
+        $stubs += "`nfunction Suspend-Stage { param(`$State, `$Context, `$Result, `$ArtifactSha256, `$OutputStage, `$Data) Add-Content -LiteralPath '$translationLog' -Value 'translation'; 'suspended-for-ai-review' }"
+        $stubs += "`nImport-Module -Name '" + (Join-Path $skillRoot 'scripts/LocalizationWorksetContract.psm1') + "' -ErrorAction Stop"
+        $harnessScript = Join-Path $harness 'runner-functions.ps1'
+        ($stubs + "`n" + ($texts -join "`n")) | Set-Content -LiteralPath $harnessScript
+        $module = New-Module -ArgumentList $harnessScript -ScriptBlock { param($path) . $path }
+        $state = [ordered]@{
+            runRoot = $run; repoModDirectory = 'Example'; installRoot = $install; worktreePath = $worktree
+            modRelativePath = $modRelative; repositoryRoot = $harness; artifactsRoot = (Join-Path $run 'artifacts'); modSlug = 'example'
+            baseOid = '0' * 40
+        }
+        $setCase = {
+            param([AllowNull()][string] $NewAssurance, [AllowNull()][string] $ApplyAssurance, [switch] $Pending)
+            foreach ($log in @($translationLog, $applyLog)) { if (Test-Path -LiteralPath $log) { Remove-Item -LiteralPath $log } }
+            $newField = if ([string]::IsNullOrEmpty($NewAssurance)) { '' } else { "; coverageAssurance = '$NewAssurance'" }
+            $applyField = if ([string]::IsNullOrEmpty($ApplyAssurance)) { '' } else { "; coverageAssurance = '$ApplyAssurance'" }
+            "[pscustomobject]@{ status = 'ready'$newField }" | Set-Content -LiteralPath (Join-Path $harness 'New-LocalizationWorkset.ps1') -NoNewline
+            ("Add-Content -LiteralPath '$applyLog' -Value 'apply'`n[pscustomobject]@{ result = 'passed'$applyField }") |
+                Set-Content -LiteralPath (Join-Path $harness 'Apply-LocalizationWorkset.ps1') -NoNewline
+            $units = @()
+            if ($Pending) { $units = @([ordered]@{ unitId = 'u1'; action = 'AI_REQUIRED'; reviewStatus = 'pending'; suggestedZhTwExpression = $null }) }
+            [ordered]@{
+                old = [ordered]@{ path = "$modRelative/$inner/Example_localization.lua" }
+                new = [ordered]@{ root = $staging; path = (Join-Path $staging "$inner/Example_localization.lua"); sha256 = $mainSha; size = $mainBytes.Length }
+                units = $units; counts = [ordered]@{}; immutableContractSha256 = 'f' * 64
+                apply = [ordered]@{ inputSha256 = $mainSha; outputSha256 = $mainSha; outputSize = $mainBytes.Length; edits = @() }
+            } | ConvertTo-Json -Depth 10 | Set-Content -LiteralPath $worksetPath -NoNewline
+        }.GetNewClosure()
+        $callCount = { param($log) if (Test-Path -LiteralPath $log) { @(Get-Content -LiteralPath $log).Count } else { 0 } }
+        $invoke = { & $module { param($s) Invoke-LocalizationWorkset -State $s } $state }.GetNewClosure()
+
+        # Counter-example at New-result consumption: legacy or missing assurance stops before any translation hand-off or Apply.
+        foreach ($assurance in @('legacy-no-document-proof', '')) {
+            & $setCase -NewAssurance $assurance -ApplyAssurance 'document-proof-v2' -Pending
+            $expected = if ($assurance) { $assurance } else { 'missing' }
+            { & $invoke } | Should -Throw "*Localization New result coverageAssurance is $expected, not document-proof-v2: regenerate the workset*"
+            & $callCount $translationLog | Should -Be 0
+            & $callCount $applyLog | Should -Be 0
+        }
+        # Positive: a v2 New result with pending units reaches the AI review hand-off exactly once.
+        & $setCase -NewAssurance 'document-proof-v2' -ApplyAssurance 'document-proof-v2' -Pending
+        & $invoke | Should -BeExactly 'suspended-for-ai-review'
+        & $callCount $translationLog | Should -Be 1
+        & $callCount $applyLog | Should -Be 0
+
+        # Counter-example at Apply-result consumption: nothing after Apply runs for a legacy or missing assurance.
+        foreach ($assurance in @('legacy-no-document-proof', '')) {
+            & $setCase -NewAssurance 'document-proof-v2' -ApplyAssurance $assurance
+            $expected = if ($assurance) { $assurance } else { 'missing' }
+            { & $invoke } | Should -Throw "*Localization Apply result coverageAssurance is $expected, not document-proof-v2: regenerate the workset*"
+            & $callCount $applyLog | Should -Be 1
+            & $callCount $translationLog | Should -Be 0
+        }
+        # Positive: a v2 Apply result continues to the localization records.
+        & $setCase -NewAssurance 'document-proof-v2' -ApplyAssurance 'document-proof-v2'
+        { & $invoke } | Should -Throw '*reached localization records after a v2 Apply result*'
+        & $callCount $applyLog | Should -Be 1
+    }
+
+    # Scenario: The runner and the Candidate Gate consume New, Apply and Receipt results.
+    # Purpose: SYP-738 - one helper, Assert-CoverageV2, guards each consumed result, and the runner loads it from the workset contract module.
+    It 'UnitT738_GuardsEveryConsumedNewApplyAndReceiptResultWithOneHelper' {
+        $runner = Get-Content -LiteralPath $runnerPath -Raw
+        $gate = Get-Content -LiteralPath $validatorPath -Raw
+        $contract = Get-Content -LiteralPath (Join-Path $skillRoot 'scripts/LocalizationWorksetContract.psm1') -Raw
+        ([regex]::Matches($contract, '(?m)^function Assert-CoverageV2\b')).Count | Should -Be 1
+        ([regex]::Matches($runner + $gate, '(?m)^\s*function Assert-CoverageV2\b')).Count | Should -Be 0
+        $runner | Should -Match "Join-Path \`$PSScriptRoot 'LocalizationWorksetContract\.psm1'"
+        $runner | Should -Match '(?s)\$generation = & \$generator @generationParameters.*?Assert-CoverageV2 -Result \$generation -Stage ''New''.*?\$pending = '
+        $runner | Should -Match '(?s)\$applied = & \$applier [^\r\n]*\r?\n[^\r\n]*\r?\n\s*Assert-CoverageV2 -Result \$applied -Stage ''Apply'''
+        $gate | Should -Match '(?s)\$receiptVerification = & \$receiptVerifier [^\r\n]*\r?\n[^\r\n]*\r?\n[^\r\n]*\r?\n\s*Assert-CoverageV2 -Result \$receiptVerification -Stage ''Receipt'''
+        # Every invocation of New, Apply or Receipt in the runner and the Gate is one of the three guarded sites above.
+        # (The runner's other $receiptVerifier is the Nexus source-receipt verifier, not the workset Receipt.)
+        ([regex]::Matches($runner, '& \$(generator|applier)\b')).Count | Should -Be 2
+        ([regex]::Matches($gate, '& \$receiptVerifier\b')).Count | Should -Be 1
+        ([regex]::Matches($runner + $gate, "'(New-LocalizationWorkset|Apply-LocalizationWorkset|Test-LocalizationWorksetReceipt)\.ps1'")).Count | Should -Be 3
     }
 
     # Scenario: Another Scoreboard upstream drops one registry zh-TW while its main localization file is unchanged.
@@ -2638,6 +2762,23 @@ function Write-ByteFile { throw 'Artifacts must not be frozen from an unverified
         finally {
             & git -C $worktree reset --quiet --hard $fOid
             [IO.File]::WriteAllBytes((Join-Path $worktree $registryRelative), $worktreeRegistryBytes)
+            & $restore
+        }
+        (& $validator).result | Should -Be 'passed'
+
+        # SYP-738: the Gate stops on a Receipt result that is not document-proof-v2, even when the receipt itself passes.
+        # The fixture Skill wraps the real receipt verifier and downgrades only its reported coverageAssurance.
+        $legacyReceiptSkill = Join-Path $TestDrive 'legacy-receipt-skill'
+        Copy-Item -LiteralPath $skillRoot -Destination $legacyReceiptSkill -Recurse
+        $realReceiptVerifier = Join-Path $skillRoot 'scripts/Test-LocalizationWorksetReceipt.ps1'
+        foreach ($assurance in @('legacy-no-document-proof', $null)) {
+            $assignment = if ($null -eq $assurance) { "`$null = `$result.Remove('coverageAssurance')" } else { "`$result.coverageAssurance = '$assurance'" }
+            ("`$result = & '$realReceiptVerifier' @args`n$assignment`n`$result") |
+                Set-Content -LiteralPath (Join-Path $legacyReceiptSkill 'scripts/Test-LocalizationWorksetReceipt.ps1') -NoNewline
+            $gateError = $null
+            try { $null = & (Join-Path $legacyReceiptSkill 'scripts/Test-ModUpdateCandidate.ps1') -StatePath $statePath -PassThru } catch { $gateError = $_.Exception.Message }
+            $expected = if ($null -eq $assurance) { 'missing' } else { $assurance }
+            $gateError | Should -Match ("localization-workset-boundary: Localization Receipt result coverageAssurance is {0}, not document-proof-v2: regenerate the workset" -f [regex]::Escape($expected))
             & $restore
         }
         (& $validator).result | Should -Be 'passed'
