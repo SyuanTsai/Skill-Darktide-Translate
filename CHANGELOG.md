@@ -5,6 +5,8 @@
 
 ## Unreleased
 
+- SYP-739: mark `lint-comment-dynamic-prefix-false-block` and `lint-invalid-baseline-blocks-repair` fixed by Mods PR #580 (merge 00d998d). `luajit-pin-no-digest` stays open.
+
 - SYP-832: `mod-update.ps1` now blocks a workset that carries an enemy registry file (`enemy_registry_publication_unsupported`) before AI review or Apply, because its C2/C3 checkpoints publish only the main localization file and would otherwise commit the registry at its upstream bytes.
 
 - SYP-832 accepts the VFX Swapper (Nexus 678) upstream mood loop that places exactly `["zh-cn"] = "禁用" .. label,` between `en` and the private `zh-tw` field: the zh-cn field is proven by the loop shape and never written, and every other zh-cn spelling or position still blocks.
