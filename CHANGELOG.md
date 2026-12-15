@@ -5,6 +5,8 @@
 
 ## Unreleased
 
+- SYP-870: register `game-new-mood-falls-back-to-english` (P2/open, tracked by SYP-743). VFX Swapper reads its mood list from the game at runtime, so a mood added by a game patch shows the English label in game; the pipeline cannot see game-side changes. Mods UnitT870 locks `DEFAULT_MOODS` to the real name table, and a listed mood without a name still blocks with `dynamic_list_mapping_incomplete`.
+
 - SYP-832: `mod-update.ps1` now blocks a workset that carries an enemy registry file (`enemy_registry_publication_unsupported`) before AI review or Apply, because its C2/C3 checkpoints publish only the main localization file and would otherwise commit the registry at its upstream bytes.
 
 - SYP-832 accepts the VFX Swapper (Nexus 678) upstream mood loop that places exactly `["zh-cn"] = "禁用" .. label,` between `en` and the private `zh-tw` field: the zh-cn field is proven by the loop shape and never written, and every other zh-cn spelling or position still blocks.
