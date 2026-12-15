@@ -7,6 +7,10 @@
 
 - SYP-868: `mod-update.ps1` publishes the allow-listed Another Scoreboard enemy registry (`scripts/mods/AnotherScoreboard/AnotherScoreboard_enemies.lua`) as a second C2/C3 localization record (`role = enemy-registry`) beside the main file (`role = main`), bound to its raw NEW hash before C2 and to `apply.enemyRegistry` after Apply; any other NEW file key, registry path, OLD/NEW mismatch or missing registry receipt still fails closed before AI review or Apply. The Candidate Gate accepts that second record only when the workset carries the registry, binds records by role, and re-runs the receipt verifier on the published registry bytes so OLD zh-TW survival is re-proved.
 
+- SYP-735: `scripts/Install-LuaJit.ps1` records each publication in `.luajit-install-transaction.json` (transaction id, backup name, previous and new file hashes, pending receipt) and recovers only that transaction, completing a published install or restoring its hash-verified backup; unowned backups, staging directories and temporary receipts are reported and kept. The receipt files table now covers every published file except the executable, the receipt merge keeps other fields' JSON tokens, and the Windows build rejects UNC or `^` source and temporary paths before building.
+
+- SYP-739: mark `lint-comment-dynamic-prefix-false-block` and `lint-invalid-baseline-blocks-repair` fixed by Mods PR #580 (merge 00d998d). `luajit-pin-no-digest` stays open.
+
 - SYP-832: `mod-update.ps1` blocked a workset that carries an enemy registry file (`enemy_registry_publication_unsupported`) before AI review or Apply; superseded by SYP-868.
 
 - SYP-739: mark `lint-comment-dynamic-prefix-false-block` and `lint-invalid-baseline-blocks-repair` fixed by Mods PR #580 (merge 00d998d). `luajit-pin-no-digest` stays open.
