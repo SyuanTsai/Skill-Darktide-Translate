@@ -325,6 +325,46 @@ exit 0
         ($residueWarnings -join "`n") | Should -BeLike "*$temporary*"
     }
 
+    # Scenario: A replacement was killed while deleting its backup, after part of the backup was already gone.
+    # Purpose: Finish the cleanup on retry instead of treating the partly deleted backup as tampered (Codex 4932631954).
+    It 'InterT23_FinishesBackupCleanupInterruptedPartway' {
+        & $installer @installArguments | Out-Null
+        [IO.File]::WriteAllText($installedExecutable, 'previous LuaJIT executable')
+        Invoke-CrashedLuaJitInstall 'Discarding'
+        @(Get-ChildItem -LiteralPath $installParent -Filter "$sourceCommit.backup-*").Count | Should -Be 0
+        $discard = @(Get-ChildItem -LiteralPath $installParent -Filter "$sourceCommit.discard-*" -Directory)
+        $discard.Count | Should -Be 1
+        Test-Path -LiteralPath $transactionMarker | Should -BeTrue
+        # Simulate a delete that removed some files before the process stopped.
+        Remove-Item -LiteralPath (Join-Path $discard[0].FullName $exeName) -Force
+        $receipt = [IO.File]::ReadAllText($receiptPath)
+        $installArguments['BuildCommandForTest'] = { throw 'Build must not run after a committed publication.' }
+
+        & $installer @installArguments | Should -BeExactly $installedExecutable
+
+        [IO.File]::ReadAllText($installedExecutable) | Should -BeExactly 'fake LuaJIT executable'
+        [IO.File]::ReadAllText($receiptPath) | Should -BeExactly $receipt
+        Test-Path -LiteralPath $transactionMarker | Should -BeFalse
+        @(Get-ChildItem -LiteralPath $installParent -Force).Name | Should -BeExactly $sourceCommit
+    }
+
+    # Scenario: A transaction's discard directory exists but the install directory is not the recorded new build.
+    # Purpose: Stop without deleting anything, because the discarded previous install may be the only good copy.
+    It 'InterT24_RefusesDiscardBesideAnUnrecordedInstall' {
+        & $installer @installArguments | Out-Null
+        [IO.File]::WriteAllText($installedExecutable, 'previous LuaJIT executable')
+        Invoke-CrashedLuaJitInstall 'Discarding'
+        $discard = @(Get-ChildItem -LiteralPath $installParent -Filter "$sourceCommit.discard-*" -Directory)
+        [IO.File]::WriteAllText($installedExecutable, 'tampered LuaJIT executable')
+        $installArguments['BuildCommandForTest'] = { throw 'Build must not run while the transaction is unresolved.' }
+
+        { & $installer @installArguments } | Should -Throw '*cannot be recovered automatically*is not the recorded new build*'
+
+        Test-Path -LiteralPath $discard[0].FullName | Should -BeTrue
+        Test-Path -LiteralPath $transactionMarker | Should -BeTrue
+        [IO.File]::ReadAllText($installedExecutable) | Should -BeExactly 'tampered LuaJIT executable'
+    }
+
     # Scenario: Installed bytes or the full reported version diverge from the receipt.
     # Purpose: Rebuild an invalid install even when its version prefix is still correct.
     It 'InterT25_RebuildsAfter<Change>Mismatch' -ForEach @(@{ Change = 'Hash' }, @{ Change = 'Version' }) {

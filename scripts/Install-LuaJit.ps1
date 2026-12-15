@@ -56,7 +56,7 @@ leading arguments. The installer appends the usual native arguments.
 
 .PARAMETER TransactionHookForTest
 Test only. Receives each publication phase name: Prepared, BackedUp, Published,
-and Committed.
+Committed, and Discarding (the backup was moved aside and is about to be deleted).
 #>
 [CmdletBinding()]
 param(
@@ -265,6 +265,15 @@ function Invoke-LuaJitTransactionHook([string] $Phase) {
     if ($null -ne $TransactionHookForTest) { & $TransactionHookForTest $Phase }
 }
 
+function Remove-LuaJitTransactionBackup([string] $Backup, [string] $Discard) {
+    # Move the verified backup to a cleanup-only name first. An interrupted or partial delete then leaves a
+    # directory that the next run deletes without restoring, instead of a damaged backup that blocks recovery.
+    Assert-LuaJitPaths @($Backup, $Discard)
+    if (Test-Path -LiteralPath $Backup) { Rename-Item -LiteralPath $Backup -NewName (Split-Path -Leaf $Discard) }
+    Invoke-LuaJitTransactionHook 'Discarding'
+    Remove-LuaJitOwnedItem $Discard
+}
+
 function Get-VerifiedLuaJitVersion($Entry) {
     if ($Entry -isnot [Collections.IDictionary] -or $Entry['commit'] -cne $commit -or
         $Entry['version'] -cnotmatch $versionPattern -or $Entry['files'] -isnot [Collections.IDictionary] -or
@@ -313,12 +322,16 @@ function Resolve-LuaJitInterruptedTransaction {
     $target = Join-Path $installParent ([string]$marker['commit'])
     $backup = Join-Path $installParent ([string]$marker['backup'])
     $staging = "$target.staging-$id"
+    $discard = "$target.discard-$id"
     $ownedFiles = @((Join-Path $ToolRoot "install-receipt.$id.tmp"), (Join-Path $ToolRoot ".luajit-install-transaction.$id.tmp"))
-    Assert-LuaJitPaths (@($target, $backup, $staging) + $ownedFiles)
+    Assert-LuaJitPaths (@($target, $backup, $staging, $discard) + $ownedFiles)
 
     $targetExists = Test-Path -LiteralPath $target
     $published = $targetExists -and (Test-LuaJitInventoryEqual (Get-LuaJitDirectoryInventory $target) $marker['publishedFiles'])
     $hasBackup = Test-Path -LiteralPath $backup
+    $hasDiscard = Test-Path -LiteralPath $discard
+    # A discard directory exists only after the new build was published and the receipt committed.
+    if ($hasDiscard -and -not $published) { & $fail "'$discard' exists but '$target' is not the recorded new build." }
     if ($hasBackup) {
         # Use a backup only when it is this transaction's backup and still holds the recorded previous install.
         if ($null -eq $marker['previousFiles']) { & $fail "backup '$backup' exists but the transaction recorded no previous install." }
@@ -333,7 +346,7 @@ function Resolve-LuaJitInterruptedTransaction {
         $committed = $current -is [Collections.IDictionary] -and
             (ConvertTo-Json -InputObject $current -Depth 20 -Compress) -ceq (ConvertTo-Json -InputObject $transaction.Entry -Depth 20 -Compress)
         if (-not $committed) { Write-LuaJitAtomicFile $receiptPath $ownedFiles[0] (New-LuaJitReceiptText $transaction.Entry) }
-        if ($hasBackup) { Remove-LuaJitOwnedItem $backup }
+        Remove-LuaJitTransactionBackup $backup $discard
         Write-Host "Completed the interrupted LuaJIT install transaction $id."
     }
     elseif ($hasBackup) {
@@ -353,6 +366,7 @@ function Repair-LuaJitInterruptedInstall {
         if ([IO.Directory]::Exists($installParent)) {
             Get-ChildItem -LiteralPath $installParent -Filter "$commit.backup-*" -Force
             Get-ChildItem -LiteralPath $installParent -Filter "$commit.staging-*" -Force
+            Get-ChildItem -LiteralPath $installParent -Filter "$commit.discard-*" -Force
         }
         Get-ChildItem -LiteralPath $ToolRoot -Filter 'install-receipt.*.tmp' -Force
         Get-ChildItem -LiteralPath $ToolRoot -Filter '.luajit-install-transaction.*.tmp' -Force
@@ -428,6 +442,7 @@ try {
     $workDirectory = $null
     $stagingDirectory = "$installDirectory.staging-$id"
     $backupDirectory = "$installDirectory.backup-$id"
+    $discardDirectory = "$installDirectory.discard-$id"
     $receiptTemporary = Join-Path $ToolRoot "install-receipt.$id.tmp"
     $markerTemporary = Join-Path $ToolRoot ".luajit-install-transaction.$id.tmp"
     if ($useMsvc) {
@@ -559,7 +574,7 @@ try {
             throw
         }
         try {
-            if ($backedUp) { Remove-LuaJitOwnedItem $backupDirectory }
+            if ($backedUp) { Remove-LuaJitTransactionBackup $backupDirectory $discardDirectory }
             Remove-LuaJitOwnedItem $transactionMarkerPath
         }
         catch { Write-Warning "LuaJIT was installed, but transaction cleanup failed: $_. The next run completes it." }
