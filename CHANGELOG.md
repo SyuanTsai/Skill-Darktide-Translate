@@ -5,6 +5,8 @@
 
 ## Unreleased
 
+- SYP-735: `scripts/Install-LuaJit.ps1` records each publication in `.luajit-install-transaction.json` (transaction id, backup name, previous and new file hashes, pending receipt) and recovers only that transaction, completing a published install or restoring its hash-verified backup; unowned backups, staging directories and temporary receipts are reported and kept. The receipt files table now covers every published file except the executable, the receipt merge keeps other fields' JSON tokens, and the Windows build rejects UNC or `^` source and temporary paths before building.
+
 - SYP-832: `mod-update.ps1` now blocks a workset that carries an enemy registry file (`enemy_registry_publication_unsupported`) before AI review or Apply, because its C2/C3 checkpoints publish only the main localization file and would otherwise commit the registry at its upstream bytes.
 
 - SYP-832 accepts the VFX Swapper (Nexus 678) upstream mood loop that places exactly `["zh-cn"] = "禁用" .. label,` between `en` and the private `zh-tw` field: the zh-cn field is proven by the loop shape and never written, and every other zh-cn spelling or position still blocks.
