@@ -9,6 +9,8 @@
 
 - SYP-832: `mod-update.ps1` blocked a workset that carries an enemy registry file (`enemy_registry_publication_unsupported`) before AI review or Apply; superseded by SYP-868.
 
+- SYP-739: mark `lint-comment-dynamic-prefix-false-block` and `lint-invalid-baseline-blocks-repair` fixed by Mods PR #580 (merge 00d998d). `luajit-pin-no-digest` stays open.
+
 - SYP-832 accepts the VFX Swapper (Nexus 678) upstream mood loop that places exactly `["zh-cn"] = "禁用" .. label,` between `en` and the private `zh-tw` field: the zh-cn field is proven by the loop shape and never written, and every other zh-cn spelling or position still blocks.
 
 - SYP-832 accepts the Another Scoreboard (Nexus 1203) enemy registry loop, and only that MOD: each `specials`/`elites` entry of the sideloaded `AnotherScoreboard_enemies.lua` becomes a unit located in its literal `name` table, New/Apply/Receipt bind that second file, writeback touches only the `name` tables' `zh-tw` fields, and controlled execution binds the sideload and requires each label row to equal its name table.
