@@ -9,6 +9,8 @@
 
 - SYP-735: `scripts/Install-LuaJit.ps1` records each publication in `.luajit-install-transaction.json` (transaction id, backup name, previous and new file hashes, pending receipt) and recovers only that transaction, completing a published install or restoring its hash-verified backup; unowned backups, staging directories and temporary receipts are reported and kept. The receipt files table now covers every published file except the executable, the receipt merge keeps other fields' JSON tokens, and the Windows build rejects UNC or `^` source and temporary paths before building.
 
+- SYP-735: `scripts/Install-TestEnvironment.ps1` now updates `install-receipt.json` under the same `.luajit-install.lock` as `scripts/Install-LuaJit.ps1`, re-reading the receipt, replacing only its `pester` or `powerShell` entry and writing it atomically, so a concurrent LuaJIT install is no longer overwritten; the register marks the four SYP-735 installer P2 gaps fixed and adds the open P3 `luajit-installer-junction-temp-cleanup`.
+
 - SYP-739: mark `lint-comment-dynamic-prefix-false-block` and `lint-invalid-baseline-blocks-repair` fixed by Mods PR #580 (merge 00d998d). `luajit-pin-no-digest` stays open.
 
 - SYP-832: `mod-update.ps1` blocked a workset that carries an enemy registry file (`enemy_registry_publication_unsupported`) before AI review or Apply; superseded by SYP-868.
