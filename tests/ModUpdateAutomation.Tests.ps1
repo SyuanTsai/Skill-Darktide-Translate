@@ -2261,6 +2261,29 @@ function Suspend-Stage {
         (Get-Content -LiteralPath $validatorPath -Raw) | Should -Match '\$allowList = @\(Get-PublishedLocalizationRegistryAllowList\)'
     }
 
+    # Scenario: A conditional assignment yields a one-element array literal, as the single-file Gate role list did.
+    # Purpose: PowerShell unwraps a one-element array returned from an if statement into a scalar, so indexing it returns a character (Codex 4932630393).
+    It 'UnitT868_KeepsConditionalRoleListsAsArrays' {
+        $tokens = $null
+        $parseErrors = $null
+        $ast = [Management.Automation.Language.Parser]::ParseFile($validatorPath, [ref]$tokens, [ref]$parseErrors)
+        @($parseErrors).Count | Should -Be 0
+        $assignments = @($ast.FindAll({
+            param($node)
+            $node -is [Management.Automation.Language.AssignmentStatementAst] -and $node.Left.Extent.Text -ceq '$expectedRoles' -and $node.Extent.Text -cmatch 'hasRegistry'
+        }, $true))
+        $assignments.Count | Should -Be 1
+        foreach ($case in @(@{ HasRegistry = $false; Roles = @('main') }, @{ HasRegistry = $true; Roles = @('main', 'enemy-registry') })) {
+            $hasRegistry = $case.HasRegistry
+            $expectedRoles = $null
+            . ([scriptblock]::Create($assignments[0].Extent.Text))
+            $expectedRoles.Count | Should -Be $case.Roles.Count -Because "hasRegistry=$hasRegistry"
+            for ($index = 0; $index -lt $case.Roles.Count; $index++) {
+                $expectedRoles[$index] | Should -BeExactly $case.Roles[$index] -Because "hasRegistry=$hasRegistry index=$index"
+            }
+        }
+    }
+
     # Scenario: A generated workset carries an unknown NEW file key, a registry outside the allow-list or MOD, an OLD/NEW path mismatch, or no Apply receipt.
     # Purpose: Every published-file shape other than the exact Another Scoreboard registry fails closed.
     It 'UnitT868_RejectsEveryRegistryShapeOutsideTheAllowList' {

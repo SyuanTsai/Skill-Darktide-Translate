@@ -1922,7 +1922,7 @@ Add-ValidationCheck -Name 'localization-workset-boundary' -Action {
         }
     }
     $recordFields = @('role', 'relativePath', 'safeId', 'rawSha256', 'indexedSha256', 'mergedRawSha256', 'mergedSha256', 'artifactDirectory', 'decisionsSha256', 'worksetPath', 'worksetUnitCount', 'worksetEditCount')
-    $expectedRoles = if ($hasRegistry) { @('main', 'enemy-registry') } else { @('main') }
+    $expectedRoles = @(if ($hasRegistry) { 'main', 'enemy-registry' } else { 'main' })
     $stateRecords = @($state.localizationFiles)
     $manifestRecords = @($localizationManifest.files)
     for ($index = 0; $index -lt $stateRecords.Count; $index++) {
