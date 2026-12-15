@@ -1841,11 +1841,20 @@ if ($LuaJitReceiptPath) {
     }
 }
 
+function Get-PublishedLocalizationRegistryAllowList {
+    # Published localization registry allow-list, kept independent of the runner. Adding an entry (another MOD
+    # or file) requires its own Jira issue plus counter-example tests for the runner and the Candidate Gate;
+    # Pester pins the count to 1.
+    @(
+        [ordered]@{ worksetKey = 'enemyRegistry'; modDirectory = 'AnotherScoreboard'; relativeToMod = 'scripts/mods/AnotherScoreboard/AnotherScoreboard_enemies.lua' }
+    )
+}
+
 Add-ValidationCheck -Name 'localization-workset-boundary' -Action {
     if ([int]$state.schemaVersion -lt 15) { return 'not-applicable: Schema 14 approved spans' }
     if (-not $state.localizationWorkset -or -not [string]::Equals([string]$state.localizationWorkset.status, 'applied')) { throw 'Schema 15 applied localization workset evidence is missing.' }
-    if (-not [string]::Equals([string]$state.localizationMode, 'zh-tw') -or @($state.localizationFiles).Count -ne 1) {
-        throw 'Schema 15 Candidate state must contain exactly one localization file.'
+    if (-not [string]::Equals([string]$state.localizationMode, 'zh-tw') -or @($state.localizationFiles).Count -notin @(1, 2)) {
+        throw 'Schema 15 Candidate state must contain exactly one localization file, plus only the allow-listed enemy registry.'
     }
     $worksetPath = Assert-NoReparsePath -Path ([string]$state.localizationWorkset.path) -Root ([string]$state.repositoryRoot) -Label 'Localization workset'
     if (-not $worksetPath.Equals(
@@ -1859,6 +1868,17 @@ Add-ValidationCheck -Name 'localization-workset-boundary' -Action {
     if ($worksetFull.StartsWith($worktreeFull, (Get-PortablePathComparison -Paths @($worktreeFull, $worksetFull) -Purpose Exclusion))) { throw 'Localization workset must never be inside the Git worktree.' }
     $workset = Get-Content -LiteralPath $worksetPath -Raw | ConvertFrom-Json -AsHashtable
     if ([int]$workset.workflowSchemaVersion -ne 15 -or -not [string]::Equals([string]$workset.status, 'applied')) { throw 'Localization workset is not an applied Schema 15 artifact.' }
+    # Only the main localization file and the allow-listed Another Scoreboard enemy registry may be published.
+    $allowedNewKeys = @('root', 'path', 'sha256', 'size', 'bom', 'newline', 'coverage', 'coverageInputBase64', 'zhTwSurvival', 'zhTwSidecar', 'enemyRegistry')
+    if ($workset.new -isnot [Collections.IDictionary] -or $workset.old -isnot [Collections.IDictionary] -or
+        @($workset.new.Keys | Where-Object { [string]$_ -cnotin $allowedNewKeys }).Count -ne 0) {
+        throw 'Localization workset NEW evidence carries an unsupported published file.'
+    }
+    $hasRegistry = $workset.new.Contains('enemyRegistry')
+    $expectedFileCount = if ($hasRegistry) { 2 } else { 1 }
+    if (@($state.localizationFiles).Count -ne $expectedFileCount) {
+        throw 'Schema 15 Candidate state must contain exactly one localization file, plus only the allow-listed enemy registry.'
+    }
     if (-not $workset.Contains('apply') -or -not $workset.apply -or -not [string]::Equals([string]$workset.apply.status, 'applied')) {
         throw 'Localization workset apply receipt is not finalized.'
     }
@@ -1877,7 +1897,7 @@ Add-ValidationCheck -Name 'localization-workset-boundary' -Action {
     }
     $localizationManifest = Get-Content -LiteralPath $localizationManifestPath -Raw | ConvertFrom-Json -AsHashtable
     if ([int]$localizationManifest.schemaVersion -ne 2 -or [int]$localizationManifest.workflowSchemaVersion -ne 15 -or
-        -not [string]::Equals([string]$localizationManifest.mode, 'zh-tw-workset') -or @($localizationManifest.files).Count -ne 1 -or
+        -not [string]::Equals([string]$localizationManifest.mode, 'zh-tw-workset') -or @($localizationManifest.files).Count -ne $expectedFileCount -or
         @($localizationManifest.removedPaths).Count -ne 0 -or @($state.localizationRemovedPaths).Count -ne 0 -or
         -not ([IO.Path]::GetFullPath([string]$localizationManifest.worksetPath)).Equals(
             $worksetPath, $statePathComparison) -or
@@ -1901,35 +1921,91 @@ Add-ValidationCheck -Name 'localization-workset-boundary' -Action {
             throw "Schema 15 localization classification count binding changed: $name"
         }
     }
-    $stateRecord = $state.localizationFiles[0]
-    $manifestRecord = $localizationManifest.files[0]
-    $recordFields = @('relativePath', 'safeId', 'rawSha256', 'indexedSha256', 'mergedRawSha256', 'mergedSha256', 'artifactDirectory', 'decisionsSha256', 'worksetPath', 'worksetUnitCount', 'worksetEditCount')
-    if (@($stateRecord.Keys).Count -ne $recordFields.Count -or @($manifestRecord.Keys).Count -ne $recordFields.Count) {
-        throw 'Schema 15 localization file record fields are malformed.'
-    }
-    foreach ($field in $recordFields) {
-        if (-not $stateRecord.Contains($field) -or -not $manifestRecord.Contains($field) -or
-            -not [string]::Equals([string]$stateRecord[$field], [string]$manifestRecord[$field])) {
-            throw "Schema 15 localization manifest file binding changed: $field"
+    $recordFields = @('role', 'relativePath', 'safeId', 'rawSha256', 'indexedSha256', 'mergedRawSha256', 'mergedSha256', 'artifactDirectory', 'decisionsSha256', 'worksetPath', 'worksetUnitCount', 'worksetEditCount')
+    $expectedRoles = @(if ($hasRegistry) { 'main', 'enemy-registry' } else { 'main' })
+    $stateRecords = @($state.localizationFiles)
+    $manifestRecords = @($localizationManifest.files)
+    for ($index = 0; $index -lt $stateRecords.Count; $index++) {
+        $stateRecord = $stateRecords[$index]
+        $manifestRecord = $manifestRecords[$index]
+        if ($stateRecord -isnot [Collections.IDictionary] -or $manifestRecord -isnot [Collections.IDictionary] -or
+            @($stateRecord.Keys).Count -ne $recordFields.Count -or @($manifestRecord.Keys).Count -ne $recordFields.Count) {
+            throw 'Schema 15 localization file record fields are malformed.'
+        }
+        foreach ($field in $recordFields) {
+            if (-not $stateRecord.Contains($field) -or -not $manifestRecord.Contains($field) -or
+                -not [string]::Equals([string]$stateRecord[$field], [string]$manifestRecord[$field])) {
+                throw "Schema 15 localization manifest file binding changed: $field"
+            }
+        }
+        if (-not [string]::Equals([string]$stateRecord.role, $expectedRoles[$index], [StringComparison]::Ordinal)) {
+            throw 'Schema 15 localization file roles must be exactly main, then the allow-listed enemy registry.'
         }
     }
+    # Bind records by role, never by position alone.
+    $mainRecord = @($stateRecords | Where-Object { [string]::Equals([string]$_.role, 'main', [StringComparison]::Ordinal) })
+    $registryRecord = @($stateRecords | Where-Object { [string]::Equals([string]$_.role, 'enemy-registry', [StringComparison]::Ordinal) })
+    if ($mainRecord.Count -ne 1 -or $registryRecord.Count -ne [int]$hasRegistry) {
+        throw 'Schema 15 localization file roles must be exactly main, then the allow-listed enemy registry.'
+    }
+    $mainRecord = $mainRecord[0]
+    $registryRecord = if ($hasRegistry) { $registryRecord[0] } else { $null }
     $expectedStagingRoot = [IO.Path]::GetFullPath((Join-Path (Join-Path ([string]$state.runRoot) 'staging/localization-workset-input') ([string]$state.repoModDirectory)))
     $stagedLocalizationPath = [IO.Path]::GetFullPath([string]$workset.new.path)
     $relativeToMod = [IO.Path]::GetRelativePath($expectedStagingRoot, $stagedLocalizationPath).Replace('\', '/')
     if ([string]::Equals($relativeToMod, '..') -or $relativeToMod.StartsWith('../', [StringComparison]::Ordinal) -or [IO.Path]::IsPathRooted($relativeToMod)) {
         throw 'Schema 15 workset NEW localization path escapes fixed staging.'
     }
-    $expectedRelativePath = ([string]$state.modRelativePath).TrimEnd('/') + '/' + $relativeToMod
-    $expectedSafeId = (Get-Sha256Bytes -Bytes ([Text.Encoding]::UTF8.GetBytes($expectedRelativePath))).Substring(0, 16)
-    $expectedArtifactDirectory = [IO.Path]::GetFullPath((Join-Path (Join-Path ([string]$state.artifactsRoot) 'localization') $expectedSafeId))
-    if (-not [string]::Equals([string]$stateRecord.relativePath, $expectedRelativePath) -or -not [string]::Equals([string]$stateRecord.safeId, $expectedSafeId) -or
-        -not ([IO.Path]::GetFullPath([string]$stateRecord.artifactDirectory)).Equals(
-            $expectedArtifactDirectory, $statePathComparison) -or
-        -not ([IO.Path]::GetFullPath([string]$stateRecord.worksetPath)).Equals($worksetPath, $statePathComparison) -or
-        -not [string]::Equals([string]$stateRecord.decisionsSha256, [string]$state.localizationWorkset.sha256) -or
-        [int]$stateRecord.worksetUnitCount -ne @($workset.units).Count -or
-        [int]$stateRecord.worksetEditCount -ne @($workset.apply.edits).Count) {
-        throw 'Schema 15 localization file record differs from the unique workset output.'
+    $expectedRecords = [ordered]@{
+        main = [ordered]@{
+            record = $mainRecord
+            relativePath = ([string]$state.modRelativePath).TrimEnd('/') + '/' + $relativeToMod
+            editCount = @($workset.apply.edits).Count
+        }
+    }
+    if ($hasRegistry) {
+        $allowList = @(Get-PublishedLocalizationRegistryAllowList)
+        if ($allowList.Count -ne 1 -or -not [string]::Equals([string]$allowList[0].worksetKey, 'enemyRegistry', [StringComparison]::Ordinal)) {
+            throw 'Published localization registry allow-list changed without review.'
+        }
+        $registryRelativeToMod = [string]$allowList[0].relativeToMod
+        $registryEvidence = $workset.new.enemyRegistry
+        $registryApply = if ($workset.apply.Contains('enemyRegistry')) { $workset.apply.enemyRegistry } else { $null }
+        if ($registryEvidence -isnot [Collections.IDictionary] -or $registryApply -isnot [Collections.IDictionary] -or
+            -not [string]::Equals([IO.Path]::GetRelativePath($expectedStagingRoot, [IO.Path]::GetFullPath([string]$registryEvidence.path)).Replace('\', '/'), $registryRelativeToMod, [StringComparison]::Ordinal) -or
+            [string]::Equals($relativeToMod, $registryRelativeToMod, [StringComparison]::OrdinalIgnoreCase)) {
+            throw 'Schema 15 workset enemy registry is not the allow-listed published file.'
+        }
+        $registryRelativePath = ([string]$state.modRelativePath).TrimEnd('/') + '/' + $registryRelativeToMod
+        if ($workset.old.Contains('enemyRegistry') -and
+            ($workset.old.enemyRegistry -isnot [Collections.IDictionary] -or -not [string]::Equals([string]$workset.old.enemyRegistry.path, $registryRelativePath, [StringComparison]::Ordinal))) {
+            throw 'Schema 15 workset OLD enemy registry path differs from the allow-listed published file.'
+        }
+        if ($workset.old.Contains('enemyRegistry') -and -not @($state.evidenceTargetPaths).Contains([string]$workset.old.enemyRegistry.path)) {
+            throw 'Workset OLD enemy registry path is outside evidenceTargetPaths.'
+        }
+        $expectedRecords['enemy-registry'] = [ordered]@{
+            record = $registryRecord
+            relativePath = $registryRelativePath
+            editCount = @($registryApply.edits).Count
+        }
+    }
+    elseif ($workset.old.Contains('enemyRegistry') -or $workset.apply.Contains('enemyRegistry')) {
+        throw 'Schema 15 workset enemy registry evidence is incomplete.'
+    }
+    foreach ($expected in $expectedRecords.Values) {
+        $stateRecord = $expected.record
+        $expectedSafeId = (Get-Sha256Bytes -Bytes ([Text.Encoding]::UTF8.GetBytes([string]$expected.relativePath))).Substring(0, 16)
+        $expectedArtifactDirectory = [IO.Path]::GetFullPath((Join-Path (Join-Path ([string]$state.artifactsRoot) 'localization') $expectedSafeId))
+        if (-not [string]::Equals([string]$stateRecord.relativePath, [string]$expected.relativePath) -or -not [string]::Equals([string]$stateRecord.safeId, $expectedSafeId) -or
+            -not ([IO.Path]::GetFullPath([string]$stateRecord.artifactDirectory)).Equals(
+                $expectedArtifactDirectory, $statePathComparison) -or
+            -not ([IO.Path]::GetFullPath([string]$stateRecord.worksetPath)).Equals($worksetPath, $statePathComparison) -or
+            -not [string]::Equals([string]$stateRecord.decisionsSha256, [string]$state.localizationWorkset.sha256) -or
+            [int]$stateRecord.worksetUnitCount -ne @($workset.units).Count -or
+            [int]$stateRecord.worksetEditCount -ne [int]$expected.editCount) {
+            throw 'Schema 15 localization file record differs from the unique workset output.'
+        }
     }
     if (-not @($state.evidenceTargetPaths).Contains([string]$workset.old.path)) { throw 'Workset OLD localization path is outside evidenceTargetPaths.' }
     if (@($workset.units | Where-Object { [string]::Equals($_.action, 'BLOCKED') }).Count -ne 0) { throw 'Localization workset contains BLOCKED units.' }
@@ -1938,7 +2014,18 @@ Add-ValidationCheck -Name 'localization-workset-boundary' -Action {
         -not ([string]::Equals($_.reviewStatus, 'preserved') -and $null -eq $_.suggestedZhTwExpression)
     }).Count -ne 0) { throw 'Localization workset contains unapproved AI_REQUIRED units.' }
         if (@($workset.units | Where-Object { -not [string]::Equals($_.action, 'AI_REQUIRED') -and (-not [string]::Equals($_.reviewStatus, 'not-required') -or $null -ne $_.suggestedZhTwExpression) }).Count -ne 0) { throw 'Localization review fields were edited outside AI_REQUIRED units.' }
+    $registryArtifactParameters = @{}
+    if ($hasRegistry) {
+        # The receipt verifier re-proves OLD zh-TW survival against the published registry bytes, not the staging copy.
+        $registryArtifactParameters = @{
+            EnemyRegistryNewPath = Assert-NoReparsePath -Path (Join-Path ([string]$registryRecord.artifactDirectory) 'new.lua') -Root ([string]$state.repositoryRoot) -Label 'Raw NEW enemy registry evidence'
+            EnemyRegistryMergedPath = Assert-NoReparsePath -Path (Join-Path ([string]$registryRecord.artifactDirectory) 'merged.lua') -Root ([string]$state.repositoryRoot) -Label 'Merged enemy registry evidence'
+        }
+    }
     foreach ($record in @($state.localizationFiles)) {
+        $isRegistryRecord = [string]::Equals([string]$record.role, 'enemy-registry', [StringComparison]::Ordinal)
+        $recordNewSha = if ($isRegistryRecord) { [string]$workset.new.enemyRegistry.sha256 } else { [string]$workset.new.sha256 }
+        $recordApply = if ($isRegistryRecord) { $workset.apply.enemyRegistry } else { $workset.apply }
         if (-not @($state.evidenceTargetPaths).Contains([string]$record.relativePath)) { throw 'Workset NEW localization path is outside evidenceTargetPaths.' }
         if (-not [string]::Equals([string]$record.decisionsSha256, [string]$state.localizationWorkset.sha256)) { throw 'Localization file is not bound to the current workset SHA-256.' }
         $newPath = Join-Path ([string]$record.artifactDirectory) 'new.lua'
@@ -1950,9 +2037,19 @@ Add-ValidationCheck -Name 'localization-workset-boundary' -Action {
         $newBytes = Read-FileBytesWithHeartbeat -Path $newPath
         $mergedBytes = Read-FileBytesWithHeartbeat -Path $mergedPath
         $mergedIndexedBytes = Read-FileBytesWithHeartbeat -Path $mergedIndexedPath
-        if (-not [string]::Equals((Get-Sha256Bytes -Bytes $newBytes), [string]$workset.apply.inputSha256) -or -not [string]::Equals((Get-Sha256Bytes -Bytes $newBytes), [string]$record.rawSha256)) { throw 'Workset NEW bytes differ from raw localization evidence.' }
-        if (-not [string]::Equals((Get-Sha256Bytes -Bytes $mergedBytes), [string]$workset.apply.outputSha256) -or -not [string]::Equals((Get-Sha256Bytes -Bytes $mergedBytes), [string]$record.mergedRawSha256)) { throw 'Workset merged bytes differ from apply evidence.' }
+        if (-not [string]::Equals((Get-Sha256Bytes -Bytes $newBytes), [string]$recordApply.inputSha256) -or -not [string]::Equals((Get-Sha256Bytes -Bytes $newBytes), $recordNewSha) -or
+            -not [string]::Equals((Get-Sha256Bytes -Bytes $newBytes), [string]$record.rawSha256)) { throw 'Workset NEW bytes differ from raw localization evidence.' }
+        if (-not [string]::Equals((Get-Sha256Bytes -Bytes $mergedBytes), [string]$recordApply.outputSha256) -or -not [string]::Equals((Get-Sha256Bytes -Bytes $mergedBytes), [string]$record.mergedRawSha256) -or
+            $mergedBytes.LongLength -ne [int64]$recordApply.outputSize) { throw 'Workset merged bytes differ from apply evidence.' }
         if (-not [string]::Equals((Get-Sha256Bytes -Bytes $mergedIndexedBytes), [string]$record.mergedSha256)) { throw 'Workset merged indexed bytes changed.' }
+        $null = Test-LocalizationWorksetCandidate -NewBytes $newBytes -MergedBytes $mergedBytes -Edits @($recordApply.edits)
+        $targetPath = Join-Path $worktree ([string]$record.relativePath)
+        $targetPath = Assert-NoReparsePath -Path $targetPath -Root $worktree -Label 'Worktree localization target'
+        if (-not [string]::Equals((Get-FileSha256 -Path $targetPath), [string]$record.mergedRawSha256)) { throw 'Worktree localization target differs from workset merged raw bytes.' }
+        $candidateBlob = Get-GitBlobBytes -WorkingDirectory $worktree -Object ('{0}:{1}' -f ([string]$chain.fOid), ([string]$record.relativePath))
+        if (-not [string]::Equals((Get-Sha256Bytes -Bytes $candidateBlob), [string]$record.mergedSha256)) { throw 'F localization blob differs from workset merged indexed bytes.' }
+        # The registry pair is re-verified inside the main file's receipt verification below.
+        if ($isRegistryRecord) { continue }
         $receiptVerifier = Join-Path $PSScriptRoot 'Test-LocalizationWorksetReceipt.ps1'
         $terminologyParameters = @{}
         if ($state.localizationWorkset.Contains('terminologyRequest')) {
@@ -1968,21 +2065,21 @@ Add-ValidationCheck -Name 'localization-workset-boundary' -Action {
                 ExpectedMainFileId = [long]$nexus.mainFileId
             }
         }
-        $receiptVerification = & $receiptVerifier -LuaJitPath $LuaJitPath -LuaJitReceiptPath $LuaJitReceiptPath -GameSourceRoot $GameSourceRoot -WorksetPath $worksetPath -NewPath $newPath -MergedPath $mergedPath -RunRoot ([string]$state.runRoot) -RepositoryRoot ([string]$state.repositoryRoot) -ExpectedBaseOid ([string]$chain.c0Oid) -ExpectedUpstreamOid ([string]$chain.c2Oid) -ExpectedModRelativePath ([string]$state.modRelativePath) @terminologyParameters -HeartbeatAction $HeartbeatAction -PassThru
+        $receiptVerification = & $receiptVerifier -LuaJitPath $LuaJitPath -LuaJitReceiptPath $LuaJitReceiptPath -GameSourceRoot $GameSourceRoot -WorksetPath $worksetPath -NewPath $newPath -MergedPath $mergedPath -RunRoot ([string]$state.runRoot) -RepositoryRoot ([string]$state.repositoryRoot) -ExpectedBaseOid ([string]$chain.c0Oid) -ExpectedUpstreamOid ([string]$chain.c2Oid) -ExpectedModRelativePath ([string]$state.modRelativePath) @terminologyParameters @registryArtifactParameters -HeartbeatAction $HeartbeatAction -PassThru
         if (-not [string]::Equals($receiptVerification.result, 'passed')) { throw 'Independent localization apply receipt verification failed.' }
         if ($terminologyParameters.Count -gt 0 -and
             -not [string]::Equals([string]$receiptVerification.terminologyCorrection.requestSha256, [string]$state.localizationWorkset.terminologyRequest.sha256)) {
             throw 'Reviewed terminology request SHA-256 differs from the localized run evidence.'
         }
-        $null = Test-LocalizationWorksetCandidate -NewBytes $newBytes -MergedBytes $mergedBytes -Edits @($workset.apply.edits)
-        $targetPath = Join-Path $worktree ([string]$record.relativePath)
-        $targetPath = Assert-NoReparsePath -Path $targetPath -Root $worktree -Label 'Worktree localization target'
-        if (-not [string]::Equals((Get-FileSha256 -Path $targetPath), [string]$record.mergedRawSha256)) { throw 'Worktree localization target differs from workset merged raw bytes.' }
-        $candidateBlob = Get-GitBlobBytes -WorkingDirectory $worktree -Object ('{0}:{1}' -f ([string]$chain.fOid), ([string]$record.relativePath))
-        if (-not [string]::Equals((Get-Sha256Bytes -Bytes $candidateBlob), [string]$record.mergedSha256)) { throw 'F localization blob differs from workset merged indexed bytes.' }
+        if ($hasRegistry -and ($null -eq $receiptVerification['enemyRegistry'] -or
+                -not [string]::Equals([string]$receiptVerification.enemyRegistry.outputSha256, [string]$workset.apply.enemyRegistry.outputSha256) -or
+                [int]$receiptVerification.enemyRegistry.editCount -ne @($workset.apply.enemyRegistry.edits).Count)) {
+            throw 'Independent enemy registry receipt verification failed.'
+        }
         if ($terminologyParameters.Count -gt 0) { $script:verifiedTerminologyCorrection = $receiptVerification.terminologyCorrection }
     }
-    ('Workset units={0}, edits={1}, SHA-256={2}' -f ([string](@($workset.units).Count)), ([string](@($workset.apply.edits).Count)), ([string]$state.localizationWorkset.sha256))
+    $registryEditCount = if ($hasRegistry) { @($workset.apply.enemyRegistry.edits).Count } else { 0 }
+    ('Workset units={0}, edits={1}, registry edits={2}, files={3}, SHA-256={4}' -f ([string](@($workset.units).Count)), ([string](@($workset.apply.edits).Count)), ([string]$registryEditCount), ([string]@($state.localizationFiles).Count), ([string]$state.localizationWorkset.sha256))
 }
 
 Add-ValidationCheck -Name 'localization-byte-boundary' -Action {

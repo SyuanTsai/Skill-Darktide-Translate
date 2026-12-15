@@ -2229,12 +2229,495 @@ function Suspend-Stage {
     }
 
     # Scenario: A staged Another Scoreboard tree yields a workset whose enemy registry file is rewritten beside the main localization file.
-    # Purpose: C2/C3 publish only the main file, so the runner blocks before AI review or Apply instead of committing the registry at upstream bytes.
-    It 'UnitT832R7_BlocksRegistryBackedWorksetsBeforeApplyAndPublication' {
+    # Purpose: The runner accepts only the allow-listed registry key before AI review or Apply, then re-binds it to its Apply receipt before C2/C3.
+    It 'UnitT832R7_PublishesOnlyTheAllowListedRegistryAfterApply' {
         $runner = Get-Content -LiteralPath $runnerPath -Raw
 
-        $runner | Should -Match '(?s)function Invoke-LocalizationWorkset.*?\$generation = & \$generator @generationParameters.*?\$workset = Get-Content -LiteralPath \$worksetPath -Raw \| ConvertFrom-Json -AsHashtable\r?\n[^\r\n]*\r?\n\s*if \(\$workset\.new -is \[System\.Collections\.IDictionary\] -and \$workset\.new\.Contains\(''enemyRegistry''\)\) \{\r?\n\s*throw ''Localization workset generation is blocked: enemy_registry_publication_unsupported''\r?\n\s*\}\r?\n\s*\$pending = '
-        $runner | Should -Not -Match 'enemyRegistry[^\r\n]*merged\.lua'
+        $runner | Should -Match '(?s)function Invoke-LocalizationWorkset.*?\$generation = & \$generator @generationParameters.*?\$workset = Get-Content -LiteralPath \$worksetPath -Raw \| ConvertFrom-Json -AsHashtable\r?\n[^\r\n]*\r?\n\s*\$publishedRegistry = Get-LocalizationWorksetPublishedRegistry -State \$State -Workset \$workset -StagingModRoot \$stagingModRoot\r?\n\s*\$pending = '
+        $runner | Should -Match '(?s)\$applied = & \$applier .*?\$publishedRegistry = Get-LocalizationWorksetPublishedRegistry -State \$State -Workset \$workset -StagingModRoot \$stagingModRoot -RequireApplyReceipt'
+        $runner | Should -Match '(?s)Applied enemy registry output differs from its apply receipt.*?New-LocalizationWorksetFileRecord @mainRecordParameters'
+        $runner | Should -Not -Match 'enemy_registry_publication_unsupported'
+    }
+
+    # Scenario: Someone adds a second MOD or file to the published localization registry allow-list.
+    # Purpose: The allow-list is a named constant in both the runner and the independent Gate; growing it must fail CI until a Jira issue adds counter-examples.
+    It 'UnitT868_PinsThePublishedRegistryAllowListToExactlyOneEntry' {
+        $entries = foreach ($path in @($runnerPath, $validatorPath)) {
+            $tokens = $null
+            $parseErrors = $null
+            $ast = [Management.Automation.Language.Parser]::ParseFile($path, [ref]$tokens, [ref]$parseErrors)
+            @($parseErrors).Count | Should -Be 0
+            $definitions = @($ast.FindAll({ param($node) $node -is [Management.Automation.Language.FunctionDefinitionAst] -and $node.Name -ceq 'Get-PublishedLocalizationRegistryAllowList' }, $true))
+            $definitions.Count | Should -Be 1 -Because $path
+            $definitions[0].Extent.Text | Should -Match 'Jira issue plus counter-example tests'
+            $module = New-Module -ScriptBlock ([scriptblock]::Create($definitions[0].Extent.Text))
+            $list = @(& $module { Get-PublishedLocalizationRegistryAllowList })
+            $list.Count | Should -Be 1 -Because "$path must allow exactly one published registry"
+            ($list[0] | ConvertTo-Json -Compress)
+        }
+        $entries[0] | Should -BeExactly $entries[1]
+        $entries[0] | Should -BeExactly '{"worksetKey":"enemyRegistry","modDirectory":"AnotherScoreboard","relativeToMod":"scripts/mods/AnotherScoreboard/AnotherScoreboard_enemies.lua"}'
+        (Get-Content -LiteralPath $runnerPath -Raw) | Should -Match '\$allowList = @\(Get-PublishedLocalizationRegistryAllowList\)'
+        (Get-Content -LiteralPath $validatorPath -Raw) | Should -Match '\$allowList = @\(Get-PublishedLocalizationRegistryAllowList\)'
+    }
+
+    # Scenario: A conditional assignment yields a one-element array literal, as the single-file Gate role list did.
+    # Purpose: PowerShell unwraps a one-element array returned from an if statement into a scalar, so indexing it returns a character (Codex 4932630393).
+    It 'UnitT868_KeepsConditionalRoleListsAsArrays' {
+        $tokens = $null
+        $parseErrors = $null
+        $ast = [Management.Automation.Language.Parser]::ParseFile($validatorPath, [ref]$tokens, [ref]$parseErrors)
+        @($parseErrors).Count | Should -Be 0
+        $assignments = @($ast.FindAll({
+            param($node)
+            $node -is [Management.Automation.Language.AssignmentStatementAst] -and $node.Left.Extent.Text -ceq '$expectedRoles' -and $node.Extent.Text -cmatch 'hasRegistry'
+        }, $true))
+        $assignments.Count | Should -Be 1
+        foreach ($case in @(@{ HasRegistry = $false; Roles = @('main') }, @{ HasRegistry = $true; Roles = @('main', 'enemy-registry') })) {
+            $hasRegistry = $case.HasRegistry
+            $expectedRoles = $null
+            . ([scriptblock]::Create($assignments[0].Extent.Text))
+            $expectedRoles.Count | Should -Be $case.Roles.Count -Because "hasRegistry=$hasRegistry"
+            for ($index = 0; $index -lt $case.Roles.Count; $index++) {
+                $expectedRoles[$index] | Should -BeExactly $case.Roles[$index] -Because "hasRegistry=$hasRegistry index=$index"
+            }
+        }
+    }
+
+    # Scenario: A generated workset carries an unknown NEW file key, a registry outside the allow-list or MOD, an OLD/NEW path mismatch, or no Apply receipt.
+    # Purpose: Every published-file shape other than the exact Another Scoreboard registry fails closed.
+    It 'UnitT868_RejectsEveryRegistryShapeOutsideTheAllowList' {
+        $module = New-RunnerFunctionModuleForTest -Names @('Get-PublishedLocalizationRegistryAllowList', 'Get-LocalizationWorksetPublishedRegistry')
+        $staging = Join-Path $TestDrive 'registry-shape/staging/AnotherScoreboard'
+        $inner = 'scripts/mods/AnotherScoreboard'
+        $state = @{ modRelativePath = 'mods/AnotherScoreboard' }
+        $newShape = {
+            @{
+                old = @{
+                    path = 'mods/AnotherScoreboard/scripts/mods/AnotherScoreboard/AnotherScoreboard_localization.lua'
+                    enemyRegistry = @{ path = 'mods/AnotherScoreboard/scripts/mods/AnotherScoreboard/AnotherScoreboard_enemies.lua'; sha256 = 'c' * 64; size = 3 }
+                }
+                new = @{
+                    root = $staging; path = (Join-Path $staging "$inner/AnotherScoreboard_localization.lua"); sha256 = 'd' * 64; size = 4; bom = $false; newline = 'lf'
+                    coverage = @{}; coverageInputBase64 = ''; zhTwSurvival = @()
+                    enemyRegistry = @{ path = (Join-Path $staging "$inner/AnotherScoreboard_enemies.lua"); sha256 = 'a' * 64; size = 1; bom = $false; newline = 'lf'; coverageInputBase64 = '' }
+                }
+                apply = @{ enemyRegistry = @{ inputSha256 = 'a' * 64; outputSha256 = 'b' * 64; outputSize = 2; edits = @() } }
+            }
+        }.GetNewClosure()
+        $invoke = {
+            param($Workset, [switch] $RequireApplyReceipt)
+            & $module { param($s, $w, $root, $require) Get-LocalizationWorksetPublishedRegistry -State $s -Workset $w -StagingModRoot $root -RequireApplyReceipt:$require } $state $Workset $staging $RequireApplyReceipt.IsPresent
+        }.GetNewClosure()
+
+        $accepted = & $invoke (& $newShape) -RequireApplyReceipt
+        $accepted.relativePath | Should -BeExactly 'mods/AnotherScoreboard/scripts/mods/AnotherScoreboard/AnotherScoreboard_enemies.lua'
+        $accepted.applyReceipt.outputSha256 | Should -BeExactly ('b' * 64)
+        $plain = & $newShape
+        $plain.new.Remove('enemyRegistry'); $plain.old.Remove('enemyRegistry'); $plain.Remove('apply')
+        & $invoke $plain -RequireApplyReceipt | Should -BeNullOrEmpty
+
+        $unknown = & $newShape; $unknown.new.secondFile = @{ path = 'x' }
+        { & $invoke $unknown } | Should -Throw '*unsupported_published_file: secondFile*'
+        $outsideAllowList = & $newShape; $outsideAllowList.new.enemyRegistry.path = Join-Path $staging "$inner/Other_enemies.lua"
+        { & $invoke $outsideAllowList } | Should -Throw '*enemy_registry_path_not_allowlisted*'
+        $caseVariant = & $newShape; $caseVariant.new.enemyRegistry.path = Join-Path $staging 'scripts/mods/anotherscoreboard/AnotherScoreboard_enemies.lua'
+        { & $invoke $caseVariant } | Should -Throw '*enemy_registry_path_not_allowlisted*'
+        $outsideMod = & $newShape; $outsideMod.new.enemyRegistry.path = Join-Path $staging "../OtherMod/$inner/AnotherScoreboard_enemies.lua"
+        { & $invoke $outsideMod } | Should -Throw '*enemy_registry_path_not_allowlisted*'
+        $oldMismatch = & $newShape; $oldMismatch.old.enemyRegistry.path = 'mods/AnotherScoreboard/scripts/mods/Other/AnotherScoreboard_enemies.lua'
+        { & $invoke $oldMismatch } | Should -Throw '*enemy_registry_publication_mismatch*'
+        $extraRegistryField = & $newShape; $extraRegistryField.new.enemyRegistry.secondPath = 'x'
+        { & $invoke $extraRegistryField } | Should -Throw '*enemy_registry_publication_mismatch*'
+        $oldOnly = & $newShape; $oldOnly.new.Remove('enemyRegistry'); $oldOnly.Remove('apply')
+        { & $invoke $oldOnly } | Should -Throw '*enemy_registry_publication_mismatch*'
+        $applyOnly = & $newShape; $applyOnly.new.Remove('enemyRegistry'); $applyOnly.old.Remove('enemyRegistry')
+        { & $invoke $applyOnly } | Should -Throw '*enemy_registry_publication_mismatch*'
+        $missingApply = & $newShape; $missingApply.Remove('apply')
+        (& $invoke $missingApply).relativePath | Should -Not -BeNullOrEmpty
+        { & $invoke $missingApply -RequireApplyReceipt } | Should -Throw '*enemy_registry_apply_receipt_missing*'
+        $staleApply = & $newShape; $staleApply.apply.enemyRegistry.inputSha256 = 'e' * 64
+        { & $invoke $staleApply -RequireApplyReceipt } | Should -Throw '*enemy_registry_apply_receipt_missing*'
+    }
+
+    # Scenario: Apply reports success, but the staged registry is not the bytes its receipt recorded.
+    # Purpose: The runner never freezes or publishes a staged registry that differs from apply.enemyRegistry.outputSha256.
+    It 'UnitT868_RejectsAStagedRegistryThatDiffersFromItsApplyReceipt' {
+        $tokens = $null
+        $parseErrors = $null
+        $ast = [Management.Automation.Language.Parser]::ParseFile($runnerPath, [ref]$tokens, [ref]$parseErrors)
+        @($parseErrors).Count | Should -Be 0
+        $names = @('Invoke-LocalizationWorkset', 'Get-PublishedLocalizationRegistryAllowList', 'Get-LocalizationWorksetPublishedRegistry', 'New-LocalizationWorksetFileRecord', 'Get-Sha256Bytes')
+        $texts = foreach ($name in $names) {
+            $ast.Find({ param($node) $node -is [Management.Automation.Language.FunctionDefinitionAst] -and $node.Name -ceq $name }, $true).Extent.Text
+        }
+        $harness = Join-Path $TestDrive 'staged-registry-harness'
+        $run = Join-Path $harness 'run'
+        $worktree = Join-Path $harness 'worktree'
+        $modRelative = 'mods/AnotherScoreboard'
+        $inner = 'scripts/mods/AnotherScoreboard'
+        $staging = Join-Path $run 'staging/localization-workset-input/AnotherScoreboard'
+        $install = Join-Path $worktree $modRelative
+        $utf8 = [Text.UTF8Encoding]::new($false)
+        $sha = { param([byte[]] $b) [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($b)).ToLowerInvariant() }
+        $mainBytes = $utf8.GetBytes('return {}')
+        $registryBytes = $utf8.GetBytes('return { specials = {} }')
+        $registryOutput = $utf8.GetBytes('return { specials = { } }')
+        foreach ($root in @($install, $staging)) {
+            New-Item -ItemType Directory -Path (Join-Path $root $inner) -Force | Out-Null
+            [IO.File]::WriteAllBytes((Join-Path $root "$inner/AnotherScoreboard_localization.lua"), $mainBytes)
+            [IO.File]::WriteAllBytes((Join-Path $root "$inner/AnotherScoreboard_enemies.lua"), $registryBytes)
+        }
+        New-Item -ItemType Directory -Path (Join-Path $run 'review-artifacts') -Force | Out-Null
+        $worksetPath = Join-Path $run 'review-artifacts/localization-workset.json'
+        [ordered]@{
+            old = [ordered]@{ path = "$modRelative/$inner/AnotherScoreboard_localization.lua"; enemyRegistry = [ordered]@{ path = "$modRelative/$inner/AnotherScoreboard_enemies.lua" } }
+            new = [ordered]@{
+                root = $staging; path = (Join-Path $staging "$inner/AnotherScoreboard_localization.lua"); sha256 = (& $sha $mainBytes); size = $mainBytes.Length
+                enemyRegistry = [ordered]@{ path = (Join-Path $staging "$inner/AnotherScoreboard_enemies.lua"); sha256 = (& $sha $registryBytes); size = $registryBytes.Length; bom = $false; newline = 'lf'; coverageInputBase64 = '' }
+            }
+            units = @()
+            apply = [ordered]@{
+                inputSha256 = (& $sha $mainBytes); outputSha256 = (& $sha $mainBytes); outputSize = $mainBytes.Length; edits = @()
+                enemyRegistry = [ordered]@{ inputSha256 = (& $sha $registryBytes); outputSha256 = (& $sha $registryOutput); outputSize = $registryOutput.Length; edits = @(@{ operation = 'REPLACE' }) }
+            }
+        } | ConvertTo-Json -Depth 10 | Set-Content -LiteralPath $worksetPath -NoNewline
+        # The stub Apply "passes" but leaves the staged registry at its input bytes.
+        '[pscustomobject]@{ status = ''ready'' }' |
+            Set-Content -LiteralPath (Join-Path $harness 'New-LocalizationWorkset.ps1') -NoNewline
+        '[pscustomobject]@{ result = ''passed'' }' |
+            Set-Content -LiteralPath (Join-Path $harness 'Apply-LocalizationWorkset.ps1') -NoNewline
+        $stubs = @'
+Set-StrictMode -Version Latest
+# $script:PSBoundParameters is the module scriptblock's own (only -path), so no runner option is bound.
+$LuaJitPath = $null; $LuaJitReceiptPath = $null; $GameSourceRoot = $null
+function Get-CompletedStageResult { param($State, $Name) $null }
+function Start-Stage { param($Name) @{} }
+function Assert-LockOwner { param($State) }
+function Assert-NoReparseTree { param($Path, $Root, $Label) }
+function Assert-NoReparsePath { param($Path, $Root, $Label, [switch] $AllowMissing) [IO.Path]::GetFullPath($Path) }
+function Assert-ContainedPath { param($Candidate, $Root, $Label) [IO.Path]::GetFullPath($Candidate) }
+function Read-FileBytesWithHeartbeat { param($Path) [IO.File]::ReadAllBytes($Path) }
+function Get-FileSha256 { param($Path) Get-Sha256Bytes -Bytes ([IO.File]::ReadAllBytes($Path)) }
+function Update-ActiveReservationHeartbeat { param([switch] $Force) }
+function Update-ActiveSharedCoordinationHeartbeat { param([switch] $Force) }
+function Invoke-Git { throw 'Records must not be created from an unverified staged registry.' }
+function Write-ByteFile { throw 'Artifacts must not be frozen from an unverified staged registry.' }
+'@
+        $harnessScript = Join-Path $harness 'runner-functions.ps1'
+        ($stubs + "`n" + ($texts -join "`n")) | Set-Content -LiteralPath $harnessScript
+        $module = New-Module -ArgumentList $harnessScript -ScriptBlock { param($path) . $path }
+        $state = [ordered]@{
+            runRoot = $run; repoModDirectory = 'AnotherScoreboard'; installRoot = $install; worktreePath = $worktree
+            modRelativePath = $modRelative; repositoryRoot = $harness; artifactsRoot = (Join-Path $run 'artifacts'); modSlug = 'anotherscoreboard'
+            baseOid = '0' * 40
+        }
+
+        { & $module { param($s) Invoke-LocalizationWorkset -State $s } $state } | Should -Throw '*Applied enemy registry output differs from its apply receipt*'
+
+        # The raw worktree registry must also be exactly the workset NEW input before Apply runs.
+        [IO.File]::WriteAllBytes((Join-Path $staging "$inner/AnotherScoreboard_enemies.lua"), $registryOutput)
+        [IO.File]::WriteAllBytes((Join-Path $install "$inner/AnotherScoreboard_enemies.lua"), $registryOutput)
+        { & $module { param($s) Invoke-LocalizationWorkset -State $s } $state } | Should -Throw '*Raw worktree enemy registry differs from the workset NEW input*'
+    }
+
+    # Scenario: Another Scoreboard upstream drops one registry zh-TW while its main localization file is unchanged.
+    # Purpose: Publish the restored registry at C3 beside the unchanged main file, keep it out of C1, and make the Gate re-verify it.
+    It 'InterT868_PublishesARegistryOnlyEditAndGatesItsRecords' {
+        . (Join-Path $PSScriptRoot 'LocalizationEnemyRegistryCases.ps1')
+        $repository = Join-Path $TestDrive 'ra'
+        $modRoot = Join-Path $repository 'Warhammer 40,000 DARKTIDE/mods/AnotherScoreboard'
+        $inner = 'scripts/mods/AnotherScoreboard'
+        $utf8 = [Text.UTF8Encoding]::new($false)
+        New-Item -ItemType Directory -Path (Join-Path $modRoot $inner) -Force | Out-Null
+        & git -C $repository init --quiet
+        & git -C $repository config --local core.longpaths true
+        & git -C $repository config user.name 'Registry Publication Test'
+        & git -C $repository config user.email 'registry-publication@example.invalid'
+        $mainText = Get-LocalizationEnemyRegistryMainSource
+        $oldRegistry = Get-LocalizationEnemyRegistrySource
+        $newRegistry = Get-LocalizationEnemyRegistrySource -WithoutSpewerZhTw
+        [IO.File]::WriteAllText((Join-Path $modRoot "$inner/AnotherScoreboard_localization.lua"), $mainText, $utf8)
+        [IO.File]::WriteAllText((Join-Path $modRoot "$inner/AnotherScoreboard_enemies.lua"), $oldRegistry, $utf8)
+        [IO.File]::WriteAllText((Join-Path $modRoot 'AnotherScoreboard.mod'), "version = 1`n", $utf8)
+        & git -C $repository add .
+        Add-TestTranslationRules -RepositoryRoot $repository
+        & git -C $repository commit --quiet -m 'base localization'
+
+        $runId = '86868686-4545-4666-8777-898989898989'
+        $runRoot = Join-Path $repository 'AI Auto Update/In Progress/anotherscoreboard-86868686'
+        $incoming = Join-Path $runRoot ".incoming-$runId"
+        New-Item -ItemType Directory -Path $incoming -Force | Out-Null
+        $downloadPath = Join-Path $incoming 'AS.zip'
+        $stream = [IO.File]::Open($downloadPath, [IO.FileMode]::CreateNew)
+        $zip = [IO.Compression.ZipArchive]::new($stream, [IO.Compression.ZipArchiveMode]::Create, $false)
+        try {
+            foreach ($entryText in @(
+                    @("AnotherScoreboard/$inner/AnotherScoreboard_localization.lua", $mainText),
+                    @("AnotherScoreboard/$inner/AnotherScoreboard_enemies.lua", $newRegistry),
+                    @('AnotherScoreboard/AnotherScoreboard.mod', "version = 2`n"))) {
+                $entry = $zip.CreateEntry($entryText[0])
+                $writer = [IO.StreamWriter]::new($entry.Open(), $utf8)
+                try { $writer.Write($entryText[1]) } finally { $writer.Dispose() }
+            }
+        }
+        finally { $zip.Dispose(); $stream.Dispose() }
+        $requestPath = Join-Path $TestDrive 'ra.json'
+        [ordered]@{
+            schemaVersion = 2; gameDomain = 'warhammer40kdarktide'; modId = 1203; mainFileId = 868
+            version = '2.0.0'; fileName = 'AS.zip'; pageUrl = 'https://www.nexusmods.com/warhammer40kdarktide/mods/1203'
+            pageVersion = '2.0.0'; pageUpdatedAt = '2026-01-02T00:00:00.0000000+00:00'; mainFileUploadedAtUtc = '2026-01-01T00:00:00.0000000+00:00'
+        } | ConvertTo-Json | Set-Content -LiteralPath $requestPath -NoNewline
+        $archiveSha = (Get-FileHash -LiteralPath $downloadPath -Algorithm SHA256).Hash.ToLowerInvariant()
+        $archiveSize = (Get-Item -LiteralPath $downloadPath).Length
+        (@(
+            '- Nexus MOD ID: 1203', '- Nexus URL: https://www.nexusmods.com/warhammer40kdarktide/mods/1203',
+            '- Nexus page version: 2.0.0', '- Nexus last updated: 2026-01-02T00:00:00.0000000+00:00',
+            '- Main file ID: 868', '- Main file version: 2.0.0',
+            '- Main file uploaded at UTC: 2026-01-01T00:00:00.0000000+00:00',
+            '- Archive filename: AS.zip', "- Archive size bytes: $archiveSize",
+            "- Archive SHA-256: $archiveSha", '- Acquisition method: nexus-browser'
+        ) -join "`n") | Set-Content -LiteralPath (Join-Path $repository 'README.md') -NoNewline
+        New-Item -ItemType Directory -Path (Join-Path $repository '.hash') -Force | Out-Null
+        (@(
+            'nexus_id=1203', 'nexus_url=https://www.nexusmods.com/warhammer40kdarktide/mods/1203',
+            'nexus_page_version=2.0.0', 'nexus_last_updated=2026-01-02T00:00:00.0000000+00:00',
+            'main_file_id=868', 'version=2.0.0', 'main_file_uploaded_at_utc=2026-01-01T00:00:00.0000000+00:00',
+            'filename=AS.zip', "size_bytes=$archiveSize", "sha256=$archiveSha", 'acquisition_method=nexus-browser'
+        ) -join "`n") | Set-Content -LiteralPath (Join-Path $repository '.hash/anotherscoreboard.hash') -NoNewline
+        & git -C $repository add README.md .hash/anotherscoreboard.hash
+        & git -C $repository commit --quiet -m 'base source metadata'
+
+        $sourceVerified = & $runnerPath run -RepositoryRoot $repository -ModDirectory 'AnotherScoreboard' -RunId $runId `
+            -SourceRequestPath $requestPath -Provider browser -DownloadedFilePath $downloadPath `
+            -SkillSourcePinPath $script:skillSourcePinPath -ObservationIntervalMilliseconds 0 -BaseRef HEAD `
+            -MetadataPath 'README.md', '.hash/anotherscoreboard.hash' -Until source-verified -PassThru
+        $sourceVerified.result | Should -Be 'passed'
+        $statePath = $sourceVerified.statePath
+        foreach ($stage in @('extract', 'install')) {
+            (& $runnerPath $stage -RepositoryRoot $repository -StatePath $statePath -PassThru).result | Should -Be 'passed'
+        }
+        $localized = & $runnerPath localization -RepositoryRoot $repository -StatePath $statePath -PassThru
+        $localized.result | Should -Be 'passed'
+        $localized.data.fileCount | Should -Be 2
+        (& $runnerPath build-commits -RepositoryRoot $repository -StatePath $statePath -PassThru).result | Should -Be 'passed'
+
+        $state = Get-Content -LiteralPath $statePath -Raw | ConvertFrom-Json -AsHashtable
+        $modRelative = 'Warhammer 40,000 DARKTIDE/mods/AnotherScoreboard'
+        $mainRelative = "$modRelative/$inner/AnotherScoreboard_localization.lua"
+        $registryRelative = "$modRelative/$inner/AnotherScoreboard_enemies.lua"
+        @($state.localizationFiles | ForEach-Object role) | Should -Be @('main', 'enemy-registry')
+        @($state.localizationFiles | ForEach-Object relativePath) | Should -Be @($mainRelative, $registryRelative)
+        @($state.evidenceTargetPaths) | Should -Contain $registryRelative
+        $registryRecord = $state.localizationFiles[1]
+        $registryRecord.worksetEditCount | Should -Be 1
+        $state.localizationFiles[0].worksetEditCount | Should -Be 0
+        $chain = $state.evidenceChain
+        $worktree = [string]$state.worktreePath
+        $changed = { param($base, $head) @(& git -C $worktree -c core.quotePath=false diff --name-only --no-renames "$base..$head") }
+        $showBlob = {
+            param([string] $Object)
+            $start = [Diagnostics.ProcessStartInfo]::new('git')
+            foreach ($argument in @('-C', $worktree, 'cat-file', 'blob', $Object)) { [void]$start.ArgumentList.Add($argument) }
+            $start.RedirectStandardOutput = $true
+            $start.StandardOutputEncoding = [Text.UTF8Encoding]::new($false)
+            $start.UseShellExecute = $false
+            $process = [Diagnostics.Process]::Start($start)
+            $text = $process.StandardOutput.ReadToEnd()
+            $process.WaitForExit()
+            $process.ExitCode | Should -Be 0
+            $text
+        }.GetNewClosure()
+        # C1 carries the upstream non-target file and never the registry.
+        & $changed $chain.c0Oid $chain.c1Oid | Should -Be @("$modRelative/AnotherScoreboard.mod")
+        # C2 is the upstream registry; C3 restores only its OLD zh-TW.
+        & $changed $chain.c1Oid $chain.c2Oid | Should -Be @($registryRelative)
+        & $changed $chain.c2Oid $chain.c3Oid | Should -Be @($registryRelative)
+        (& $showBlob "$($chain.c2Oid):$registryRelative") | Should -BeExactly $newRegistry
+        # Writeback inserts only the OLD zh-TW field at the head of the spewer name table.
+        $restoredRegistry = $newRegistry.Replace("name = {`n`t`t`t`ten = `"Poxwalker Spewers`",", "name = {`n`t`t`t`t[`"zh-tw`"] = `"瘟疫行屍噴吐者`",`n`t`t`t`ten = `"Poxwalker Spewers`",")
+        $restoredRegistry | Should -Not -BeExactly $newRegistry
+        (& $showBlob "$($chain.fOid):$registryRelative") | Should -BeExactly $restoredRegistry
+        (& $showBlob "$($chain.fOid):$mainRelative") | Should -BeExactly $mainText
+
+        $baselineStateBytes = [IO.File]::ReadAllBytes($statePath)
+        $manifestPath = [string]$state.localizationManifestPath
+        $baselineManifestBytes = [IO.File]::ReadAllBytes($manifestPath)
+        $validator = { & $validatorPath -StatePath $statePath -PassThru }
+        $restore = { [IO.File]::WriteAllBytes($statePath, $baselineStateBytes); [IO.File]::WriteAllBytes($manifestPath, $baselineManifestBytes) }
+        (& $validator).result | Should -Be 'passed'
+        & $restore
+
+        # A dropped registry record or a third record is never accepted.
+        $mutated = Get-Content -LiteralPath $statePath -Raw | ConvertFrom-Json -AsHashtable
+        $mutated.localizationFiles = @($mutated.localizationFiles[0])
+        $mutated | ConvertTo-Json -Depth 50 | Set-Content -LiteralPath $statePath -NoNewline
+        { & $validator } | Should -Throw '*exactly one localization file, plus only the allow-listed enemy registry*'
+        & $restore
+        $mutated = Get-Content -LiteralPath $statePath -Raw | ConvertFrom-Json -AsHashtable
+        $mutated.localizationFiles = @($mutated.localizationFiles) + @($mutated.localizationFiles[1])
+        $mutated | ConvertTo-Json -Depth 50 | Set-Content -LiteralPath $statePath -NoNewline
+        { & $validator } | Should -Throw '*exactly one localization file, plus only the allow-listed enemy registry*'
+        & $restore
+
+        # Merged indexed evidence that no longer matches the F registry blob is rejected.
+        $mergedIndexedPath = Join-Path ([string]$registryRecord.artifactDirectory) 'merged-indexed.lua'
+        $baselineMergedIndexed = [IO.File]::ReadAllBytes($mergedIndexedPath)
+        $tamperedIndexed = $utf8.GetBytes($newRegistry)
+        $tamperedSha = [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($tamperedIndexed)).ToLowerInvariant()
+        try {
+            [IO.File]::WriteAllBytes($mergedIndexedPath, $tamperedIndexed)
+            foreach ($path in @($statePath, $manifestPath)) {
+                $document = Get-Content -LiteralPath $path -Raw | ConvertFrom-Json -AsHashtable
+                $files = if ($document.Contains('localizationFiles')) { $document.localizationFiles } else { $document.files }
+                $files[1].mergedSha256 = $tamperedSha
+                $document | ConvertTo-Json -Depth 50 | Set-Content -LiteralPath $path -NoNewline
+            }
+            { & $validator } | Should -Throw '*F localization blob differs from workset merged indexed bytes*'
+        }
+        finally { [IO.File]::WriteAllBytes($mergedIndexedPath, $baselineMergedIndexed); & $restore }
+
+        # Registry OLD zh-TW survival is proven on the registry itself, not only on the main file.
+        $mainRecord = $state.localizationFiles[0]
+        $mergedPath = Join-Path ([string]$registryRecord.artifactDirectory) 'merged.lua'
+        $baselineMerged = [IO.File]::ReadAllBytes($mergedPath)
+        $receiptArguments = @{
+            WorksetPath = [string]$state.localizationWorkset.path
+            NewPath = Join-Path ([string]$mainRecord.artifactDirectory) 'new.lua'
+            MergedPath = Join-Path ([string]$mainRecord.artifactDirectory) 'merged.lua'
+            RunRoot = [string]$state.runRoot; RepositoryRoot = [string]$state.repositoryRoot
+            ExpectedBaseOid = [string]$chain.c0Oid; ExpectedUpstreamOid = [string]$chain.c2Oid; ExpectedModRelativePath = [string]$state.modRelativePath
+            EnemyRegistryNewPath = Join-Path ([string]$registryRecord.artifactDirectory) 'new.lua'
+            EnemyRegistryMergedPath = $mergedPath
+        }
+        $receiptVerifier = Join-Path $skillRoot 'scripts/Test-LocalizationWorksetReceipt.ps1'
+        (& $receiptVerifier @receiptArguments -PassThru).enemyRegistry.editCount | Should -Be 1
+        $alteredRegistry = $utf8.GetString($baselineMerged).Replace('["zh-tw"] = "瘟疫獵犬"', '["zh-tw"] = "獵犬"')
+        $alteredRegistry | Should -Not -BeExactly $utf8.GetString($baselineMerged)
+        $alteredSha = [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($utf8.GetBytes($alteredRegistry))).ToLowerInvariant()
+        try {
+            # An existing registry zh-TW is altered while the main file is byte-identical.
+            [IO.File]::WriteAllBytes($mergedPath, $utf8.GetBytes($alteredRegistry))
+            { & $receiptVerifier @receiptArguments -PassThru } | Should -Throw
+            foreach ($path in @($statePath, $manifestPath)) {
+                $document = Get-Content -LiteralPath $path -Raw | ConvertFrom-Json -AsHashtable
+                $files = if ($document.Contains('localizationFiles')) { $document.localizationFiles } else { $document.files }
+                $files[1].mergedRawSha256 = $alteredSha
+                $document | ConvertTo-Json -Depth 50 | Set-Content -LiteralPath $path -NoNewline
+            }
+            $gateError = $null
+            try { $null = & $validator } catch { $gateError = $_.Exception.Message }
+            $gateError | Should -Match 'localization-workset-boundary'
+            # The rejection comes from the receipt re-proof on the published registry, before any per-record hash check.
+            $gateError | Should -Not -Match 'Workset merged bytes differ'
+        }
+        finally { [IO.File]::WriteAllBytes($mergedPath, $baselineMerged); & $restore }
+        (Get-Content -LiteralPath $validatorPath -Raw) | Should -Match '@terminologyParameters @registryArtifactParameters'
+
+        # The two records are atomic: F with the merged main file but the registry at upstream bytes is rejected.
+        $fOid = [string]$chain.fOid
+        $worktreeRegistryBytes = [IO.File]::ReadAllBytes((Join-Path $worktree $registryRelative))
+        try {
+            [IO.File]::WriteAllText((Join-Path $worktree $registryRelative), $newRegistry, $utf8)
+            & git -C $worktree -c core.autocrlf=true add -- $registryRelative
+            & git -C $worktree commit --quiet -m 'publish only the main localization file'
+            $partial = Get-Content -LiteralPath $statePath -Raw | ConvertFrom-Json -AsHashtable
+            $partial.evidenceChain.fOid = (& git -C $worktree rev-parse HEAD).Trim()
+            $partial.evidenceChain.fTreeOid = (& git -C $worktree rev-parse 'HEAD^{tree}').Trim()
+            (& $showBlob "$($partial.evidenceChain.fOid):$mainRelative") | Should -BeExactly $mainText
+            $partial | ConvertTo-Json -Depth 50 | Set-Content -LiteralPath $statePath -NoNewline
+            $gateError = $null
+            try { $null = & $validator } catch { $gateError = $_.Exception.Message }
+            $gateError | Should -Match 'Worktree localization target differs from workset merged raw bytes'
+            # Even with the merged registry back in the worktree, the F tree that carries only the merged main file is rejected.
+            [IO.File]::WriteAllBytes((Join-Path $worktree $registryRelative), [IO.File]::ReadAllBytes((Join-Path ([string]$registryRecord.artifactDirectory) 'merged.lua')))
+            $gateError = $null
+            try { $null = & $validator } catch { $gateError = $_.Exception.Message }
+            $gateError | Should -Match 'F localization blob differs from workset merged indexed bytes'
+        }
+        finally {
+            & git -C $worktree reset --quiet --hard $fOid
+            [IO.File]::WriteAllBytes((Join-Path $worktree $registryRelative), $worktreeRegistryBytes)
+            & $restore
+        }
+        (& $validator).result | Should -Be 'passed'
+    }
+
+    # Scenario: The installed registry is edited while localization waits for AI review of a registry unit.
+    # Purpose: C2 would stage those raw bytes, so resume rejects any worktree registry that is not the workset NEW input.
+    It 'InterT868_RejectsARawWorktreeRegistryChangedWhileWaitingForReview' {
+        . (Join-Path $PSScriptRoot 'LocalizationEnemyRegistryCases.ps1')
+        $repository = Join-Path $TestDrive 'rw'
+        $modRoot = Join-Path $repository 'Warhammer 40,000 DARKTIDE/mods/AnotherScoreboard'
+        $inner = 'scripts/mods/AnotherScoreboard'
+        $utf8 = [Text.UTF8Encoding]::new($false)
+        New-Item -ItemType Directory -Path (Join-Path $modRoot $inner) -Force | Out-Null
+        & git -C $repository init --quiet
+        & git -C $repository config --local core.longpaths true
+        & git -C $repository config user.name 'Registry Waiting Test'
+        & git -C $repository config user.email 'registry-waiting@example.invalid'
+        $mainText = Get-LocalizationEnemyRegistryMainSource
+        $oldRegistry = Get-LocalizationEnemyRegistrySource
+        $newRegistry = $oldRegistry.Replace('en = "Ragers"', 'en = "Berserkers"')
+        [IO.File]::WriteAllText((Join-Path $modRoot "$inner/AnotherScoreboard_localization.lua"), $mainText, $utf8)
+        [IO.File]::WriteAllText((Join-Path $modRoot "$inner/AnotherScoreboard_enemies.lua"), $oldRegistry, $utf8)
+        & git -C $repository add .
+        Add-TestTranslationRules -RepositoryRoot $repository
+        & git -C $repository commit --quiet -m 'base localization'
+
+        $runId = '86868686-5656-4777-8888-909090909090'
+        $runRoot = Join-Path $repository 'AI Auto Update/In Progress/anotherscoreboard-86868686'
+        $incoming = Join-Path $runRoot ".incoming-$runId"
+        New-Item -ItemType Directory -Path $incoming -Force | Out-Null
+        $downloadPath = Join-Path $incoming 'AS-2.1.0.zip'
+        $stream = [IO.File]::Open($downloadPath, [IO.FileMode]::CreateNew)
+        $zip = [IO.Compression.ZipArchive]::new($stream, [IO.Compression.ZipArchiveMode]::Create, $false)
+        try {
+            foreach ($entryText in @(
+                    @("AnotherScoreboard/$inner/AnotherScoreboard_localization.lua", $mainText),
+                    @("AnotherScoreboard/$inner/AnotherScoreboard_enemies.lua", $newRegistry))) {
+                $entry = $zip.CreateEntry($entryText[0])
+                $writer = [IO.StreamWriter]::new($entry.Open(), $utf8)
+                try { $writer.Write($entryText[1]) } finally { $writer.Dispose() }
+            }
+        }
+        finally { $zip.Dispose(); $stream.Dispose() }
+        $requestPath = Join-Path $TestDrive 'rw.json'
+        [ordered]@{
+            schemaVersion = 2; gameDomain = 'warhammer40kdarktide'; modId = 1203; mainFileId = 869
+            version = '2.1.0'; fileName = 'AS-2.1.0.zip'; pageUrl = 'https://www.nexusmods.com/warhammer40kdarktide/mods/1203'
+            pageVersion = '2.1.0'; pageUpdatedAt = '2026-01-03T00:00:00.0000000+00:00'; mainFileUploadedAtUtc = '2026-01-03T00:00:00.0000000+00:00'
+        } | ConvertTo-Json | Set-Content -LiteralPath $requestPath -NoNewline
+
+        $waiting = & $runnerPath run -RepositoryRoot $repository -ModDirectory 'AnotherScoreboard' -RunId $runId -WorktreeParent $TestDrive `
+            -SourceRequestPath $requestPath -Provider browser -DownloadedFilePath $downloadPath `
+            -SkillSourcePinPath $script:skillSourcePinPath -ObservationIntervalMilliseconds 0 -BaseRef HEAD `
+            -Until localized -PassThru
+        $waiting.result | Should -Be 'waiting-input' -Because ($waiting | ConvertTo-Json -Depth 6 -Compress)
+        $waiting.stage | Should -Be 'localization-workset'
+        $workset = Get-Content -LiteralPath $waiting.data.worksetPath -Raw | ConvertFrom-Json -AsHashtable
+        $pending = @($workset.units | Where-Object { [string]$_.action -ceq 'AI_REQUIRED' })
+        $pending.Count | Should -Be 1
+        $pending[0].key | Should -BeExactly 'row_elite_rager'
+        $pending[0].reviewStatus = 'approved'
+        $pending[0].suggestedZhTwExpression = '"狂戰士"'
+        [IO.File]::WriteAllText($waiting.data.worksetPath, ($workset | ConvertTo-Json -Depth 40), $utf8)
+
+        $state = Get-Content -LiteralPath $waiting.statePath -Raw | ConvertFrom-Json
+        $installedRegistry = Join-Path ([string]$state.installRoot) "$inner/AnotherScoreboard_enemies.lua"
+        $installedBytes = [IO.File]::ReadAllBytes($installedRegistry)
+        [IO.File]::WriteAllText($installedRegistry, $newRegistry.Replace('threat = 2', 'threat = 3'), $utf8)
+        { & $runnerPath localization -RepositoryRoot $repository -StatePath $waiting.statePath -PassThru } |
+            Should -Throw '*Raw worktree enemy registry differs from the workset NEW input*'
+
+        [IO.File]::WriteAllBytes($installedRegistry, $installedBytes)
+        $resumed = & $runnerPath localization -RepositoryRoot $repository -StatePath $waiting.statePath -PassThru
+        $resumed.result | Should -Be 'passed'
+        $localizedState = Get-Content -LiteralPath $waiting.statePath -Raw | ConvertFrom-Json -AsHashtable
+        @($localizedState.localizationFiles | ForEach-Object role) | Should -Be @('main', 'enemy-registry')
+        $registryMerged = [IO.File]::ReadAllText((Join-Path ([string]$localizedState.localizationFiles[1].artifactDirectory) 'merged.lua'))
+        $registryMerged | Should -Match '\["zh-tw"\] = "狂戰士"'
+        $registryMerged | Should -Match 'en = "Berserkers"'
     }
 
     # Scenario: The installed MOD root is swapped for a junction while localization waits for AI review and the same stage later resumes.
