@@ -5,7 +5,7 @@
 
 ## Unreleased
 
-- SYP-870: register `game-new-mood-falls-back-to-english` (P2/open, tracked by SYP-743). VFX Swapper reads its mood list from the game at runtime, so a mood added by a game patch shows the English label in game; the pipeline cannot see game-side changes. Mods UnitT870 locks `DEFAULT_MOODS` to the real name table, and a listed mood without a name still blocks with `dynamic_list_mapping_incomplete`.
+- SYP-870: register `game-new-mood-falls-back-to-english` (P1/open: no independent defense blocks the sample, so it is escalated to the user; related to SYP-743). VFX Swapper reads its mood list from the game at runtime, so a mood added by a game patch shows the English label in game; the pipeline cannot see game-side changes. Mods UnitT870 locks `DEFAULT_MOODS` to the real name table, and a listed mood without a name still blocks with `dynamic_list_mapping_incomplete`. Neither defense blocks a mood added by the game.
 
 - SYP-868: `mod-update.ps1` publishes the allow-listed Another Scoreboard enemy registry (`scripts/mods/AnotherScoreboard/AnotherScoreboard_enemies.lua`) as a second C2/C3 localization record (`role = enemy-registry`) beside the main file (`role = main`), bound to its raw NEW hash before C2 and to `apply.enemyRegistry` after Apply; any other NEW file key, registry path, OLD/NEW mismatch or missing registry receipt still fails closed before AI review or Apply. The Candidate Gate accepts that second record only when the workset carries the registry, binds records by role, and re-runs the receipt verifier on the published registry bytes so OLD zh-TW survival is re-proved.
 
