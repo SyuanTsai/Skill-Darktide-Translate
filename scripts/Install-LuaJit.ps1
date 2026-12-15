@@ -20,6 +20,21 @@ unsupported. The receipt carries no MOD #439 build provenance.
 The LuaJIT installer holds a lock beside install-receipt.json.
 Install-TestEnvironment.ps1 does not take that lock. Run the two installers separately.
 
+Each publication first writes .luajit-install-transaction.json beside the
+receipt. It records the transaction id, its backup name, the previous install's
+file hashes, the new install's file hashes, and the pending receipt. While the
+marker exists, the install directory may be briefly missing or replaced and the
+receipt may lag the executable; treat the install as busy. The next run
+completes a published transaction or restores this transaction's verified
+backup. A backup, staging directory, or temporary receipt that no marker owns
+is reported and kept, never restored or deleted.
+
+The receipt files table lists every published file except the executable. A
+missing or extra file, including a top-level one, forces a rebuild.
+
+The Windows build runs through cmd.exe, so it rejects a UNC or '^' source or
+temporary path before building.
+
 .PARAMETER ToolRoot
 Absolute install root. An explicit value takes precedence over the test
 environment configuration and its tool-root environment override.
@@ -38,6 +53,10 @@ returns its version banner.
 .PARAMETER NativeCommandsForTest
 Test only. Override VsWhere or VersionProbe with an executable followed by its
 leading arguments. The installer appends the usual native arguments.
+
+.PARAMETER TransactionHookForTest
+Test only. Receives each publication phase name: Prepared, BackedUp, Published,
+Committed, and Discarding (the backup was moved aside and is about to be deleted).
 #>
 [CmdletBinding()]
 param(
@@ -45,7 +64,8 @@ param(
     [string] $SourceDirectory,
     [scriptblock] $BuildCommandForTest,
     [scriptblock] $VersionProbeForTest,
-    [hashtable] $NativeCommandsForTest = @{}
+    [hashtable] $NativeCommandsForTest = @{},
+    [scriptblock] $TransactionHookForTest
 )
 
 Set-StrictMode -Version Latest
@@ -76,12 +96,13 @@ $installParent = Join-Path $ToolRoot 'luajit'
 $installDirectory = Join-Path $installParent $commit
 $installedExecutable = Join-Path $installDirectory $executableName
 $receiptPath = Join-Path $ToolRoot 'install-receipt.json'
+$transactionMarkerPath = Join-Path $ToolRoot '.luajit-install-transaction.json'
 $lockName = '.luajit-install.lock'
 $versionPattern = '\A' + [regex]::Escape($expectedVersion) + '(?:\s|\z)'
 
 function Assert-LuaJitPaths([string[]] $AdditionalPaths = @()) {
     # The executable and receipt checks also walk the install directory, install parent, and tool root.
-    foreach ($path in @($installedExecutable, $receiptPath) + $AdditionalPaths) {
+    foreach ($path in @($installedExecutable, $receiptPath, $transactionMarkerPath) + $AdditionalPaths) {
         if (Test-PortableReparseItem -Path $path) {
             throw "LuaJIT install paths cannot contain reparse points or symbolic links: $path"
         }
@@ -144,7 +165,39 @@ function Get-LuaJitSha256([string] $Path) {
     (Get-FileHash -LiteralPath $Path -Algorithm SHA256).Hash.ToLowerInvariant()
 }
 
+function Get-LuaJitTextSha256([string] $Text) {
+    [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData([Text.Encoding]::UTF8.GetBytes($Text))).ToLowerInvariant()
+}
+
+function Get-LuaJitDirectoryInventory([string] $Directory) {
+    # Every file below the directory, top level included, keyed by its '/' relative path.
+    Assert-LuaJitPaths @($Directory)
+    $paths = [Collections.Generic.SortedDictionary[string, string]]::new([StringComparer]::Ordinal)
+    foreach ($entry in @(Get-ChildItem -LiteralPath $Directory -Recurse -Force)) {
+        if (($entry.Attributes -band [IO.FileAttributes]::ReparsePoint) -ne 0 -or $entry.LinkType) {
+            throw "LuaJIT install files cannot contain reparse points or symbolic links: $($entry.FullName)"
+        }
+        if ($entry.PSIsContainer) { continue }
+        $relativePath = [IO.Path]::GetRelativePath($Directory, $entry.FullName).Replace([IO.Path]::DirectorySeparatorChar, '/')
+        $paths[$relativePath] = $entry.FullName
+    }
+    $files = [Collections.Specialized.OrderedDictionary]::new([StringComparer]::Ordinal)
+    foreach ($relativePath in $paths.Keys) { $files[$relativePath] = Get-LuaJitSha256 $paths[$relativePath] }
+    $files
+}
+
+function Test-LuaJitInventoryEqual($Actual, $Expected) {
+    if ($Actual -isnot [Collections.IDictionary] -or $Expected -isnot [Collections.IDictionary] -or $Actual.Count -ne $Expected.Count) {
+        return $false
+    }
+    foreach ($relativePath in $Actual.Keys) {
+        if (-not $Expected.Contains($relativePath) -or [string]$Expected[$relativePath] -cne [string]$Actual[$relativePath]) { return $false }
+    }
+    $true
+}
+
 function Get-LuaJitCompanionHashes([string] $Directory) {
+    # The receipt files table lists every published file except the executable, which the sha256 field covers.
     $jitDirectory = Join-Path $Directory 'jit'
     $requiredFiles = @((Join-Path $jitDirectory 'vmdef.lua'))
     if ($IsWindows) { $requiredFiles += Join-Path $Directory 'lua51.dll' }
@@ -152,18 +205,8 @@ function Get-LuaJitCompanionHashes([string] $Directory) {
         if (-not [IO.File]::Exists($path)) { throw "Required LuaJIT companion file is missing: $path" }
     }
     Assert-LuaJitPaths (@($jitDirectory) + $requiredFiles)
-
-    $entries = @(Get-ChildItem -LiteralPath $jitDirectory -Recurse -Force)
-    $files = [Collections.Specialized.OrderedDictionary]::new([StringComparer]::Ordinal)
-    foreach ($entry in $entries) {
-        if (($entry.Attributes -band [IO.FileAttributes]::ReparsePoint) -ne 0) {
-            throw "LuaJIT companion files cannot contain reparse points or symbolic links: $($entry.FullName)"
-        }
-        if ($entry.PSIsContainer) { continue }
-        $relativePath = [IO.Path]::GetRelativePath($Directory, $entry.FullName).Replace([IO.Path]::DirectorySeparatorChar, '/')
-        $files[$relativePath] = Get-LuaJitSha256 $entry.FullName
-    }
-    if ($IsWindows) { $files['lua51.dll'] = Get-LuaJitSha256 $requiredFiles[1] }
+    $files = Get-LuaJitDirectoryInventory $Directory
+    $files.Remove($executableName)
     $files
 }
 
@@ -177,6 +220,60 @@ function Read-LuaJitInstallReceipt {
     $current
 }
 
+function New-LuaJitReceiptText([Collections.IDictionary] $Entry) {
+    # Replace only the luajit member. Other members keep their JSON tokens, including high-precision numbers.
+    [void](Read-LuaJitInstallReceipt)
+    $text = if ([IO.File]::Exists($receiptPath)) { [IO.File]::ReadAllText($receiptPath) }
+    else { '{"schemaVersion":1,"pester":null,"powerShell":null}' }
+    $documentOptions = [Text.Json.JsonDocumentOptions]::new()
+    $documentOptions.MaxDepth = 128
+    $root = [Text.Json.Nodes.JsonNode]::Parse($text, $null, $documentOptions)
+    if ($root -isnot [Text.Json.Nodes.JsonObject]) { throw "Install receipt must be a JSON object: $receiptPath" }
+    $entryJson = ConvertTo-Json -InputObject $Entry -Depth 20 -Compress -WarningAction Stop
+    [void]$root.Remove('luajit')
+    $root.Add('luajit', [Text.Json.Nodes.JsonNode]::Parse($entryJson))
+    $options = [Text.Json.JsonSerializerOptions]::new()
+    $options.WriteIndented = $true
+    $options.Encoder = [Text.Encodings.Web.JavaScriptEncoder]::UnsafeRelaxedJsonEscaping
+    $root.ToJsonString($options) + [char]10
+}
+
+function Write-LuaJitNewFile([string] $Path, [string] $Text) {
+    Assert-LuaJitPaths @($Path)
+    $bytes = [Text.UTF8Encoding]::new($false).GetBytes($Text)
+    $stream = [IO.File]::Open($Path, 'CreateNew', 'Write', 'None')
+    try {
+        $stream.Write($bytes, 0, $bytes.Length)
+        $stream.Flush($true)
+    }
+    finally { $stream.Dispose() }
+}
+
+function Write-LuaJitAtomicFile([string] $Path, [string] $Temporary, [string] $Text) {
+    Write-LuaJitNewFile $Temporary $Text
+    Assert-LuaJitPaths @($Temporary, $Path)
+    [IO.File]::Move($Temporary, $Path, $true)
+}
+
+function Remove-LuaJitOwnedItem([string] $Path) {
+    if (-not (Test-Path -LiteralPath $Path)) { return }
+    if (Test-PortableReparseItem -Path $Path) { throw "LuaJIT install paths cannot contain reparse points or symbolic links: $Path" }
+    Remove-Item -LiteralPath $Path -Recurse -Force
+}
+
+function Invoke-LuaJitTransactionHook([string] $Phase) {
+    if ($null -ne $TransactionHookForTest) { & $TransactionHookForTest $Phase }
+}
+
+function Remove-LuaJitTransactionBackup([string] $Backup, [string] $Discard) {
+    # Move the verified backup to a cleanup-only name first. An interrupted or partial delete then leaves a
+    # directory that the next run deletes without restoring, instead of a damaged backup that blocks recovery.
+    Assert-LuaJitPaths @($Backup, $Discard)
+    if (Test-Path -LiteralPath $Backup) { Rename-Item -LiteralPath $Backup -NewName (Split-Path -Leaf $Discard) }
+    Invoke-LuaJitTransactionHook 'Discarding'
+    Remove-LuaJitOwnedItem $Discard
+}
+
 function Get-VerifiedLuaJitVersion($Entry) {
     if ($Entry -isnot [Collections.IDictionary] -or $Entry['commit'] -cne $commit -or
         $Entry['version'] -cnotmatch $versionPattern -or $Entry['files'] -isnot [Collections.IDictionary] -or
@@ -186,65 +283,106 @@ function Get-VerifiedLuaJitVersion($Entry) {
     }
     try {
         if ((Get-LuaJitSha256 $installedExecutable) -cne $Entry['sha256']) { return }
-        $files = Get-LuaJitCompanionHashes $installDirectory
-        if ($files.Count -ne $Entry['files'].Count) { return }
-        foreach ($relativePath in $files.Keys) {
-            if ($files[$relativePath] -cne $Entry['files'][$relativePath]) { return }
-        }
+        # The published directory must hold exactly the recorded files: an extra or missing file forces a rebuild.
+        if (-not (Test-LuaJitInventoryEqual (Get-LuaJitCompanionHashes $installDirectory) $Entry['files'])) { return }
         $version = Get-LuaJitVersion $installedExecutable
         if ($version -ceq $Entry['version']) { $version }
     }
     catch { return }
 }
 
-function Repair-LuaJitInterruptedInstall($Entry) {
+function Read-LuaJitTransactionMarker {
+    $fail = { param($Reason) throw "The interrupted LuaJIT install transaction in '$transactionMarkerPath' cannot be recovered automatically: $Reason Nothing was restored or deleted. Inspect the marker and the backup it names, then remove the marker to continue." }
+    try { $marker = ConvertFrom-Json -InputObject ([IO.File]::ReadAllText($transactionMarkerPath)) -AsHashtable -NoEnumerate -DateKind String }
+    catch { & $fail 'the marker is not valid JSON.' }
+    if ($marker -isnot [Collections.IDictionary] -or $marker['schemaVersion'] -ne 1 -or
+        [string]$marker['id'] -cnotmatch '\A[0-9a-f]{32}\z' -or [string]$marker['commit'] -cnotmatch '\A[0-9a-f]{40}\z' -or
+        [string]$marker['backup'] -cne ('{0}.backup-{1}' -f $marker['commit'], $marker['id']) -or
+        $marker['publishedFiles'] -isnot [Collections.IDictionary] -or $marker['publishedFiles'].Count -eq 0 -or
+        ($null -ne $marker['previousFiles'] -and $marker['previousFiles'] -isnot [Collections.IDictionary]) -or
+        $marker['pendingReceipt'] -isnot [string] -or
+        (Get-LuaJitTextSha256 $marker['pendingReceipt']) -cne [string]$marker['pendingReceiptSha256']) {
+        & $fail 'the marker is incomplete or its pending receipt hash does not match.'
+    }
+    $previousSha256 = if ($null -eq $marker['previousFiles']) { $null } else { $marker['previousFiles'][$executableName] }
+    if ([string]$previousSha256 -cne [string]$marker['previousSha256']) { & $fail 'the recorded previous SHA-256 does not match the recorded previous files.' }
+    $pending = ConvertFrom-Json -InputObject $marker['pendingReceipt'] -AsHashtable -NoEnumerate -DateKind String
+    if ($pending -isnot [Collections.IDictionary] -or $pending['luajit'] -isnot [Collections.IDictionary] -or
+        $pending['luajit']['commit'] -cne $marker['commit']) {
+        & $fail 'the pending receipt does not describe the transaction commit.'
+    }
+    [pscustomobject]@{ Marker = $marker; Entry = $pending['luajit']; Fail = $fail }
+}
+
+function Resolve-LuaJitInterruptedTransaction {
+    $transaction = Read-LuaJitTransactionMarker
+    $marker = $transaction.Marker
+    $fail = $transaction.Fail
+    $id = [string]$marker['id']
+    $target = Join-Path $installParent ([string]$marker['commit'])
+    $backup = Join-Path $installParent ([string]$marker['backup'])
+    $staging = "$target.staging-$id"
+    $discard = "$target.discard-$id"
+    $ownedFiles = @((Join-Path $ToolRoot "install-receipt.$id.tmp"), (Join-Path $ToolRoot ".luajit-install-transaction.$id.tmp"))
+    Assert-LuaJitPaths (@($target, $backup, $staging, $discard) + $ownedFiles)
+
+    $targetExists = Test-Path -LiteralPath $target
+    $published = $targetExists -and (Test-LuaJitInventoryEqual (Get-LuaJitDirectoryInventory $target) $marker['publishedFiles'])
+    $hasBackup = Test-Path -LiteralPath $backup
+    $hasDiscard = Test-Path -LiteralPath $discard
+    # A discard directory exists only after the new build was published and the receipt committed.
+    if ($hasDiscard -and -not $published) { & $fail "'$discard' exists but '$target' is not the recorded new build." }
+    if ($hasBackup) {
+        # Use a backup only when it is this transaction's backup and still holds the recorded previous install.
+        if ($null -eq $marker['previousFiles']) { & $fail "backup '$backup' exists but the transaction recorded no previous install." }
+        if (-not (Test-LuaJitInventoryEqual (Get-LuaJitDirectoryInventory $backup) $marker['previousFiles'])) {
+            & $fail "backup '$backup' no longer matches the recorded previous install (executable SHA-256 $($marker['previousSha256']))."
+        }
+    }
+
+    foreach ($path in $ownedFiles) { Remove-LuaJitOwnedItem $path }
+    if ($published) {
+        $current = (Read-LuaJitInstallReceipt)['luajit']
+        $committed = $current -is [Collections.IDictionary] -and
+            (ConvertTo-Json -InputObject $current -Depth 20 -Compress) -ceq (ConvertTo-Json -InputObject $transaction.Entry -Depth 20 -Compress)
+        if (-not $committed) { Write-LuaJitAtomicFile $receiptPath $ownedFiles[0] (New-LuaJitReceiptText $transaction.Entry) }
+        Remove-LuaJitTransactionBackup $backup $discard
+        Write-Host "Completed the interrupted LuaJIT install transaction $id."
+    }
+    elseif ($hasBackup) {
+        if ($targetExists) { & $fail "'$target' exists beside its backup but is not the recorded new build." }
+        Rename-Item -LiteralPath $backup -NewName (Split-Path -Leaf $target)
+        Write-Host "Restored the previous LuaJIT install from the interrupted transaction $id."
+    }
+    Remove-LuaJitOwnedItem $staging
+    Remove-LuaJitOwnedItem $transactionMarkerPath
+}
+
+function Repair-LuaJitInterruptedInstall {
     Assert-LuaJitPaths
-    if ([IO.Directory]::Exists($installParent)) {
-        foreach ($stale in Get-ChildItem -LiteralPath $installParent -Filter "$commit.staging-*" -Force) {
-            Assert-LuaJitPaths @($stale.FullName)
-            Remove-Item -LiteralPath $stale.FullName -Recurse -Force
+    if (Test-Path -LiteralPath $transactionMarkerPath) { Resolve-LuaJitInterruptedTransaction }
+    # Residue that no transaction marker owns may hold the only copy of a previous install: report it, never use or delete it.
+    $residue = @(
+        if ([IO.Directory]::Exists($installParent)) {
+            Get-ChildItem -LiteralPath $installParent -Filter "$commit.backup-*" -Force
+            Get-ChildItem -LiteralPath $installParent -Filter "$commit.staging-*" -Force
+            Get-ChildItem -LiteralPath $installParent -Filter "$commit.discard-*" -Force
         }
+        Get-ChildItem -LiteralPath $ToolRoot -Filter 'install-receipt.*.tmp' -Force
+        Get-ChildItem -LiteralPath $ToolRoot -Filter '.luajit-install-transaction.*.tmp' -Force
+    )
+    foreach ($item in $residue) {
+        Write-Warning "LuaJIT install residue is not part of a recorded transaction and was kept for inspection: $($item.FullName). Remove it manually once it is no longer needed."
     }
-    foreach ($stale in Get-ChildItem -LiteralPath $ToolRoot -Filter 'install-receipt.*.tmp' -File -Force) {
-        Assert-LuaJitPaths @($stale.FullName)
-        Remove-Item -LiteralPath $stale.FullName -Force
+}
+
+function Assert-LuaJitCmdPath([string] $Path, [string] $Label) {
+    # cmd.exe cannot use a UNC working directory and 'call' re-parses carets.
+    if ($Path.StartsWith('\\', [StringComparison]::Ordinal) -or $Path.StartsWith('//', [StringComparison]::Ordinal)) {
+        throw "The LuaJIT $Label is a UNC path that cmd.exe cannot use as its working directory: $Path. Use a local or mapped drive path."
     }
-    $backups = @(if ([IO.Directory]::Exists($installParent)) {
-        Get-ChildItem -LiteralPath $installParent -Filter "$commit.backup-*" -Directory -Force
-    })
-    $installedVersion = Get-VerifiedLuaJitVersion $Entry
-    if ($installedVersion) {
-        foreach ($backup in $backups) {
-            Assert-LuaJitPaths @($backup.FullName)
-            Remove-Item -LiteralPath $backup.FullName -Recurse -Force
-        }
-        return $installedVersion
-    }
-    if ($backups.Count -gt 1) {
-        throw "Multiple recoverable LuaJIT backups exist in '$installParent'. Inspect them and retain the previous install before retrying."
-    }
-    if ($backups.Count -eq 1) {
-        $backupPath = $backups[0].FullName
-        $displacedPath = "$installDirectory.staging-$([guid]::NewGuid().ToString('N'))"
-        Assert-LuaJitPaths @($backupPath, $displacedPath)
-        $displaced = Test-Path -LiteralPath $installDirectory
-        if ($displaced) { Rename-Item -LiteralPath $installDirectory -NewName (Split-Path -Leaf $displacedPath) }
-        try {
-            Assert-LuaJitPaths @($backupPath)
-            Rename-Item -LiteralPath $backupPath -NewName $commit
-        }
-        catch {
-            if ($displaced) {
-                Assert-LuaJitPaths @($displacedPath)
-                Rename-Item -LiteralPath $displacedPath -NewName $commit
-            }
-            throw
-        }
-        if ($displaced) {
-            Assert-LuaJitPaths @($displacedPath)
-            Remove-Item -LiteralPath $displacedPath -Recurse -Force
-        }
-        Get-VerifiedLuaJitVersion $Entry
+    if ($Path.Contains('^')) {
+        throw "The LuaJIT $Label contains '^', which cmd.exe 'call' would misparse: $Path. Use a path without '^'."
     }
 }
 
@@ -260,8 +398,8 @@ Assert-LuaJitPaths @((Join-Path $ToolRoot $lockName))
 [void][IO.Directory]::CreateDirectory($ToolRoot)
 $lock = Enter-PortableFileLock -Root $ToolRoot -Leaf $lockName -TimeoutMilliseconds 5000 -Label 'LuaJIT install receipt'
 try {
-    $receipt = Read-LuaJitInstallReceipt
-    $installedVersion = Repair-LuaJitInterruptedInstall $receipt['luajit']
+    Repair-LuaJitInterruptedInstall
+    $installedVersion = Get-VerifiedLuaJitVersion (Read-LuaJitInstallReceipt)['luajit']
     if ($installedVersion) {
         Assert-LuaJitPaths
         Write-LuaJitInstallResult 'LuaJIT is already installed and matches its receipt' $installedVersion
@@ -270,7 +408,8 @@ try {
 
     $git = Get-Command -Name git -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
     if ($null -eq $git) { throw 'Git was not found. Install Git and ensure git is on PATH.' }
-    if (($IsWindows -and $null -eq $BuildCommandForTest) -or $NativeCommandsForTest.ContainsKey('VsWhere')) {
+    $useMsvc = ($IsWindows -and $null -eq $BuildCommandForTest) -or $NativeCommandsForTest.ContainsKey('VsWhere')
+    if ($useMsvc) {
         $remediation = 'Install Visual Studio Build Tools with Desktop development with C++ and MSVC x64/x86 build tools.'
         $vswhereCommand = if ($NativeCommandsForTest.ContainsKey('VsWhere')) { $NativeCommandsForTest['VsWhere'] }
         else {
@@ -288,6 +427,7 @@ try {
         $vcvars = Join-Path $installationPath 'VC/Auxiliary/Build/vcvars64.bat'
         if (-not (Test-Path -LiteralPath $vcvars -PathType Leaf)) { throw "vcvars64.bat was not found at '$vcvars'. $remediation" }
         if ($vcvars.Contains('%')) { throw "The Visual Studio path contains a percent sign that cmd.exe would expand: $vcvars" }
+        if ($vcvars.Contains('^')) { throw "The Visual Studio path contains '^', which cmd.exe 'call' would misparse: $vcvars" }
         if ($null -eq $BuildCommandForTest) {
             $cmd = Get-Command -Name cmd.exe -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
             if ($null -eq $cmd) { throw 'cmd.exe was not found. Restore cmd.exe on PATH to run the MSVC build.' }
@@ -302,7 +442,17 @@ try {
     $workDirectory = $null
     $stagingDirectory = "$installDirectory.staging-$id"
     $backupDirectory = "$installDirectory.backup-$id"
+    $discardDirectory = "$installDirectory.discard-$id"
     $receiptTemporary = Join-Path $ToolRoot "install-receipt.$id.tmp"
+    $markerTemporary = Join-Path $ToolRoot ".luajit-install-transaction.$id.tmp"
+    if ($useMsvc) {
+        # Reject paths that the cmd.exe build cannot use before cloning or building anything.
+        if ([string]::IsNullOrWhiteSpace($SourceDirectory)) {
+            Assert-LuaJitCmdPath (Join-Path ([IO.Path]::GetTempPath()) "luajit-install-$id") 'temporary directory'
+        }
+        else { Assert-LuaJitCmdPath $SourceDirectory 'source directory' }
+    }
+
     try {
         if ([string]::IsNullOrWhiteSpace($SourceDirectory)) {
             $workDirectory = Join-Path ([IO.Path]::GetTempPath()) "luajit-install-$id"
@@ -314,6 +464,7 @@ try {
             if ($LASTEXITCODE -ne 0) { throw "LuaJIT git checkout failed (exit $LASTEXITCODE)." }
         }
         else { $SourceDirectory = (Resolve-Path -LiteralPath $SourceDirectory).ProviderPath }
+        if ($useMsvc) { Assert-LuaJitCmdPath $SourceDirectory 'source directory' }
         $actualCommit = ([string](& $git.Path -C $SourceDirectory rev-parse HEAD)).Trim()
         if ($LASTEXITCODE -ne 0 -or $actualCommit -cne $commit) {
             throw "Source commit verification failed: expected $commit, got '$actualCommit'."
@@ -351,47 +502,62 @@ try {
         Copy-Item -LiteralPath $builtExecutable -Destination $stagedExecutable
         Copy-Item -LiteralPath (Join-Path $sourceFiles 'jit') -Destination $stagingDirectory -Recurse
         if ($IsWindows) { Copy-Item -LiteralPath (Join-Path $sourceFiles 'lua51.dll') -Destination $stagingDirectory }
-        $companionHashes = Get-LuaJitCompanionHashes $stagingDirectory
         $stagedVersion = Get-LuaJitVersion $stagedExecutable
         if ($stagedVersion -cnotmatch $versionPattern) {
             throw "Staged LuaJIT version mismatch: expected version '$expectedVersion', got '$stagedVersion'."
         }
 
-        Assert-LuaJitPaths @($stagedExecutable, $receiptTemporary)
+        Assert-LuaJitPaths @($stagedExecutable, $receiptTemporary, $markerTemporary)
         # Give this publication its own timestamp, even when Copy-Item preserves the build's mtime.
         [IO.File]::SetLastWriteTimeUtc($stagedExecutable, [DateTime]::UtcNow)
-        $stagedHash = Get-LuaJitSha256 $stagedExecutable
-        $receipt = Read-LuaJitInstallReceipt
-        $receipt['luajit'] = [ordered]@{
+        $companionHashes = Get-LuaJitCompanionHashes $stagingDirectory
+        $publishedFiles = Get-LuaJitDirectoryInventory $stagingDirectory
+        $previousFiles = $null
+        if (Test-Path -LiteralPath $installDirectory) {
+            if (-not [IO.Directory]::Exists($installDirectory)) { throw "The LuaJIT install path is not a directory: $installDirectory" }
+            $previousFiles = Get-LuaJitDirectoryInventory $installDirectory
+        }
+        $receiptText = New-LuaJitReceiptText ([ordered]@{
+                commit = $commit
+                version = $stagedVersion
+                sha256 = $publishedFiles[$executableName]
+                installedAtUtc = [DateTime]::UtcNow.ToString('o')
+                files = $companionHashes
+            })
+
+        # The marker records the transaction before any install path changes. It also tells readers that the
+        # install directory may be briefly missing or replaced and that the receipt may lag the executable.
+        $marker = [ordered]@{
+            schemaVersion = 1
+            id = $id
             commit = $commit
-            version = $stagedVersion
-            sha256 = $stagedHash
-            installedAtUtc = [DateTime]::UtcNow.ToString('o')
-            files = $companionHashes
+            backup = Split-Path -Leaf $backupDirectory
+            previousSha256 = if ($null -eq $previousFiles) { $null } else { $previousFiles[$executableName] }
+            previousFiles = $previousFiles
+            publishedFiles = $publishedFiles
+            pendingReceiptSha256 = Get-LuaJitTextSha256 $receiptText
+            pendingReceipt = $receiptText
         }
-        $receiptJson = ConvertTo-Json -InputObject $receipt -Depth 100 -WarningAction Stop
-        $receiptBytes = [Text.Encoding]::UTF8.GetBytes($receiptJson + [char]10)
-        Assert-LuaJitPaths @($receiptTemporary)
-        $temporaryStream = [IO.File]::Open($receiptTemporary, 'CreateNew', 'Write', 'None')
-        try {
-            $temporaryStream.Write($receiptBytes, 0, $receiptBytes.Length)
-            $temporaryStream.Flush($true)
-        }
-        finally { $temporaryStream.Dispose() }
+        Write-LuaJitAtomicFile $transactionMarkerPath $markerTemporary (ConvertTo-Json -InputObject $marker -Depth 20 -WarningAction Stop)
+        Invoke-LuaJitTransactionHook 'Prepared'
+        Write-LuaJitNewFile $receiptTemporary $receiptText
 
         $backedUp = $false
         $published = $false
         try {
             Assert-LuaJitPaths @($backupDirectory)
-            if (Test-Path -LiteralPath $installDirectory) {
+            if ($null -ne $previousFiles) {
                 Rename-Item -LiteralPath $installDirectory -NewName (Split-Path -Leaf $backupDirectory)
                 $backedUp = $true
+                Invoke-LuaJitTransactionHook 'BackedUp'
             }
             Assert-LuaJitPaths @($stagedExecutable)
             Rename-Item -LiteralPath $stagingDirectory -NewName $commit
             $published = $true
+            Invoke-LuaJitTransactionHook 'Published'
             Assert-LuaJitPaths @($receiptTemporary)
             [IO.File]::Move($receiptTemporary, $receiptPath, $true)
+            Invoke-LuaJitTransactionHook 'Committed'
         }
         catch {
             $publicationError = $_
@@ -403,21 +569,22 @@ try {
                     Rename-Item -LiteralPath $backupDirectory -NewName $commit
                 }
             }
-            catch { throw "LuaJIT publication failed: $publicationError. Rollback failed: $_. Check '$installDirectory' and '$backupDirectory'." }
+            catch { throw "LuaJIT publication failed: $publicationError. Rollback failed: $_. Check '$installDirectory', '$backupDirectory' and '$transactionMarkerPath'; the next run recovers them." }
+            Remove-LuaJitOwnedItem $transactionMarkerPath
             throw
         }
-        if ($backedUp -and -not (Test-PortableReparseItem -Path $backupDirectory)) {
-            Remove-Item -LiteralPath $backupDirectory -Recurse -Force -ErrorAction Continue
+        try {
+            if ($backedUp) { Remove-LuaJitTransactionBackup $backupDirectory $discardDirectory }
+            Remove-LuaJitOwnedItem $transactionMarkerPath
         }
+        catch { Write-Warning "LuaJIT was installed, but transaction cleanup failed: $_. The next run completes it." }
         Write-LuaJitInstallResult 'LuaJIT installation completed' $stagedVersion
     }
     finally {
-        if ([IO.File]::Exists($receiptTemporary) -and -not (Test-PortableReparseItem -Path $receiptTemporary)) {
-            Remove-Item -LiteralPath $receiptTemporary -Force -ErrorAction Continue
-        }
-        foreach ($directory in @($stagingDirectory, $workDirectory)) {
-            if ($null -ne $directory -and [IO.Directory]::Exists($directory) -and -not (Test-PortableReparseItem -Path $directory)) {
-                Remove-Item -LiteralPath $directory -Recurse -Force -ErrorAction Continue
+        $owned = @($receiptTemporary, $markerTemporary, $stagingDirectory, $workDirectory)
+        foreach ($path in $owned) {
+            if ($null -ne $path -and (Test-Path -LiteralPath $path) -and -not (Test-PortableReparseItem -Path $path)) {
+                Remove-Item -LiteralPath $path -Recurse -Force -ErrorAction Continue
             }
         }
     }
