@@ -259,8 +259,8 @@
         "本身為安全方向。安裝路徑上的 reparse point 會在發布前被拒絕，不會發布經 junction 的安裝。"
       ],
       "limitDisclosure": "scripts/Install-LuaJit.ps1 說明（.DESCRIPTION）",
-      "trackingIssue": "SYP-735",
-      "reviewCondition": "後續工作單 SYP-TBD-JUNCTION 建立後將 trackingIssue 改為該 key；該工作單完成 junction 暫存目錄的清理或明確警告、Skill VERSION 變動，或同一家族連續三輪複審出現新 P1／P2 時複查。",
+      "trackingIssue": "SYP-943",
+      "reviewCondition": "SYP-943 完成 junction 暫存目錄的清理或明確警告、Skill VERSION 變動，或同一家族連續三輪複審出現新 P1／P2 時複查。",
       "sample": "暫存目錄 luajit-install-<id> 或其上層在安裝期間被替換為 junction。",
       "expected": "不經 junction 刪除連結目標，並清除或明確警告本次留下的暫存目錄，告知可手動刪除的路徑。"
     },
