@@ -255,7 +255,7 @@
       "direction": "false-block",
       "class": "false-block",
       "severity": "P3",
-      "status": "open",
+      "status": "fixed",
       "scope": "MOD #438 既有的動態 key 清單規則對原始位元組掃描前綴，含註解。",
       "failClosedBoundary": "誤擋為安全方向：檢查失敗並交人工處理。",
       "reviewCondition": "SYP-739 或後續把前綴掃描改為語法感知、Skill VERSION 變動，或同一家族連續三輪複審出現新 P1／P2 時複查。",
@@ -271,7 +271,9 @@
       "limitDisclosure": "scripts/localization_lint/README.md；docs/known-gap-acceptance.md",
       "trackingIssue": "SYP-739",
       "withinPromisedScope": null,
-      "defenseEvidenceAppliesTo": null
+      "defenseEvidenceAppliesTo": null,
+      "fixedIn": "Mods PR #580 (merge 00d998d)",
+      "verification": "Mods localization_lint 的動態 key 前綴掃描改在去除 Lua 註解後的原始碼上進行（strip_lua_comments：保留字串、長字串、位元組位置與換行；行註解在 CR 或 LF 結束；短字串的跳脫換行與 \\z 不視為結束）。InterT58（行註解與長註解）證明註解內前綴不再誤擋；反例 InterT59（前綴含 -- 的真產生式）、InterT59a（純 CR 換行）、InterT59b（跳脫換行與 \\z）仍擋下；拿掉修正後各測試失敗。localization_lint 140 OK、Mods CI lint／test 全綠、Codex 無未解意見。"
     },
     {
       "id": "lint-invalid-baseline-blocks-repair",
@@ -279,7 +281,7 @@
       "direction": "false-block",
       "class": "false-block",
       "severity": "P3",
-      "status": "open",
+      "status": "fixed",
       "scope": "MOD localization_lint 載入基準版本時不容許畸形 zh-tw。",
       "failClosedBoundary": "誤擋為安全方向：檢查失敗；需另一個變更先修復基準。",
       "reviewCondition": "SYP-739 或後續讓基準載入容許畸形 zh-tw 並在候選修復時放行、Skill VERSION 變動，或同一家族連續三輪複審出現新 P1／P2 時複查。",
@@ -295,7 +297,9 @@
       "limitDisclosure": "scripts/localization_lint/README.md；docs/known-gap-acceptance.md",
       "trackingIssue": "SYP-739",
       "withinPromisedScope": null,
-      "defenseEvidenceAppliesTo": null
+      "defenseEvidenceAppliesTo": null,
+      "fixedIn": "Mods PR #580 (merge 00d998d)",
+      "verification": "Mods localization_lint 以 allow_invalid_tw=True 載入 OLD 基準；候選仍畸形時由 translation_coverage 型別檢查擋下，其他 OLD 繁中的存續檢查不變。InterT32 驗證三情境：修復通過、未修復仍失敗、修復但刪除其他既有繁中仍失敗；拿掉修正後失敗。localization_lint 140 OK、Mods CI 全綠。"
     },
     {
       "id": "lint-proxy-length-and-io-dofile-generators",
