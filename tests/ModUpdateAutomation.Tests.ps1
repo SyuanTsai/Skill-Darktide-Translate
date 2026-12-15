@@ -2235,7 +2235,7 @@ function Suspend-Stage {
 
         $runner | Should -Match '(?s)function Invoke-LocalizationWorkset.*?\$generation = & \$generator @generationParameters.*?\$workset = Get-Content -LiteralPath \$worksetPath -Raw \| ConvertFrom-Json -AsHashtable\r?\n[^\r\n]*\r?\n\s*\$publishedRegistry = Get-LocalizationWorksetPublishedRegistry -State \$State -Workset \$workset -StagingModRoot \$stagingModRoot\r?\n\s*\$pending = '
         $runner | Should -Match '(?s)\$applied = & \$applier .*?\$publishedRegistry = Get-LocalizationWorksetPublishedRegistry -State \$State -Workset \$workset -StagingModRoot \$stagingModRoot -RequireApplyReceipt'
-        $runner | Should -Match '(?s)Applied enemy registry output differs from its apply receipt.*?New-LocalizationWorksetFileRecord -State \$State -Role main'
+        $runner | Should -Match '(?s)Applied enemy registry output differs from its apply receipt.*?New-LocalizationWorksetFileRecord @mainRecordParameters'
         $runner | Should -Not -Match 'enemy_registry_publication_unsupported'
     }
 

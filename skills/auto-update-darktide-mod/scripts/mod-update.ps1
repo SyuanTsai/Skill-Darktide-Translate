@@ -4272,15 +4272,39 @@ function Invoke-LocalizationWorkset {
     $worksetSha = Get-FileSha256 -Path $worksetPath
     $worksetFull = [IO.Path]::GetFullPath($worksetPath)
     $unitCount = @($workset.units).Count
-    $records = @(New-LocalizationWorksetFileRecord -State $State -Role main -RelativePath $relative -WorktreeFile $worktreeFile -RawBytes $rawBytes `
-            -MergedRawBytes $mergedRawBytes -OldRepositoryPath ([string]$workset.old.path) -WorksetPath $worksetFull -WorksetSha256 $worksetSha `
-            -UnitCount $unitCount -EditCount @($workset.apply.edits).Count -RawAlreadyFrozen:([bool]$terminologyPath))
+    # Splatted parameters keep each record call a single statement without line continuations.
+    $mainRecordParameters = @{
+        State = $State
+        Role = 'main'
+        RelativePath = $relative
+        WorktreeFile = $worktreeFile
+        RawBytes = $rawBytes
+        MergedRawBytes = $mergedRawBytes
+        OldRepositoryPath = [string]$workset.old.path
+        WorksetPath = $worksetFull
+        WorksetSha256 = $worksetSha
+        UnitCount = $unitCount
+        EditCount = @($workset.apply.edits).Count
+        RawAlreadyFrozen = [bool]$terminologyPath
+    }
+    $records = @(New-LocalizationWorksetFileRecord @mainRecordParameters)
     $targetPaths = @($workset.old.path, $relative)
     if ($null -ne $publishedRegistry) {
         $oldRegistryPath = if ($workset.old.Contains('enemyRegistry')) { [string]$workset.old.enemyRegistry.path } else { $null }
-        $records += New-LocalizationWorksetFileRecord -State $State -Role enemy-registry -RelativePath ([string]$publishedRegistry.relativePath) `
-            -WorktreeFile $registryWorktreeFile -RawBytes $registryRawBytes -MergedRawBytes $registryMergedBytes -OldRepositoryPath $oldRegistryPath `
-            -WorksetPath $worksetFull -WorksetSha256 $worksetSha -UnitCount $unitCount -EditCount @($publishedRegistry.applyReceipt.edits).Count
+        $registryRecordParameters = @{
+            State = $State
+            Role = 'enemy-registry'
+            RelativePath = [string]$publishedRegistry.relativePath
+            WorktreeFile = $registryWorktreeFile
+            RawBytes = $registryRawBytes
+            MergedRawBytes = $registryMergedBytes
+            OldRepositoryPath = $oldRegistryPath
+            WorksetPath = $worksetFull
+            WorksetSha256 = $worksetSha
+            UnitCount = $unitCount
+            EditCount = @($publishedRegistry.applyReceipt.edits).Count
+        }
+        $records += New-LocalizationWorksetFileRecord @registryRecordParameters
         $targetPaths += [string]$publishedRegistry.relativePath
         if ($null -ne $oldRegistryPath) { $targetPaths += $oldRegistryPath }
     }
