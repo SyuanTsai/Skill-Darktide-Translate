@@ -356,13 +356,13 @@
       "class": "reported",
       "continuesAfterWarning": false,
       "trigger": "rare-or-adversarial",
-      "defenseStatus": "missing-or-unverified",
+      "defenseStatus": "verified-blocking",
       "severity": "P2",
       "status": "open",
-      "scope": "MOD #443 的缺繁中檢查對 group={en={\"Alpha\"}, other={en=\"Other\",[\"zh-tw\"]=\"其他\"}} 形狀。",
-      "rationale": "巢狀位置式子表名為 en 與具名兄弟並存時，扁平化把它當成父詞條的英文欄位，僅印 NOT CHECKED 後放行。尚無獨立防線對同一樣本實際阻擋的證據，故維持 P2／open，不得容納。",
+      "scope": "MOD #443 的缺繁中檢查對 group={en={\"Alpha\"}, other={en=\"Other\",[\"zh-tw\"]=\"其他\"}} 形狀。手動 MOD PR 中既有的寫法沒有任何防線。",
+      "rationale": "巢狀位置式子表名為 en 與具名兄弟並存時，扁平化把它當成父詞條的英文欄位，僅印 NOT CHECKED 後放行。尚無獨立防線對同一樣本實際阻擋的證據，故維持 P2／open，不得容納。SYP-737：Skill 掃描器已在自動更新路徑對最小重現實跑出 BLOCKED，但手動 PR 的既有寫法仍無防線，依 Q10 選項 b 維持 P2／open。",
       "failClosedBoundary": "該形狀只標 NOT CHECKED；其他形狀的缺繁中仍使檢查失敗。",
-      "reviewCondition": "SYP-737 修正扁平化區分子表形狀並補驗收、Skill VERSION 變動，或同一家族連續三輪複審出現新 P1／P2 時複查。",
+      "reviewCondition": "SYP-737 修正扁平化區分子表形狀並補驗收、Skill VERSION 變動，或同一家族連續三輪複審出現新 P1／P2 時複查。SYP-738 升級 Mods 的 Skill pin 時，須在新 pin 重跑下列 probe：SYP-737 P1 變體（P1-len-*）、三筆 P2 最小重現（P2-iterator-identity、P2-foreach、P2-string-method、P2-nested-en）、V07–V19 共 23 個變體（含 V19）、round-30 變體（R30-*）與四類範圍外流程（OOS-*）；全部須維持 BLOCKED，並更新 defenseEvidenceAppliesTo。",
       "sample": "return {group={en={\"Alpha\"}, other={en=\"Other\",[\"zh-tw\"]=\"其他\"}}}，期望 return[\"group\"][\"en\"] 缺 zh-tw 失敗。",
       "expected": "缺繁中的巢狀位置式列失敗並指出 key；反向的子表名為 [\"zh-tw\"] 不再被誤判為非字串。",
       "family": "mod-runtime-survival",
@@ -370,12 +370,14 @@
       "introducedIn": "SYP-718 MOD #443 (cc4a153)",
       "version": "0.7.1 + Unreleased SYP-700 changes",
       "withinPromisedScope": false,
-      "defenseEvidenceAppliesTo": null,
+      "defenseEvidenceAppliesTo": "Skill pin 36b83f3",
       "independentDefenses": [
-        "Skill 端文件級允許清單對自動更新流程獨立阻擋不支援的形狀；手動 PR 無此防線。"
+        "(a) 自動更新路徑上的 Skill 掃描器：New-LocalizationWorkset 以文件級允許清單對最小重現回傳 BLOCKED（Skill pin 36b83f3）。",
+        "(b) Mods PR #583 的 incremental strict：只擋手動 PR 新引入的寫法；手動 PR 中既有寫法無防線。"
       ],
       "limitDisclosure": "scripts/localization_lint/README.md；docs/known-gap-acceptance.md",
-      "trackingIssue": "SYP-737"
+      "trackingIssue": "SYP-737",
+      "verification": "Skill pin 36b83f3：最小重現 probe P2-nested-en：New-LocalizationWorkset 回傳 status=blocked（coverageAssurance=document-proof-v2；reasons：unproven_source_fields: en (unmapped_language_table), en (unproven_language_expression)）。在 Skill pin 36b83f3 以 New-LocalizationWorkset.ps1 對最小 MOD 實跑：基準為只含 mod_name 的 Probe_localization.lua，NEW 為 `local mod = get_mod(\"Probe\")`、`local t = { mod_name = … }`、樣本本體、`return t` 組成的單檔。自動更新路徑：Mods `scripts/mod_update_orchestrate/process.py:332`（loc.generate，原記 315）、`scripts/mod_update_orchestrate/private_fix.py:71-79`（generate 後有 BLOCKED 即停止，原記 69-73）、Skill `skills/auto-update-darktide-mod/scripts/mod-update.ps1:4197`（main 13b8fdd；pin 36b83f3 為 4069，workset blocked 即 throw，原記 4068）。"
     },
     {
       "id": "lint-comment-dynamic-prefix-false-block",
@@ -437,11 +439,11 @@
       "trigger": "ordinary",
       "defenseStatus": "missing-or-unverified",
       "severity": "P1",
-      "status": "open",
-      "scope": "沙盒中 `#proxy`、以 io_dofile 回傳的 proxy 驅動的迴圈與合併產生器。",
+      "status": "fixed",
+      "scope": "涵蓋測試套件中列舉的寫法形式（Mods `scripts/localization_lint/tests/test_proxy.py`，InterT66–InterT72 等），以及 108 個真實 MOD 本地化檔（c76587d 的 `*_localization.lua`）實際出現的寫法；其他格式與語法變體不在範圍內，登錄於 lint-length-scan-out-of-scope-flows。",
       "rationale": "Lua 5.1／LuaJIT 無法對一般表的長度運算掛鉤，`#proxy` 靜默為 0，依賴它的產生迴圈與 io_dofile 輔助產生器不產生任何列也不留診斷（AGY 於 PR #444 裁決指出，真實 MOD 可觸發）。手動 MOD PR 無獨立阻擋實證，故 P1，不得容納。",
       "failClosedBoundary": "README 已揭露；Skill 自動更新流程對非常數迴圈上界與 io_dofile 混合載入器 BLOCKED。",
-      "reviewCondition": "MOD 端以語法感知或沙盒改造補齊診斷並驗收、MOD CI 啟用嚴格模式並查證必要檢查、Skill VERSION 變動，或同一家族連續三輪複審出現新 P1／P2 時複查。",
+      "reviewCondition": "MOD 端以語法感知或沙盒改造補齊診斷並驗收、MOD CI 啟用嚴格模式並查證必要檢查、Skill VERSION 變動，或同一家族連續三輪複審出現新 P1／P2 時複查。SYP-738 升級 Mods 的 Skill pin 時，須在新 pin 重跑下列 probe：SYP-737 P1 變體（P1-len-*）、三筆 P2 最小重現（P2-iterator-identity、P2-foreach、P2-string-method、P2-nested-en）、V07–V19 共 23 個變體（含 V19）、round-30 變體（R30-*）與四類範圍外流程（OOS-*）；全部須維持 BLOCKED，並更新 defenseEvidenceAppliesTo。",
       "sample": "for i = 1, #Unknown.rows do loc[...] = {en = ...} end，或以 mod:io_dofile(...) 結果驅動的產生器。",
       "expected": "至少輸出 NOT VERIFIED，嚴格模式失敗。",
       "family": "mod-runtime-survival",
@@ -454,7 +456,252 @@
       "trackingIssue": "SYP-737",
       "independentDefenses": [
         "Skill 文件級允許清單對自動更新流程獨立阻擋不支援的形狀；手動 MOD PR 無此防線。"
-      ]
+      ],
+      "fixedIn": "Mods PR #582 (merge c76587d)",
+      "verification": "Mods localization_lint 全套測試：PR head 05862cc 147 tests OK，merge c76587d 158 tests OK（含同時合併的其他 PR 測試）；`dynamic_length_sites` 對 108 個真實本地化檔 0 命中。列舉的漏報變體（P1-len-* 五例、V07–V19 共 23 例、round-30 三例、OOS-* 四類）於 Skill pin 36b83f3 以 New-LocalizationWorkset 最小重現實跑，全部回傳 status=blocked（coverageAssurance=document-proof-v2），逐例結果見 lint-length-scan-out-of-scope-flows 的 defenseEvidence。"
+    },
+    {
+      "id": "lint-length-scan-out-of-scope-flows",
+      "family": "mod-runtime-survival",
+      "title": "localization_lint 長度語法掃描範圍外的流程與格式語法變體可能漏報",
+      "origin": "SYP-737 / Mods PR #582 (merge c76587d)；round-30 Codex 4938759773",
+      "direction": "wrong-pass",
+      "class": "silent",
+      "trigger": "rare-or-adversarial",
+      "defenseStatus": "verified-blocking",
+      "severity": "P2",
+      "status": "open",
+      "introducedIn": "SYP-737 Mods PR #582 (c76587d)",
+      "version": "0.7.1 + Unreleased SYP-700 changes",
+      "scope": "`dynamic_length_sites` 語法層掃描承諾範圍以外的寫法。範圍外流程：rawset 寫入的成員、setmetatable __index 取得的成員、函式回傳值、跨函式別名。子類「格式與語法變體」：V07–V19 共 23 個變體與 round-30 的 and／or 別名連結（Codex 4938759773）；V07–V18 於發現時漏報、c76587d 已偵測並列入測試，V19 與 round-30 仍漏報。手動 MOD PR 中既有的寫法沒有任何防線。",
+      "withinPromisedScope": false,
+      "defenseEvidenceAppliesTo": "Skill pin 36b83f3",
+      "rationale": "lint 漏報時不產生 NOT VERIFIED，屬無聲錯放行；需罕見寫法觸發。Skill 掃描器在自動更新路徑對每個失敗樣本實跑皆 BLOCKED，但手動 MOD PR 的既有寫法沒有防線，PR #583 incremental strict 只擋新引入且被偵測到的寫法，依 Q14 維持 P2／open。round-30 變體經 probe 確認 Skill 擋下，依 Q12 規則 3 不另立 P1。",
+      "failClosedBoundary": "Skill 自動更新流程對每個樣本以文件級允許清單 BLOCKED（mixed_io_dofile_loader、accumulator_statement_unproven 等）；手動 PR 無停止邊界。",
+      "independentDefenses": [
+        "(a) 自動更新路徑上的 Skill 掃描器：New-LocalizationWorkset 以文件級允許清單對最小重現回傳 BLOCKED（Skill pin 36b83f3）。",
+        "(b) Mods PR #583 的 incremental strict：只擋手動 PR 新引入的寫法；手動 PR 中既有寫法無防線。"
+      ],
+      "failureSamples": [
+        "範圍外流程／OOS-rawset（c76587d lint 漏報）：local rows = {}\nrawset(rows, \"items\", mod:io_dofile(\"…\"))\nfor i = 1, #rows.items do … end",
+        "範圍外流程／OOS-setmetatable（c76587d lint 漏報）：local rows = {}\nsetmetatable(rows, { __index = mod:io_dofile(\"…\") })\nfor i = 1, #rows.items do … end",
+        "範圍外流程／OOS-function-return（c76587d lint 漏報）：local function load() return mod:io_dofile(\"…\") end\nlocal rows = load()\nfor i = 1, #rows do … end",
+        "範圍外流程／OOS-cross-function-alias（c76587d lint 漏報）：local function fill(target) target.items = mod:io_dofile(\"…\") end\nlocal rows = {}\nfill(rows)\nfor i = 1, #rows.items do … end",
+        "格式與語法變體／V07-alias-member（發現時 lint 漏報，c76587d 已偵測）：local rows = {}\nlocal alias = rows\nalias.items = mod:io_dofile(\"…\")\nfor i = 1, #rows.items do … end",
+        "格式與語法變體／V07-local-newline-eq（發現時 lint 漏報，c76587d 已偵測）：local rows\n= mod:io_dofile(\"…\")\nfor i = 1, #rows do … end",
+        "格式與語法變體／V07-utf8-global（發現時 lint 漏報，c76587d 已偵測）：for i = 1, #utf8.rows do … end",
+        "格式與語法變體／V07-fn-in-ctor（發現時 lint 漏報，c76587d 已偵測）：local rows = {}\nlocal helpers = { load = function() rows = mod:io_dofile(\"…\") end }\nhelpers.load()\nfor i = 1, #rows do … end",
+        "格式與語法變體／V08-shadow-alias（發現時 lint 漏報，c76587d 已偵測）：local rows = {}\nlocal alias = rows\ndo local rows = {}; alias.items = mod:io_dofile(\"…\") end\nfor i = 1, #rows.items do … end",
+        "格式與語法變體／V08-mixed-targets（發現時 lint 漏報，c76587d 已偵測）：local rows = {}\nlocal u = {}\nrows, u.x = mod:io_dofile(\"…\"), 1\nfor i = 1, #rows do … end",
+        "格式與語法變體／V09-multi-alias（發現時 lint 漏報，c76587d 已偵測）：local rows = {}\nlocal alias, unused = rows, 1\nalias.items = mod:io_dofile(\"…\")\nfor i = 1, #rows.items do … end",
+        "格式與語法變體／V09-reassign-newline（發現時 lint 漏報，c76587d 已偵測）：local rows = {}\nrows\n= mod:io_dofile(\"…\")\nfor i = 1, #rows do … end",
+        "格式與語法變體／V10-len-newline（發現時 lint 漏報，c76587d 已偵測）：local rows = mod:io_dofile(\"…\")\nfor i = 1, #\nrows do … end",
+        "格式與語法變體／V10-len-paren（發現時 lint 漏報，c76587d 已偵測）：local rows = mod:io_dofile(\"…\")\nfor i = 1, #(rows) do … end",
+        "格式與語法變體／V10-member-path-alias（發現時 lint 漏報，c76587d 已偵測）：local root = { items = {} }\nlocal alias = root.items\nalias.rows = mod:io_dofile(\"…\")\nfor i = 1, #root.items.rows do … end",
+        "格式與語法變體／V11-contained-table（發現時 lint 漏報，c76587d 已偵測）：local rows = {}\nlocal root = { items = rows }\nrows.data = mod:io_dofile(\"…\")\nfor i = 1, #root.items.data do … end",
+        "格式與語法變體／V12-member-newline（發現時 lint 漏報，c76587d 已偵測）：local api = { rows = mod:io_dofile(\"…\") }\nlocal rows = api\n.rows\nfor i = 1, #rows do … end",
+        "格式與語法變體／V12-target-newline（發現時 lint 漏報，c76587d 已偵測）：local rows = {}\nrows\n.items = mod:io_dofile(\"…\")\nfor i = 1, #rows.items do … end",
+        "格式與語法變體／V13-dot-newline（發現時 lint 漏報，c76587d 已偵測）：local rows = {}\nrows.\nitems = mod:io_dofile(\"…\")\nfor i = 1, #rows.items do … end",
+        "格式與語法變體／V13-paren-alias（發現時 lint 漏報，c76587d 已偵測）：local rows = {}\nlocal alias = (rows)\nalias.items = mod:io_dofile(\"…\")\nfor i = 1, #rows.items do … end",
+        "格式與語法變體／V14-grouped-member-read（發現時 lint 漏報，c76587d 已偵測）：local api = { rows = mod:io_dofile(\"…\") }\nlocal rows = (api).rows\nfor i = 1, #rows do … end",
+        "格式與語法變體／V15-conditional-global（發現時 lint 漏報，c76587d 已偵測）：if false then Rows = {} end\nfor i = 1, #Rows do … end",
+        "格式與語法變體／V16-grouped-base-alias（發現時 lint 漏報，c76587d 已偵測）：local root = { items = {} }\nlocal alias = (root).items\nalias.rows = mod:io_dofile(\"…\")\nfor i = 1, #root.items.rows do … end",
+        "格式與語法變體／V17-grouped-target（發現時 lint 漏報，c76587d 已偵測）：local root = {}\n;(root).items = mod:io_dofile(\"…\")\nfor i = 1, #root.items do … end",
+        "格式與語法變體／V18-no-semicolon（發現時 lint 漏報，c76587d 已偵測）：local rows = {}\nlocal x = 1 rows = mod:io_dofile(\"…\")\nfor i = 1, #rows do … end",
+        "格式與語法變體／V18-grouped-member-target（發現時 lint 漏報，c76587d 已偵測）：local root = { items = {} }\n;(root.items).rows = mod:io_dofile(\"…\")\nfor i = 1, #root.items.rows do … end",
+        "格式與語法變體／V19-fn-initializer-captures-old（c76587d lint 仍漏報）：local rows = mod:io_dofile(\"…\")\nlocal rows = function(t) for i = 1, #rows do … end return t end\nreturn rows({ mod_name = { en = \"Probe\", [\"zh-tw\"] = \"探針\" } })",
+        "格式與語法變體／R30-or-alias（round-30，Codex 4938759773；c76587d lint 仍漏報）：local root = {}\nlocal alias = root or {}\nalias.items = mod:io_dofile(\"…\")\nfor i = 1, #root.items do … end",
+        "格式與語法變體／R30-or-alias-require（round-30，Codex 4938759773；c76587d lint 仍漏報）：local root = {}\nlocal alias = root or {}\nalias.items = require(\"game\")\nfor i = 1, #root.items do … end",
+        "格式與語法變體／R30-and-alias（round-30，Codex 4938759773；c76587d lint 仍漏報）：local root = {}\nlocal alias = true and root\nalias.items = mod:io_dofile(\"…\")\nfor i = 1, #root.items do … end"
+      ],
+      "defenseEvidence": [
+        {
+          "sample": "範圍外流程／OOS-rawset（c76587d lint 漏報）：local rows = {}\nrawset(rows, \"items\", mod:io_dofile(\"…\"))\nfor i = 1, #rows.items do … end",
+          "execution": "probe OOS-rawset：在 Skill pin 36b83f3 以 New-LocalizationWorkset.ps1 對最小 MOD 實跑：基準為只含 mod_name 的 Probe_localization.lua，NEW 為 `local mod = get_mod(\"Probe\")`、`local t = { mod_name = … }`、樣本本體、`return t` 組成的單檔。",
+          "result": "blocked",
+          "scope": "Skill 自動更新路徑，Skill pin 36b83f3；status=blocked、coverageAssurance=document-proof-v2；reasons：accumulator_statement_unproven: rawset | ambiguous_key_path: \"row_\"..i | mixed_io_dofile_loader | unproven_localization_units: \"row_\"..i (unsupported_generated_localization_key) | uncovered_language_fields"
+        },
+        {
+          "sample": "範圍外流程／OOS-setmetatable（c76587d lint 漏報）：local rows = {}\nsetmetatable(rows, { __index = mod:io_dofile(\"…\") })\nfor i = 1, #rows.items do … end",
+          "execution": "probe OOS-setmetatable：在 Skill pin 36b83f3 以 New-LocalizationWorkset.ps1 對最小 MOD 實跑：基準為只含 mod_name 的 Probe_localization.lua，NEW 為 `local mod = get_mod(\"Probe\")`、`local t = { mod_name = … }`、樣本本體、`return t` 組成的單檔。",
+          "result": "blocked",
+          "scope": "Skill 自動更新路徑，Skill pin 36b83f3；status=blocked、coverageAssurance=document-proof-v2；reasons：accumulator_statement_unproven: setmetatable | ambiguous_key_path: \"row_\"..i | mixed_io_dofile_loader | unproven_localization_units: \"row_\"..i (unsupported_generated_localization_key) | uncovered_language_fields"
+        },
+        {
+          "sample": "範圍外流程／OOS-function-return（c76587d lint 漏報）：local function load() return mod:io_dofile(\"…\") end\nlocal rows = load()\nfor i = 1, #rows do … end",
+          "execution": "probe OOS-function-return：在 Skill pin 36b83f3 以 New-LocalizationWorkset.ps1 對最小 MOD 實跑：基準為只含 mod_name 的 Probe_localization.lua，NEW 為 `local mod = get_mod(\"Probe\")`、`local t = { mod_name = … }`、樣本本體、`return t` 組成的單檔。",
+          "result": "blocked",
+          "scope": "Skill 自動更新路徑，Skill pin 36b83f3；status=blocked、coverageAssurance=document-proof-v2；reasons：accumulator_statement_unproven: local | ambiguous_key_path: \"row_\"..i | mixed_io_dofile_loader | unproven_localization_units: \"row_\"..i (unsupported_generated_localization_key) | uncovered_language_fields"
+        },
+        {
+          "sample": "範圍外流程／OOS-cross-function-alias（c76587d lint 漏報）：local function fill(target) target.items = mod:io_dofile(\"…\") end\nlocal rows = {}\nfill(rows)\nfor i = 1, #rows.items do … end",
+          "execution": "probe OOS-cross-function-alias：在 Skill pin 36b83f3 以 New-LocalizationWorkset.ps1 對最小 MOD 實跑：基準為只含 mod_name 的 Probe_localization.lua，NEW 為 `local mod = get_mod(\"Probe\")`、`local t = { mod_name = … }`、樣本本體、`return t` 組成的單檔。",
+          "result": "blocked",
+          "scope": "Skill 自動更新路徑，Skill pin 36b83f3；status=blocked、coverageAssurance=document-proof-v2；reasons：accumulator_statement_unproven: local | ambiguous_key_path: \"row_\"..i | mixed_io_dofile_loader | unproven_localization_units: \"row_\"..i (unsupported_generated_localization_key) | uncovered_language_fields"
+        },
+        {
+          "sample": "格式與語法變體／V07-alias-member（發現時 lint 漏報，c76587d 已偵測）：local rows = {}\nlocal alias = rows\nalias.items = mod:io_dofile(\"…\")\nfor i = 1, #rows.items do … end",
+          "execution": "probe V07-alias-member：在 Skill pin 36b83f3 以 New-LocalizationWorkset.ps1 對最小 MOD 實跑：基準為只含 mod_name 的 Probe_localization.lua，NEW 為 `local mod = get_mod(\"Probe\")`、`local t = { mod_name = … }`、樣本本體、`return t` 組成的單檔。",
+          "result": "blocked",
+          "scope": "Skill 自動更新路徑，Skill pin 36b83f3；status=blocked、coverageAssurance=document-proof-v2；reasons：accumulator_statement_unproven: local | ambiguous_key_path: \"row_\"..i | mixed_io_dofile_loader | unproven_localization_units: \"row_\"..i (unsupported_generated_localization_key) | uncovered_language_fields"
+        },
+        {
+          "sample": "格式與語法變體／V07-local-newline-eq（發現時 lint 漏報，c76587d 已偵測）：local rows\n= mod:io_dofile(\"…\")\nfor i = 1, #rows do … end",
+          "execution": "probe V07-local-newline-eq：在 Skill pin 36b83f3 以 New-LocalizationWorkset.ps1 對最小 MOD 實跑：基準為只含 mod_name 的 Probe_localization.lua，NEW 為 `local mod = get_mod(\"Probe\")`、`local t = { mod_name = … }`、樣本本體、`return t` 組成的單檔。",
+          "result": "blocked",
+          "scope": "Skill 自動更新路徑，Skill pin 36b83f3；status=blocked、coverageAssurance=document-proof-v2；reasons：accumulator_statement_unproven: local | ambiguous_key_path: \"row_\"..i | mixed_io_dofile_loader | unproven_localization_units: \"row_\"..i (unsupported_generated_localization_key) | uncovered_language_fields"
+        },
+        {
+          "sample": "格式與語法變體／V07-utf8-global（發現時 lint 漏報，c76587d 已偵測）：for i = 1, #utf8.rows do … end",
+          "execution": "probe V07-utf8-global：在 Skill pin 36b83f3 以 New-LocalizationWorkset.ps1 對最小 MOD 實跑：基準為只含 mod_name 的 Probe_localization.lua，NEW 為 `local mod = get_mod(\"Probe\")`、`local t = { mod_name = … }`、樣本本體、`return t` 組成的單檔。",
+          "result": "blocked",
+          "scope": "Skill 自動更新路徑，Skill pin 36b83f3；status=blocked、coverageAssurance=document-proof-v2；reasons：accumulator_statement_unproven: for | ambiguous_key_path: \"row_\"..i | unproven_localization_units: \"row_\"..i (unsupported_generated_localization_key) | uncovered_language_fields"
+        },
+        {
+          "sample": "格式與語法變體／V07-fn-in-ctor（發現時 lint 漏報，c76587d 已偵測）：local rows = {}\nlocal helpers = { load = function() rows = mod:io_dofile(\"…\") end }\nhelpers.load()\nfor i = 1, #rows do … end",
+          "execution": "probe V07-fn-in-ctor：在 Skill pin 36b83f3 以 New-LocalizationWorkset.ps1 對最小 MOD 實跑：基準為只含 mod_name 的 Probe_localization.lua，NEW 為 `local mod = get_mod(\"Probe\")`、`local t = { mod_name = … }`、樣本本體、`return t` 組成的單檔。",
+          "result": "blocked",
+          "scope": "Skill 自動更新路徑，Skill pin 36b83f3；status=blocked、coverageAssurance=document-proof-v2；reasons：accumulator_statement_unproven: local | ambiguous_key_path: \"row_\"..i | mixed_io_dofile_loader | unproven_localization_units: \"row_\"..i (unsupported_generated_localization_key) | uncovered_language_fields"
+        },
+        {
+          "sample": "格式與語法變體／V08-shadow-alias（發現時 lint 漏報，c76587d 已偵測）：local rows = {}\nlocal alias = rows\ndo local rows = {}; alias.items = mod:io_dofile(\"…\") end\nfor i = 1, #rows.items do … end",
+          "execution": "probe V08-shadow-alias：在 Skill pin 36b83f3 以 New-LocalizationWorkset.ps1 對最小 MOD 實跑：基準為只含 mod_name 的 Probe_localization.lua，NEW 為 `local mod = get_mod(\"Probe\")`、`local t = { mod_name = … }`、樣本本體、`return t` 組成的單檔。",
+          "result": "blocked",
+          "scope": "Skill 自動更新路徑，Skill pin 36b83f3；status=blocked、coverageAssurance=document-proof-v2；reasons：accumulator_statement_unproven: local | ambiguous_key_path: \"row_\"..i | mixed_io_dofile_loader | unproven_localization_units: \"row_\"..i (unsupported_generated_localization_key) | uncovered_language_fields"
+        },
+        {
+          "sample": "格式與語法變體／V08-mixed-targets（發現時 lint 漏報，c76587d 已偵測）：local rows = {}\nlocal u = {}\nrows, u.x = mod:io_dofile(\"…\"), 1\nfor i = 1, #rows do … end",
+          "execution": "probe V08-mixed-targets：在 Skill pin 36b83f3 以 New-LocalizationWorkset.ps1 對最小 MOD 實跑：基準為只含 mod_name 的 Probe_localization.lua，NEW 為 `local mod = get_mod(\"Probe\")`、`local t = { mod_name = … }`、樣本本體、`return t` 組成的單檔。",
+          "result": "blocked",
+          "scope": "Skill 自動更新路徑，Skill pin 36b83f3；status=blocked、coverageAssurance=document-proof-v2；reasons：accumulator_statement_unproven: rows | ambiguous_key_path: \"row_\"..i | mixed_io_dofile_loader | unproven_localization_units: \"row_\"..i (unsupported_generated_localization_key) | uncovered_language_fields"
+        },
+        {
+          "sample": "格式與語法變體／V09-multi-alias（發現時 lint 漏報，c76587d 已偵測）：local rows = {}\nlocal alias, unused = rows, 1\nalias.items = mod:io_dofile(\"…\")\nfor i = 1, #rows.items do … end",
+          "execution": "probe V09-multi-alias：在 Skill pin 36b83f3 以 New-LocalizationWorkset.ps1 對最小 MOD 實跑：基準為只含 mod_name 的 Probe_localization.lua，NEW 為 `local mod = get_mod(\"Probe\")`、`local t = { mod_name = … }`、樣本本體、`return t` 組成的單檔。",
+          "result": "blocked",
+          "scope": "Skill 自動更新路徑，Skill pin 36b83f3；status=blocked、coverageAssurance=document-proof-v2；reasons：accumulator_statement_unproven: local | ambiguous_key_path: \"row_\"..i | mixed_io_dofile_loader | unproven_localization_units: \"row_\"..i (unsupported_generated_localization_key) | uncovered_language_fields"
+        },
+        {
+          "sample": "格式與語法變體／V09-reassign-newline（發現時 lint 漏報，c76587d 已偵測）：local rows = {}\nrows\n= mod:io_dofile(\"…\")\nfor i = 1, #rows do … end",
+          "execution": "probe V09-reassign-newline：在 Skill pin 36b83f3 以 New-LocalizationWorkset.ps1 對最小 MOD 實跑：基準為只含 mod_name 的 Probe_localization.lua，NEW 為 `local mod = get_mod(\"Probe\")`、`local t = { mod_name = … }`、樣本本體、`return t` 組成的單檔。",
+          "result": "blocked",
+          "scope": "Skill 自動更新路徑，Skill pin 36b83f3；status=blocked、coverageAssurance=document-proof-v2；reasons：accumulator_statement_unproven: rows | ambiguous_key_path: \"row_\"..i | mixed_io_dofile_loader | unproven_localization_units: \"row_\"..i (unsupported_generated_localization_key) | uncovered_language_fields"
+        },
+        {
+          "sample": "格式與語法變體／V10-len-newline（發現時 lint 漏報，c76587d 已偵測）：local rows = mod:io_dofile(\"…\")\nfor i = 1, #\nrows do … end",
+          "execution": "probe V10-len-newline：在 Skill pin 36b83f3 以 New-LocalizationWorkset.ps1 對最小 MOD 實跑：基準為只含 mod_name 的 Probe_localization.lua，NEW 為 `local mod = get_mod(\"Probe\")`、`local t = { mod_name = … }`、樣本本體、`return t` 組成的單檔。",
+          "result": "blocked",
+          "scope": "Skill 自動更新路徑，Skill pin 36b83f3；status=blocked、coverageAssurance=document-proof-v2；reasons：accumulator_statement_unproven: local | ambiguous_key_path: \"row_\"..i | mixed_io_dofile_loader | unproven_localization_units: \"row_\"..i (unsupported_generated_localization_key) | uncovered_language_fields"
+        },
+        {
+          "sample": "格式與語法變體／V10-len-paren（發現時 lint 漏報，c76587d 已偵測）：local rows = mod:io_dofile(\"…\")\nfor i = 1, #(rows) do … end",
+          "execution": "probe V10-len-paren：在 Skill pin 36b83f3 以 New-LocalizationWorkset.ps1 對最小 MOD 實跑：基準為只含 mod_name 的 Probe_localization.lua，NEW 為 `local mod = get_mod(\"Probe\")`、`local t = { mod_name = … }`、樣本本體、`return t` 組成的單檔。",
+          "result": "blocked",
+          "scope": "Skill 自動更新路徑，Skill pin 36b83f3；status=blocked、coverageAssurance=document-proof-v2；reasons：accumulator_statement_unproven: local | ambiguous_key_path: \"row_\"..i | mixed_io_dofile_loader | unproven_localization_units: \"row_\"..i (unsupported_generated_localization_key) | uncovered_language_fields"
+        },
+        {
+          "sample": "格式與語法變體／V10-member-path-alias（發現時 lint 漏報，c76587d 已偵測）：local root = { items = {} }\nlocal alias = root.items\nalias.rows = mod:io_dofile(\"…\")\nfor i = 1, #root.items.rows do … end",
+          "execution": "probe V10-member-path-alias：在 Skill pin 36b83f3 以 New-LocalizationWorkset.ps1 對最小 MOD 實跑：基準為只含 mod_name 的 Probe_localization.lua，NEW 為 `local mod = get_mod(\"Probe\")`、`local t = { mod_name = … }`、樣本本體、`return t` 組成的單檔。",
+          "result": "blocked",
+          "scope": "Skill 自動更新路徑，Skill pin 36b83f3；status=blocked、coverageAssurance=document-proof-v2；reasons：accumulator_statement_unproven: local | ambiguous_key_path: \"row_\"..i | mixed_io_dofile_loader | unproven_localization_units: \"row_\"..i (unsupported_generated_localization_key) | uncovered_language_fields"
+        },
+        {
+          "sample": "格式與語法變體／V11-contained-table（發現時 lint 漏報，c76587d 已偵測）：local rows = {}\nlocal root = { items = rows }\nrows.data = mod:io_dofile(\"…\")\nfor i = 1, #root.items.data do … end",
+          "execution": "probe V11-contained-table：在 Skill pin 36b83f3 以 New-LocalizationWorkset.ps1 對最小 MOD 實跑：基準為只含 mod_name 的 Probe_localization.lua，NEW 為 `local mod = get_mod(\"Probe\")`、`local t = { mod_name = … }`、樣本本體、`return t` 組成的單檔。",
+          "result": "blocked",
+          "scope": "Skill 自動更新路徑，Skill pin 36b83f3；status=blocked、coverageAssurance=document-proof-v2；reasons：accumulator_statement_unproven: local | ambiguous_key_path: \"row_\"..i | mixed_io_dofile_loader | unproven_localization_units: \"row_\"..i (unsupported_generated_localization_key) | uncovered_language_fields"
+        },
+        {
+          "sample": "格式與語法變體／V12-member-newline（發現時 lint 漏報，c76587d 已偵測）：local api = { rows = mod:io_dofile(\"…\") }\nlocal rows = api\n.rows\nfor i = 1, #rows do … end",
+          "execution": "probe V12-member-newline：在 Skill pin 36b83f3 以 New-LocalizationWorkset.ps1 對最小 MOD 實跑：基準為只含 mod_name 的 Probe_localization.lua，NEW 為 `local mod = get_mod(\"Probe\")`、`local t = { mod_name = … }`、樣本本體、`return t` 組成的單檔。",
+          "result": "blocked",
+          "scope": "Skill 自動更新路徑，Skill pin 36b83f3；status=blocked、coverageAssurance=document-proof-v2；reasons：accumulator_statement_unproven: local | ambiguous_key_path: \"row_\"..i | mixed_io_dofile_loader | unproven_localization_units: \"row_\"..i (unsupported_generated_localization_key) | uncovered_language_fields"
+        },
+        {
+          "sample": "格式與語法變體／V12-target-newline（發現時 lint 漏報，c76587d 已偵測）：local rows = {}\nrows\n.items = mod:io_dofile(\"…\")\nfor i = 1, #rows.items do … end",
+          "execution": "probe V12-target-newline：在 Skill pin 36b83f3 以 New-LocalizationWorkset.ps1 對最小 MOD 實跑：基準為只含 mod_name 的 Probe_localization.lua，NEW 為 `local mod = get_mod(\"Probe\")`、`local t = { mod_name = … }`、樣本本體、`return t` 組成的單檔。",
+          "result": "blocked",
+          "scope": "Skill 自動更新路徑，Skill pin 36b83f3；status=blocked、coverageAssurance=document-proof-v2；reasons：accumulator_statement_unproven: rows | ambiguous_key_path: \"row_\"..i | mixed_io_dofile_loader | unproven_localization_units: \"row_\"..i (unsupported_generated_localization_key) | uncovered_language_fields"
+        },
+        {
+          "sample": "格式與語法變體／V13-dot-newline（發現時 lint 漏報，c76587d 已偵測）：local rows = {}\nrows.\nitems = mod:io_dofile(\"…\")\nfor i = 1, #rows.items do … end",
+          "execution": "probe V13-dot-newline：在 Skill pin 36b83f3 以 New-LocalizationWorkset.ps1 對最小 MOD 實跑：基準為只含 mod_name 的 Probe_localization.lua，NEW 為 `local mod = get_mod(\"Probe\")`、`local t = { mod_name = … }`、樣本本體、`return t` 組成的單檔。",
+          "result": "blocked",
+          "scope": "Skill 自動更新路徑，Skill pin 36b83f3；status=blocked、coverageAssurance=document-proof-v2；reasons：accumulator_statement_unproven: rows | ambiguous_key_path: \"row_\"..i | mixed_io_dofile_loader | unproven_localization_units: \"row_\"..i (unsupported_generated_localization_key) | uncovered_language_fields"
+        },
+        {
+          "sample": "格式與語法變體／V13-paren-alias（發現時 lint 漏報，c76587d 已偵測）：local rows = {}\nlocal alias = (rows)\nalias.items = mod:io_dofile(\"…\")\nfor i = 1, #rows.items do … end",
+          "execution": "probe V13-paren-alias：在 Skill pin 36b83f3 以 New-LocalizationWorkset.ps1 對最小 MOD 實跑：基準為只含 mod_name 的 Probe_localization.lua，NEW 為 `local mod = get_mod(\"Probe\")`、`local t = { mod_name = … }`、樣本本體、`return t` 組成的單檔。",
+          "result": "blocked",
+          "scope": "Skill 自動更新路徑，Skill pin 36b83f3；status=blocked、coverageAssurance=document-proof-v2；reasons：accumulator_statement_unproven: local | ambiguous_key_path: \"row_\"..i | mixed_io_dofile_loader | unproven_localization_units: \"row_\"..i (unsupported_generated_localization_key) | uncovered_language_fields"
+        },
+        {
+          "sample": "格式與語法變體／V14-grouped-member-read（發現時 lint 漏報，c76587d 已偵測）：local api = { rows = mod:io_dofile(\"…\") }\nlocal rows = (api).rows\nfor i = 1, #rows do … end",
+          "execution": "probe V14-grouped-member-read：在 Skill pin 36b83f3 以 New-LocalizationWorkset.ps1 對最小 MOD 實跑：基準為只含 mod_name 的 Probe_localization.lua，NEW 為 `local mod = get_mod(\"Probe\")`、`local t = { mod_name = … }`、樣本本體、`return t` 組成的單檔。",
+          "result": "blocked",
+          "scope": "Skill 自動更新路徑，Skill pin 36b83f3；status=blocked、coverageAssurance=document-proof-v2；reasons：accumulator_statement_unproven: local | ambiguous_key_path: \"row_\"..i | mixed_io_dofile_loader | unproven_localization_units: \"row_\"..i (unsupported_generated_localization_key) | uncovered_language_fields"
+        },
+        {
+          "sample": "格式與語法變體／V15-conditional-global（發現時 lint 漏報，c76587d 已偵測）：if false then Rows = {} end\nfor i = 1, #Rows do … end",
+          "execution": "probe V15-conditional-global：在 Skill pin 36b83f3 以 New-LocalizationWorkset.ps1 對最小 MOD 實跑：基準為只含 mod_name 的 Probe_localization.lua，NEW 為 `local mod = get_mod(\"Probe\")`、`local t = { mod_name = … }`、樣本本體、`return t` 組成的單檔。",
+          "result": "blocked",
+          "scope": "Skill 自動更新路徑，Skill pin 36b83f3；status=blocked、coverageAssurance=document-proof-v2；reasons：accumulator_statement_unproven: if | ambiguous_key_path: \"row_\"..i | unproven_localization_units: \"row_\"..i (unsupported_generated_localization_key) | uncovered_language_fields"
+        },
+        {
+          "sample": "格式與語法變體／V16-grouped-base-alias（發現時 lint 漏報，c76587d 已偵測）：local root = { items = {} }\nlocal alias = (root).items\nalias.rows = mod:io_dofile(\"…\")\nfor i = 1, #root.items.rows do … end",
+          "execution": "probe V16-grouped-base-alias：在 Skill pin 36b83f3 以 New-LocalizationWorkset.ps1 對最小 MOD 實跑：基準為只含 mod_name 的 Probe_localization.lua，NEW 為 `local mod = get_mod(\"Probe\")`、`local t = { mod_name = … }`、樣本本體、`return t` 組成的單檔。",
+          "result": "blocked",
+          "scope": "Skill 自動更新路徑，Skill pin 36b83f3；status=blocked、coverageAssurance=document-proof-v2；reasons：accumulator_statement_unproven: local | ambiguous_key_path: \"row_\"..i | mixed_io_dofile_loader | unproven_localization_units: \"row_\"..i (unsupported_generated_localization_key) | uncovered_language_fields"
+        },
+        {
+          "sample": "格式與語法變體／V17-grouped-target（發現時 lint 漏報，c76587d 已偵測）：local root = {}\n;(root).items = mod:io_dofile(\"…\")\nfor i = 1, #root.items do … end",
+          "execution": "probe V17-grouped-target：在 Skill pin 36b83f3 以 New-LocalizationWorkset.ps1 對最小 MOD 實跑：基準為只含 mod_name 的 Probe_localization.lua，NEW 為 `local mod = get_mod(\"Probe\")`、`local t = { mod_name = … }`、樣本本體、`return t` 組成的單檔。",
+          "result": "blocked",
+          "scope": "Skill 自動更新路徑，Skill pin 36b83f3；status=blocked、coverageAssurance=document-proof-v2；reasons：accumulator_statement_unproven: ( | ambiguous_key_path: \"row_\"..i | mixed_io_dofile_loader | unproven_localization_units: \"row_\"..i (unsupported_generated_localization_key) | uncovered_language_fields"
+        },
+        {
+          "sample": "格式與語法變體／V18-no-semicolon（發現時 lint 漏報，c76587d 已偵測）：local rows = {}\nlocal x = 1 rows = mod:io_dofile(\"…\")\nfor i = 1, #rows do … end",
+          "execution": "probe V18-no-semicolon：在 Skill pin 36b83f3 以 New-LocalizationWorkset.ps1 對最小 MOD 實跑：基準為只含 mod_name 的 Probe_localization.lua，NEW 為 `local mod = get_mod(\"Probe\")`、`local t = { mod_name = … }`、樣本本體、`return t` 組成的單檔。",
+          "result": "blocked",
+          "scope": "Skill 自動更新路徑，Skill pin 36b83f3；status=blocked、coverageAssurance=document-proof-v2；reasons：accumulator_statement_unproven: rows | ambiguous_key_path: \"row_\"..i | mixed_io_dofile_loader | unproven_localization_units: \"row_\"..i (unsupported_generated_localization_key) | uncovered_language_fields"
+        },
+        {
+          "sample": "格式與語法變體／V18-grouped-member-target（發現時 lint 漏報，c76587d 已偵測）：local root = { items = {} }\n;(root.items).rows = mod:io_dofile(\"…\")\nfor i = 1, #root.items.rows do … end",
+          "execution": "probe V18-grouped-member-target：在 Skill pin 36b83f3 以 New-LocalizationWorkset.ps1 對最小 MOD 實跑：基準為只含 mod_name 的 Probe_localization.lua，NEW 為 `local mod = get_mod(\"Probe\")`、`local t = { mod_name = … }`、樣本本體、`return t` 組成的單檔。",
+          "result": "blocked",
+          "scope": "Skill 自動更新路徑，Skill pin 36b83f3；status=blocked、coverageAssurance=document-proof-v2；reasons：accumulator_statement_unproven: ( | ambiguous_key_path: \"row_\"..i | mixed_io_dofile_loader | unproven_localization_units: \"row_\"..i (unsupported_generated_localization_key) | uncovered_language_fields"
+        },
+        {
+          "sample": "格式與語法變體／V19-fn-initializer-captures-old（c76587d lint 仍漏報）：local rows = mod:io_dofile(\"…\")\nlocal rows = function(t) for i = 1, #rows do … end return t end\nreturn rows({ mod_name = { en = \"Probe\", [\"zh-tw\"] = \"探針\" } })",
+          "execution": "probe V19-fn-initializer-captures-old：在 Skill pin 36b83f3 以 New-LocalizationWorkset.ps1 對最小 MOD 實跑：基準為只含 mod_name 的 Probe_localization.lua，NEW 為 `local mod = get_mod(\"Probe\")`、`local t = { mod_name = … }`、樣本本體、`return t` 組成的單檔。",
+          "result": "blocked",
+          "scope": "Skill 自動更新路徑，Skill pin 36b83f3；status=blocked、coverageAssurance=document-proof-v2；reasons：document_return_shape_unproven | mixed_io_dofile_loader | uncovered_language_fields | no_proven_localization_units | get_mod_target_changed"
+        },
+        {
+          "sample": "格式與語法變體／R30-or-alias（round-30，Codex 4938759773；c76587d lint 仍漏報）：local root = {}\nlocal alias = root or {}\nalias.items = mod:io_dofile(\"…\")\nfor i = 1, #root.items do … end",
+          "execution": "probe R30-or-alias：在 Skill pin 36b83f3 以 New-LocalizationWorkset.ps1 對最小 MOD 實跑：基準為只含 mod_name 的 Probe_localization.lua，NEW 為 `local mod = get_mod(\"Probe\")`、`local t = { mod_name = … }`、樣本本體、`return t` 組成的單檔。",
+          "result": "blocked",
+          "scope": "Skill 自動更新路徑，Skill pin 36b83f3；status=blocked、coverageAssurance=document-proof-v2；reasons：accumulator_statement_unproven: local | ambiguous_key_path: \"row_\"..i | mixed_io_dofile_loader | unproven_localization_units: \"row_\"..i (unsupported_generated_localization_key) | uncovered_language_fields"
+        },
+        {
+          "sample": "格式與語法變體／R30-or-alias-require（round-30，Codex 4938759773；c76587d lint 仍漏報）：local root = {}\nlocal alias = root or {}\nalias.items = require(\"game\")\nfor i = 1, #root.items do … end",
+          "execution": "probe R30-or-alias-require：在 Skill pin 36b83f3 以 New-LocalizationWorkset.ps1 對最小 MOD 實跑：基準為只含 mod_name 的 Probe_localization.lua，NEW 為 `local mod = get_mod(\"Probe\")`、`local t = { mod_name = … }`、樣本本體、`return t` 組成的單檔。",
+          "result": "blocked",
+          "scope": "Skill 自動更新路徑，Skill pin 36b83f3；status=blocked、coverageAssurance=document-proof-v2；reasons：accumulator_statement_unproven: local | ambiguous_key_path: \"row_\"..i | unproven_localization_units: \"row_\"..i (unsupported_generated_localization_key) | uncovered_language_fields"
+        },
+        {
+          "sample": "格式與語法變體／R30-and-alias（round-30，Codex 4938759773；c76587d lint 仍漏報）：local root = {}\nlocal alias = true and root\nalias.items = mod:io_dofile(\"…\")\nfor i = 1, #root.items do … end",
+          "execution": "probe R30-and-alias：在 Skill pin 36b83f3 以 New-LocalizationWorkset.ps1 對最小 MOD 實跑：基準為只含 mod_name 的 Probe_localization.lua，NEW 為 `local mod = get_mod(\"Probe\")`、`local t = { mod_name = … }`、樣本本體、`return t` 組成的單檔。",
+          "result": "blocked",
+          "scope": "Skill 自動更新路徑，Skill pin 36b83f3；status=blocked、coverageAssurance=document-proof-v2；reasons：accumulator_statement_unproven: local | ambiguous_key_path: \"row_\"..i | mixed_io_dofile_loader | unproven_localization_units: \"row_\"..i (unsupported_generated_localization_key) | uncovered_language_fields"
+        }
+      ],
+      "verification": "Skill pin 36b83f3：30 個失敗樣本全部回傳 status=blocked（coverageAssurance=document-proof-v2），逐例見 defenseEvidence。自動更新路徑：Mods `scripts/mod_update_orchestrate/process.py:332`（loc.generate，原記 315）、`scripts/mod_update_orchestrate/private_fix.py:71-79`（generate 後有 BLOCKED 即停止，原記 69-73）、Skill `skills/auto-update-darktide-mod/scripts/mod-update.ps1:4197`（main 13b8fdd；pin 36b83f3 為 4069，workset blocked 即 throw，原記 4068）。",
+      "limitDisclosure": "Mods scripts/localization_lint/README.md「語法層掃描的已知限制」；docs/known-gap-acceptance.md",
+      "trackingIssue": "SYP-737",
+      "reviewCondition": "MOD 端擴充 dynamic_length_sites 涵蓋這些寫法並驗收、Skill VERSION 變動，或同一家族連續三輪複審出現新 P1／P2 時複查。SYP-738 升級 Mods 的 Skill pin 時，須在新 pin 重跑下列 probe：SYP-737 P1 變體（P1-len-*）、三筆 P2 最小重現（P2-iterator-identity、P2-foreach、P2-string-method、P2-nested-en）、V07–V19 共 23 個變體（含 V19）、round-30 變體（R30-*）與四類範圍外流程（OOS-*）；全部須維持 BLOCKED，並更新 defenseEvidenceAppliesTo。",
+      "sample": "見 failureSamples；代表樣本為 V19 `local rows = mod:io_dofile(…)` 後 `local rows = function(t) for i = 1, #rows do … end return t end`，以及 round-30 `local root = {}; local alias = root or {}; alias.items = require(\"game\"); return #root.items`。",
+      "expected": "lint 至少輸出 NOT VERIFIED 並於嚴格模式失敗；在此之前 Skill 自動更新路徑對每個樣本維持 BLOCKED。"
     },
     {
       "id": "lint-iterator-identity-and-native-iterator-bypass",
@@ -462,13 +709,13 @@
       "direction": "wrong-pass",
       "class": "silent",
       "trigger": "rare-or-adversarial",
-      "defenseStatus": "missing-or-unverified",
+      "defenseStatus": "verified-blocking",
       "severity": "P2",
       "status": "open",
-      "scope": "沙盒 pairs/ipairs/next 診斷包裝：`iter ~= next` 判斷、抽出的原生迭代器迭代動態來源、`table.foreach`／`table.foreachi`。",
-      "rationale": "需刻意或罕見寫法才會繞過；尚無獨立防線對同一失敗樣本實際阻擋的證據，故維持 P2／open，不得容納。",
-      "failClosedBoundary": "README 已揭露；Skill 自動更新流程對非白名單迴圈形式與 table.foreach* BLOCKED（未對樣本實跑，NOT VERIFIED）。",
-      "reviewCondition": "MOD 端補齊診斷或 Skill 掃描器對樣本實跑出 BLOCKED 證據、Skill VERSION 變動，或同一家族連續三輪複審出現新 P1／P2 時複查。",
+      "scope": "沙盒 pairs/ipairs/next 診斷包裝：`iter ~= next` 判斷、抽出的原生迭代器迭代動態來源、`table.foreach`／`table.foreachi`。手動 MOD PR 中既有的寫法沒有任何防線。",
+      "rationale": "需刻意或罕見寫法才會繞過；尚無獨立防線對同一失敗樣本實際阻擋的證據，故維持 P2／open，不得容納。SYP-737：Skill 掃描器已在自動更新路徑對最小重現實跑出 BLOCKED，但手動 PR 的既有寫法仍無防線，依 Q10 選項 b 維持 P2／open。",
+      "failClosedBoundary": "README 已揭露；Skill 自動更新流程對非白名單迴圈形式與 table.foreach* BLOCKED（Skill pin 36b83f3 已對樣本實跑出 BLOCKED）。",
+      "reviewCondition": "MOD 端補齊診斷或 Skill 掃描器對樣本實跑出 BLOCKED 證據、Skill VERSION 變動，或同一家族連續三輪複審出現新 P1／P2 時複查。SYP-738 升級 Mods 的 Skill pin 時，須在新 pin 重跑下列 probe：SYP-737 P1 變體（P1-len-*）、三筆 P2 最小重現（P2-iterator-identity、P2-foreach、P2-string-method、P2-nested-en）、V07–V19 共 23 個變體（含 V19）、round-30 變體（R30-*）與四類範圍外流程（OOS-*）；全部須維持 BLOCKED，並更新 defenseEvidenceAppliesTo。",
       "sample": "local iter = pairs({}); for k, v in iter, Unknown do ... end；table.foreach(Unknown, cb)。",
       "expected": "記錄 NOT VERIFIED 並於嚴格模式失敗。",
       "family": "mod-runtime-survival",
@@ -476,12 +723,14 @@
       "introducedIn": "SYP-718 MOD #444 (48783dd)",
       "version": "0.7.1 + Unreleased SYP-700 changes",
       "withinPromisedScope": false,
-      "defenseEvidenceAppliesTo": null,
+      "defenseEvidenceAppliesTo": "Skill pin 36b83f3",
       "limitDisclosure": "scripts/localization_lint/README.md；docs/known-gap-acceptance.md",
       "trackingIssue": "SYP-737",
       "independentDefenses": [
-        "Skill 文件級允許清單對自動更新流程獨立阻擋不支援的形狀；手動 MOD PR 無此防線。"
-      ]
+        "(a) 自動更新路徑上的 Skill 掃描器：New-LocalizationWorkset 以文件級允許清單對最小重現回傳 BLOCKED（Skill pin 36b83f3）。",
+        "(b) Mods PR #583 的 incremental strict：只擋手動 PR 新引入的寫法；手動 PR 中既有寫法無防線。"
+      ],
+      "verification": "Skill pin 36b83f3：最小重現 probe P2-iterator-identity：New-LocalizationWorkset 回傳 status=blocked（coverageAssurance=document-proof-v2；reasons：accumulator_statement_unproven: local | ambiguous_key_path: \"row_\"..k | mixed_io_dofile_loader | unproven_localization_units: \"row_\"..k (unsupported_generated_localization_key) | uncovered_language_fields）；最小重現 probe P2-foreach：New-LocalizationWorkset 回傳 status=blocked（coverageAssurance=document-proof-v2；reasons：accumulator_statement_unproven: local | ambiguous_key_path: \"row_\"..k | mixed_io_dofile_loader | unproven_localization_units: \"row_\"..k (unsupported_generated_localization_key) | uncovered_language_fields）。在 Skill pin 36b83f3 以 New-LocalizationWorkset.ps1 對最小 MOD 實跑：基準為只含 mod_name 的 Probe_localization.lua，NEW 為 `local mod = get_mod(\"Probe\")`、`local t = { mod_name = … }`、樣本本體、`return t` 組成的單檔。自動更新路徑：Mods `scripts/mod_update_orchestrate/process.py:332`（loc.generate，原記 315）、`scripts/mod_update_orchestrate/private_fix.py:71-79`（generate 後有 BLOCKED 即停止，原記 69-73）、Skill `skills/auto-update-darktide-mod/scripts/mod-update.ps1:4197`（main 13b8fdd；pin 36b83f3 為 4069，workset blocked 即 throw，原記 4068）。"
     },
     {
       "id": "lint-string-method-provenance-loss",
@@ -489,13 +738,13 @@
       "direction": "wrong-pass",
       "class": "silent",
       "trigger": "rare-or-adversarial",
-      "defenseStatus": "missing-or-unverified",
+      "defenseStatus": "verified-blocking",
       "severity": "P2",
       "status": "open",
-      "scope": "對動態 placeholder 值呼叫 `:gsub`／`:match` 等字串方法（走原生 string 元表）。",
-      "rationale": "清除控制字元標記後，proxy provenance 遺失，動態欄位被當成靜態字串驗證；觸發需特定寫法，無獨立防線實證，維持 P2／open。",
-      "failClosedBoundary": "README 已揭露；Skill 自動更新流程對非白名單方法呼叫 BLOCKED（NOT VERIFIED）。",
-      "reviewCondition": "MOD 端沙盒補齊字串方法的 provenance 傳遞並驗收、Skill VERSION 變動，或同一家族連續三輪複審出現新 P1／P2 時複查。",
+      "scope": "對動態 placeholder 值呼叫 `:gsub`／`:match` 等字串方法（走原生 string 元表）。手動 MOD PR 中既有的寫法沒有任何防線。",
+      "rationale": "清除控制字元標記後，proxy provenance 遺失，動態欄位被當成靜態字串驗證；觸發需特定寫法，無獨立防線實證，維持 P2／open。SYP-737：Skill 掃描器已在自動更新路徑對最小重現實跑出 BLOCKED，但手動 PR 的既有寫法仍無防線，依 Q10 選項 b 維持 P2／open。",
+      "failClosedBoundary": "README 已揭露；Skill 自動更新流程對非白名單方法呼叫 BLOCKED（Skill pin 36b83f3 已對樣本實跑出 BLOCKED）。",
+      "reviewCondition": "MOD 端沙盒補齊字串方法的 provenance 傳遞並驗收、Skill VERSION 變動，或同一家族連續三輪複審出現新 P1／P2 時複查。SYP-738 升級 Mods 的 Skill pin 時，須在新 pin 重跑下列 probe：SYP-737 P1 變體（P1-len-*）、三筆 P2 最小重現（P2-iterator-identity、P2-foreach、P2-string-method、P2-nested-en）、V07–V19 共 23 個變體（含 V19）、round-30 變體（R30-*）與四類範圍外流程（OOS-*）；全部須維持 BLOCKED，並更新 defenseEvidenceAppliesTo。",
       "sample": "Unknown.label:gsub(\"x\", \"y\") 作為 en 或 zh-tw 欄位。",
       "expected": "維持 proxy 並標示 NOT VERIFIED。",
       "family": "mod-runtime-survival",
@@ -503,12 +752,14 @@
       "introducedIn": "SYP-718 MOD #444 (48783dd)",
       "version": "0.7.1 + Unreleased SYP-700 changes",
       "withinPromisedScope": false,
-      "defenseEvidenceAppliesTo": null,
+      "defenseEvidenceAppliesTo": "Skill pin 36b83f3",
       "limitDisclosure": "scripts/localization_lint/README.md；docs/known-gap-acceptance.md",
       "trackingIssue": "SYP-737",
       "independentDefenses": [
-        "Skill 文件級允許清單對自動更新流程獨立阻擋不支援的形狀；手動 MOD PR 無此防線。"
-      ]
+        "(a) 自動更新路徑上的 Skill 掃描器：New-LocalizationWorkset 以文件級允許清單對最小重現回傳 BLOCKED（Skill pin 36b83f3）。",
+        "(b) Mods PR #583 的 incremental strict：只擋手動 PR 新引入的寫法；手動 PR 中既有寫法無防線。"
+      ],
+      "verification": "Skill pin 36b83f3：最小重現 probe P2-string-method：New-LocalizationWorkset 回傳 status=blocked（coverageAssurance=document-proof-v2；reasons：opaque_expression_prelude_changed: label | unproven_source_fields: en (unproven_language_expression)）。在 Skill pin 36b83f3 以 New-LocalizationWorkset.ps1 對最小 MOD 實跑：基準為只含 mod_name 的 Probe_localization.lua，NEW 為 `local mod = get_mod(\"Probe\")`、`local t = { mod_name = … }`、樣本本體、`return t` 組成的單檔。自動更新路徑：Mods `scripts/mod_update_orchestrate/process.py:332`（loc.generate，原記 315）、`scripts/mod_update_orchestrate/private_fix.py:71-79`（generate 後有 BLOCKED 即停止，原記 69-73）、Skill `skills/auto-update-darktide-mod/scripts/mod-update.ps1:4197`（main 13b8fdd；pin 36b83f3 為 4069，workset blocked 即 throw，原記 4068）。"
     },
     {
       "id": "caller-ignores-coverage-assurance",
