@@ -1655,6 +1655,64 @@ Describe 'Localization source coverage and OLD zh-tw survival' {
         }
     }
 
+    # SYP-832 R5: VFX Swapper 678 places a fixed zh-cn field between en and zh-tw.
+    $script:moodZhCnEnglish = 'en = "Disable " .. label,'
+    $script:moodZhCnField = '["zh-cn"] = "禁用" .. label,'
+    foreach ($testCase in @(
+        @{ TrailingComma = $true }
+        @{ TrailingComma = $false }
+    )) {
+        $testCaseNumber++
+        It "InterT832R5_${testCaseNumber}_RestoresMoodNameWithUpstreamZhCnField: trailing comma $($testCase.TrailingComma)" -ForEach @($testCase) {
+            $lua = [IO.File]::ReadAllText((Join-Path $fixtures 'vfx_swapper.localized.lua'))
+            $lua = $lua.Replace($moodZhCnEnglish, "$moodZhCnEnglish`n        $moodZhCnField")
+            if (-not $TrailingComma) { $lua = $lua.Replace('or label),', 'or label)') }
+            $new = $lua.Replace('"被擊倒"', '"倒下"')
+            $f = New-CoverageFixture $lua $new
+            Add-MoodEvidence $f
+            $files = Assert-ReadyCoverageRoundTrip $f 1
+            $output = [IO.File]::ReadAllText($files.path)
+            # Only the OLD name literal is restored; the zh-cn field is never written.
+            $output | Should -BeExactly $new.Replace('"倒下"', '"被擊倒"')
+            $w = Get-Content $f.OutputPath -Raw | ConvertFrom-Json -AsHashtable
+            $moods = @($w.units | Where-Object key -CLike 'hide_mood_vfx_*')
+            $moods.Count | Should -Be 2
+            $moods[0].new.sourceExpression.constantValue | Should -BeExactly 'Disable knocked down'
+            $moods[0].new.zhTwExpression.constantValue | Should -BeExactly '停用 倒下'
+            @($w.new.zhTwSurvival | Where-Object { $_.key -clike 'hide_mood_vfx_*' -and $_.reason -ceq 'preserve_old_zh_tw' }).Count | Should -Be 2
+            Assert-RehashedCoverageOutputBlocked $f $files ($output.Replace('"被擊倒"', '"偽造"')) 'unchanged source lost its original translation'
+        }
+    }
+
+    foreach ($testCase in @(
+        @{ Case='different zh-cn text'; Field='["zh-cn"] = "关闭" .. label,' }
+        @{ Case='zh-cn without label'; Field='["zh-cn"] = "禁用",' }
+        @{ Case='zh-cn reads the zh-tw names'; Field='["zh-cn"] = "禁用" .. (mood_names_zh_tw[mood_type] or label),' }
+        @{ Case='zh-cn under another key'; Field='["zh-hk"] = "禁用" .. label,' }
+        @{ Case='zh-cn as a name key'; Field='zh_cn = "禁用" .. label,' }
+        @{ Case='duplicated zh-cn field'; Field='["zh-cn"] = "禁用" .. label, ["zh-cn"] = "禁用" .. label,' }
+        @{ Case='zh-cn after zh-tw'; Field='' }
+        @{ Case='zh-cn before en'; Field='' }
+    )) {
+        $testCaseNumber++
+        It "InterT832R5_${testCaseNumber}_BlocksUnprovenZhCnMoodField: $($testCase.Case)" -ForEach @($testCase) {
+            $lua = [IO.File]::ReadAllText((Join-Path $fixtures 'vfx_swapper.localized.lua'))
+            $zhTw = '["zh-tw"] = "停用 " .. (mood_names_zh_tw[mood_type] or label),'
+            $new = switch ($Case) {
+                'zh-cn after zh-tw' { $lua.Replace($zhTw, "$zhTw $moodZhCnField") }
+                'zh-cn before en' { $lua.Replace($moodZhCnEnglish, "$moodZhCnField $moodZhCnEnglish") }
+                default { $lua.Replace($moodZhCnEnglish, "$moodZhCnEnglish $Field") }
+            }
+            $new | Should -Not -BeExactly $lua
+            $f = New-CoverageFixture $lua $new
+            Add-MoodEvidence $f
+            $result = & (Join-Path $scripts 'New-LocalizationWorkset.ps1') @f -PassThru
+            $result.status | Should -BeExactly 'blocked'
+            $result.reason | Should -BeLike '*dynamic_mood_loop_unproven*'
+            Assert-CoverageConsumersBlocked $f 'dynamic_mood_loop_unproven'
+        }
+    }
+
     foreach ($testCase in @(
         @{ Case='missing'; Lua=''; Reason='dynamic_list_source_missing' }
         @{ Case='computed list'; Lua='return { mood_types = get_moods() }'; Reason='dynamic_list_source_unproven' }
@@ -2242,8 +2300,8 @@ Describe 'Localization source coverage and OLD zh-tw survival' {
     }
 
     # Scenario: All four coverage fields are removed from a rehashed workset whose OLD and NEW violate document proof.
-    # Purpose: The rehashed workset retains legacy behavior and explicitly loses document assurance.
-    It 'InterT99_LabelsStrippedCallAndModCoverageAsUnverified' {
+    # Purpose: SYP-738 - the rehashed workset is refused at New-result consumption, Apply and Receipt instead of passing as unverified.
+    It 'InterT99_RejectsStrippedCallAndModCoverage' {
         $lua = 'en="Y"; local mod=get_mod("Example"); if not mod then return end; local t={"one","two"}; return {k={en=table.remove(t),["zh-tw"]=table.remove(t)}}'
         $changed = 'local mod=get_mod("Example"); en="Y"; if not mod then return end; local t={"one","two"}; return {k={["zh-tw"]=table.remove(t),en=table.remove(t)}}'
         $f = New-CoverageFixture $lua $changed
@@ -2262,11 +2320,21 @@ Describe 'Localization source coverage and OLD zh-tw survival' {
         Save-CoverageWorkset $w $f.OutputPath
         $path = Join-Path $f.StagingModPath 'Example_localization.lua'
         $raw = Join-Path (Split-Path -Parent $f.OutputPath) 'new.lua'
-        (& (Join-Path $scripts 'Apply-LocalizationWorkset.ps1') -WorksetPath $f.OutputPath -PassThru).coverageAssurance | Should -BeExactly 'legacy-no-document-proof'
-        (& (Join-Path $scripts 'New-LocalizationWorkset.ps1') @f -PassThru).coverageAssurance | Should -BeExactly 'legacy-no-document-proof'
-        (& (Join-Path $scripts 'Test-LocalizationWorksetReceipt.ps1') -WorksetPath $f.OutputPath -NewPath $raw -MergedPath $path `
-            -RepositoryRoot $f.RepositoryRoot -ExpectedBaseOid $f.BaseOid -ExpectedModRelativePath 'mods/Example' -PassThru).coverageAssurance |
-            Should -BeExactly 'legacy-no-document-proof'
+        $worksetHash = (Get-FileHash -LiteralPath $f.OutputPath).Hash
+        $stagedHash = (Get-FileHash -LiteralPath $path).Hash
+        { & (Join-Path $scripts 'Apply-LocalizationWorkset.ps1') -WorksetPath $f.OutputPath -PassThru } | Should -Throw '*Legacy*regenerate*'
+        (Get-FileHash -LiteralPath $f.OutputPath).Hash | Should -BeExactly $worksetHash
+        (Get-FileHash -LiteralPath $path).Hash | Should -BeExactly $stagedHash
+        # New never reaches a result for this relabelled workset (its units no longer match the regenerated contract);
+        # the caller-side refusal of a legacy New result is covered by InterT..._RejectsLegacyAndSupersededCoverage: 0.
+        { & (Join-Path $scripts 'New-LocalizationWorkset.ps1') @f -PassThru } | Should -Throw '*immutable contract changed*'
+        # Receipt refuses the stripped workset even when it claims to be applied.
+        $w.status = 'applied'
+        $w.immutableContractSha256 = Get-ImmutableWorksetContractSha256 $w
+        Save-CoverageWorkset $w $f.OutputPath
+        Copy-Item -LiteralPath $path -Destination $raw -Force
+        { & (Join-Path $scripts 'Test-LocalizationWorksetReceipt.ps1') -WorksetPath $f.OutputPath -NewPath $raw -MergedPath $path `
+            -RepositoryRoot $f.RepositoryRoot -ExpectedBaseOid $f.BaseOid -ExpectedModRelativePath 'mods/Example' -PassThru } | Should -Throw '*Legacy*regenerate*'
     }
 
     # Scenario: A reader checks the guarantees for exempt calls and host callbacks.
@@ -2277,18 +2345,27 @@ Describe 'Localization source coverage and OLD zh-tw survival' {
         $reference | Should -BeLike '*Exempt-call purity assumes unmodified standard bindings*'
     }
 
-    # Scenario: Older worksets have no coverage contract, or have the superseded v1 evidence.
-    # Purpose: Legacy compatibility must never advertise the new guarantee; v1 requires regeneration.
+    # Scenario: Older worksets have no coverage contract (a v2 workset with the four coverage fields stripped and rehashed), or have the superseded v1 evidence.
+    # Purpose: SYP-738 - neither is accepted: Apply and Receipt refuse the workset, the caller helper refuses New's legacy label, and the v2 original passes.
     foreach ($testCase in @(@{ Version=0 }, @{ Version=1 })) {
         $testCaseNumber++
-        It "InterT${testCaseNumber}_LabelsLegacyAndRejectsSupersededCoverage: $($testCase.Version)" -ForEach @($testCase) {
+        It "InterT${testCaseNumber}_RejectsLegacyAndSupersededCoverage: $($testCase.Version)" -ForEach @($testCase) {
             $lua = 'return {keep={en="K",["zh-tw"]="保"}}'
             $f = New-CoverageFixture $lua $lua
-            $null = & (Join-Path $scripts 'New-LocalizationWorkset.ps1') @f -PassThru
+            $generated = & (Join-Path $scripts 'New-LocalizationWorkset.ps1') @f -PassThru
             $path = Join-Path $f.StagingModPath 'Example_localization.lua'
             $raw = Join-Path (Split-Path -Parent $f.OutputPath) 'new.lua'
             Copy-Item $path $raw
-            $null = & (Join-Path $scripts 'Apply-LocalizationWorkset.ps1') -WorksetPath $f.OutputPath -PassThru
+            $applied = & (Join-Path $scripts 'Apply-LocalizationWorkset.ps1') -WorksetPath $f.OutputPath -PassThru
+            $receiptArguments = @{
+                WorksetPath = $f.OutputPath; NewPath = $raw; MergedPath = $path
+                RepositoryRoot = $f.RepositoryRoot; ExpectedBaseOid = $f.BaseOid; ExpectedModRelativePath = 'mods/Example'
+            }
+            $receipt = & (Join-Path $scripts 'Test-LocalizationWorksetReceipt.ps1') @receiptArguments -PassThru
+            # Positive: the v2 original passes all three caller-side checks.
+            foreach ($stage in @(@('New', $generated), @('Apply', $applied), @('Receipt', $receipt))) {
+                { Assert-CoverageV2 -Result $stage[1] -Stage $stage[0] } | Should -Not -Throw
+            }
             $w = Get-Content $f.OutputPath -Raw | ConvertFrom-Json -AsHashtable
             if ($Version -eq 0) {
                 $w.old.Remove('coverage'); $w.new.Remove('coverage'); $w.new.Remove('coverageInputBase64'); $w.new.Remove('zhTwSurvival')
@@ -2297,10 +2374,11 @@ Describe 'Localization source coverage and OLD zh-tw survival' {
             $w.immutableContractSha256 = Get-ImmutableWorksetContractSha256 $w
             Save-CoverageWorkset $w $f.OutputPath
             if ($Version -eq 0) {
-                (& (Join-Path $scripts 'Apply-LocalizationWorkset.ps1') -WorksetPath $f.OutputPath -PassThru).coverageAssurance | Should -BeExactly 'legacy-no-document-proof'
-                (& (Join-Path $scripts 'New-LocalizationWorkset.ps1') @f -PassThru).coverageAssurance | Should -BeExactly 'legacy-no-document-proof'
-                (& (Join-Path $scripts 'Test-LocalizationWorksetReceipt.ps1') -WorksetPath $f.OutputPath -NewPath $raw -MergedPath $path `
-                    -RepositoryRoot $f.RepositoryRoot -ExpectedBaseOid $f.BaseOid -ExpectedModRelativePath 'mods/Example' -PassThru).coverageAssurance | Should -BeExactly 'legacy-no-document-proof'
+                { & (Join-Path $scripts 'Apply-LocalizationWorkset.ps1') -WorksetPath $f.OutputPath -PassThru } | Should -Throw '*Legacy*regenerate*'
+                $legacyNew = & (Join-Path $scripts 'New-LocalizationWorkset.ps1') @f -PassThru
+                $legacyNew.coverageAssurance | Should -BeExactly 'legacy-no-document-proof'
+                { Assert-CoverageV2 -Result $legacyNew -Stage 'New' } | Should -Throw '*legacy-no-document-proof, not document-proof-v2: regenerate the workset*'
+                { & (Join-Path $scripts 'Test-LocalizationWorksetReceipt.ps1') @receiptArguments -PassThru } | Should -Throw '*Legacy*regenerate*'
             }
             else {
                 { & (Join-Path $scripts 'Apply-LocalizationWorkset.ps1') -WorksetPath $f.OutputPath -PassThru } | Should -Throw '*Legacy*regenerate*'
@@ -2312,13 +2390,14 @@ Describe 'Localization source coverage and OLD zh-tw survival' {
     }
 
     # Scenario: Staging already contains the applied result and legacy coverage has no embedded raw NEW.
-    # Purpose: New and Apply use only the archive keyed by the upstream path, including after a rename.
+    # Purpose: New uses only the archive keyed by the upstream path, including after a rename; SYP-738 - Apply refuses the
+    # legacy retry with or without that archive, and the caller helper refuses New's legacy result.
     foreach ($testCase in @(
         @{ NewFile = 'A_localization.lua' }
         @{ NewFile = 'B_localization.lua' }
     )) {
         $testCaseNumber++
-        It "InterT${testCaseNumber}_RevalidatesLegacyRetryAgainstArchivedNewPath: $($testCase.NewFile)" -ForEach @($testCase) {
+        It "InterT${testCaseNumber}_RefusesLegacyRetryEvenWithArchivedNewPath: $($testCase.NewFile)" -ForEach @($testCase) {
             $old = 'return {keep={en="K",["zh-tw"]="保"}}'
             $new = $old.Replace('"保"', '"新"')
             $f = New-CoverageFixture $old $new 'A_localization.lua' $NewFile
@@ -2332,14 +2411,17 @@ Describe 'Localization source coverage and OLD zh-tw survival' {
             Save-CoverageWorkset $w $f.OutputPath
 
             { & (Join-Path $scripts 'New-LocalizationWorkset.ps1') @f -PassThru } | Should -Throw '*requires its archived raw NEW evidence*'
-            { & (Join-Path $scripts 'Apply-LocalizationWorkset.ps1') -WorksetPath $f.OutputPath -PassThru } | Should -Throw '*requires its archived raw NEW evidence*'
+            { & (Join-Path $scripts 'Apply-LocalizationWorkset.ps1') -WorksetPath $f.OutputPath -PassThru } | Should -Throw '*Legacy*regenerate*'
             $relativeNew = "$($f.ModRelativePath)/$NewFile"
             $id = [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData([Text.Encoding]::UTF8.GetBytes($relativeNew))).Substring(0, 16).ToLowerInvariant()
             $archive = Join-Path (Split-Path -Parent (Split-Path -Parent $f.OutputPath)) "artifacts/localization/$id"
             $null = New-Item -ItemType Directory -Path $archive -Force
             Copy-Item -LiteralPath $files.raw -Destination (Join-Path $archive 'new.lua')
-            (& (Join-Path $scripts 'New-LocalizationWorkset.ps1') @f -PassThru).idempotent | Should -BeTrue
-            (& (Join-Path $scripts 'Apply-LocalizationWorkset.ps1') -WorksetPath $f.OutputPath -PassThru).idempotent | Should -BeTrue
+            $retry = & (Join-Path $scripts 'New-LocalizationWorkset.ps1') @f -PassThru
+            $retry.idempotent | Should -BeTrue
+            $retry.coverageAssurance | Should -BeExactly 'legacy-no-document-proof'
+            { Assert-CoverageV2 -Result $retry -Stage 'New' } | Should -Throw '*regenerate the workset*'
+            { & (Join-Path $scripts 'Apply-LocalizationWorkset.ps1') -WorksetPath $f.OutputPath -PassThru } | Should -Throw '*Legacy*regenerate*'
         }
     }
 
@@ -2765,6 +2847,47 @@ return locr
         foreach ($result in $noReceipt) { $result.luajitIntegrity | Should -BeExactly 'none (no receipt supplied)' }
     }
 
+    # Scenario: New, Apply and Receipt report LuaJIT evidence with a verified receipt, without one, and with a failed one.
+    # Purpose: SYP-739 - every result states that no independent witness proves the LuaJIT build provenance.
+    It 'InterT950_ReportsLuaJitProvenanceAsNotVerifiedInEveryResult' {
+        $expected = 'NOT VERIFIED (no independent build witness)'
+        $fixture = New-CompilerReceiptFixture
+        $tool = $fixture.arguments
+        $f = New-CoverageFixture $validSyntaxLua $validSyntaxLua
+        $new = & (Join-Path $scripts 'New-LocalizationWorkset.ps1') @f @tool -PassThru
+        $new.status | Should -BeExactly 'ready'
+        $path = Join-Path $f.StagingModPath 'Example_localization.lua'
+        $raw = Join-Path (Split-Path -Parent $f.OutputPath) 'new.lua'
+        [IO.File]::Copy($path, $raw)
+        $receiptArguments = @{
+            WorksetPath = $f.OutputPath; NewPath = $raw; MergedPath = $path
+            RepositoryRoot = $f.RepositoryRoot; ExpectedBaseOid = $f.BaseOid; ExpectedModRelativePath = 'mods/Example'
+        }
+        $verifiedResults = @(
+            $new
+            & (Join-Path $scripts 'Apply-LocalizationWorkset.ps1') -WorksetPath $f.OutputPath @tool | ConvertFrom-Json -AsHashtable
+            & (Join-Path $scripts 'Test-LocalizationWorksetReceipt.ps1') @receiptArguments @tool | ConvertFrom-Json -AsHashtable
+        )
+        $unverifiedResults = @(
+            & (Join-Path $scripts 'New-LocalizationWorkset.ps1') @f | ConvertFrom-Json -AsHashtable
+            & (Join-Path $scripts 'Apply-LocalizationWorkset.ps1') -WorksetPath $f.OutputPath | ConvertFrom-Json -AsHashtable
+            & (Join-Path $scripts 'Test-LocalizationWorksetReceipt.ps1') @receiptArguments | ConvertFrom-Json -AsHashtable
+        )
+        $blocked = & (Join-Path $scripts 'New-LocalizationWorkset.ps1') @f -LuaJitPath $tool.LuaJitPath `
+            -LuaJitReceiptPath (Join-Path $TestDrive 'missing-install-receipt.json') | ConvertFrom-Json -AsHashtable
+        $blocked.reason | Should -BeExactly 'integrity_receipt_unreadable'
+        $blocked.luajitIntegrity | Should -BeExactly 'blocked (receipt verification failed)'
+        foreach ($result in @($verifiedResults + $unverifiedResults + @($blocked))) {
+            $result.Contains('luajitProvenance') | Should -BeTrue
+            $result.luajitProvenance | Should -BeExactly $expected
+        }
+        foreach ($result in $verifiedResults) {
+            $result.luajitIntegrity | Should -BeExactly 'verified (receipt sha256 matches executable)'
+            $result.luajitIntegrityScope | Should -BeExactly 'Checks for replacement or damage after install. The receipt carries no MOD #439 build provenance.'
+        }
+        foreach ($result in $unverifiedResults) { $result.luajitIntegrity | Should -BeExactly 'none (no receipt supplied)' }
+    }
+
     # Scenario: Each receipt failure is presented against usable Lua and a rehashed, seemingly applied workset.
     # Purpose: Block before compilation or writeback, including legacy-shaped worksets that claim successful Apply.
     foreach ($testCase in @(
@@ -3124,9 +3247,15 @@ Describe 'Localization execution cross-checks' -Tag 'ExecutionRuntime' {
     . "$PSScriptRoot/LocalizationFix15Cases.ps1"
     . "$PSScriptRoot/LocalizationFix15bCases.ps1"
     . "$PSScriptRoot/LocalizationFix16Cases.ps1"
+    . "$PSScriptRoot/LocalizationNativeBackendCases.ps1"
+    . "$PSScriptRoot/LocalizationAccumulatorAliasCases.ps1"
+    . "$PSScriptRoot/LocalizationEnemyRegistryCases.ps1"
 
     BeforeAll {
         . "$PSScriptRoot/LocalizationExecutionFixtureSupport.ps1"
+        . "$PSScriptRoot/LocalizationNativeBackendCases.ps1"
+        . "$PSScriptRoot/LocalizationAccumulatorAliasCases.ps1"
+        . "$PSScriptRoot/LocalizationEnemyRegistryCases.ps1"
         . "$PSScriptRoot/LocalizationFix10Cases.ps1"
         . "$PSScriptRoot/LocalizationFix11Cases.ps1"
         . "$PSScriptRoot/LocalizationFix12Cases.ps1"
@@ -5379,5 +5508,172 @@ return loc
             $result.valid | Should -BeFalse
             $result.hasLocalize | Should -BeFalse
         }
+    }
+
+    # Scenario: A Solo Play shaped file registers native strings with the localization manager backend.
+    # Purpose: The modeled manager records the en and zh-tw lookups, including the en fallback, beside normal output.
+    It 'InterT832_ExecutesTheModeledNativeBackendRegistration' {
+        $run = Invoke-LuaLocalizationExecution -Bytes ([Text.Encoding]::UTF8.GetBytes((Get-LocalizationNativeBackendSource))) @runtime
+        $run.succeeded | Should -BeTrue -Because ($run.blockers | ConvertTo-Json -Compress)
+        $run.output.units['return/mod_name']['zh-tw'] | Should -BeExactly '單人遊戲'
+        $run.output.backendStrings.Keys -join ',' | Should -BeExactly 'backend/loc_soloplay_mission_options,backend/loc_soloplay_scroll_conditions'
+        $run.output.backendStrings['backend/loc_soloplay_scroll_conditions']['en'] | Should -BeExactly 'Scroll Havoc Conditions'
+        $run.output.backendStrings['backend/loc_soloplay_scroll_conditions']['zh-tw'] | Should -BeExactly '捲動浩劫條件'
+        @($run.output.calls) -join ',' | Should -BeExactly ('Managers.localization:language(),' +
+            'Managers.localization:append_backend_localizations(),Managers.localization:reset_cache()')
+
+        $fallback = Invoke-LuaLocalizationExecution -Bytes ([Text.Encoding]::UTF8.GetBytes((Get-LocalizationNativeBackendSource -WithoutScrollZhTw))) @runtime
+        $fallback.succeeded | Should -BeTrue
+        $fallback.output.backendStrings['backend/loc_soloplay_scroll_conditions']['zh-tw'] | Should -BeExactly 'Scroll Havoc Conditions'
+        $fallback.output.backendStrings['backend/loc_soloplay_mission_options']['zh-tw'] | Should -BeExactly '任務選項'
+    }
+
+    # Scenario: The registration deviates from the exact proven native backend shape.
+    # Purpose: The host does not bind the manager model, so execution cannot prove the mutated file.
+    It 'InterT832_LeavesManagersUnboundForNativeMutation: <Name>' -ForEach @(Get-LocalizationNativeBackendMutations | ForEach-Object { @{ Name = $_.name; Mutation = $_ } }) {
+        $source = Get-LocalizationNativeBackendMutation $Mutation
+        $run = Invoke-LuaLocalizationExecution -Bytes ([Text.Encoding]::UTF8.GetBytes($source)) @runtime
+        $run.succeeded | Should -BeFalse
+        if ($Mutation.name -ceq 'manager global shadowed') { $run.blockers[0].code | Should -BeExactly 'execution_unsupported_value' }
+        else {
+            $run.blockers[0].code | Should -BeExactly 'execution_unbound_global'
+            $run.blockers[0].key | Should -BeExactly 'Managers'
+        }
+    }
+
+    # Scenario: The driver receives the manager model line for sources that misuse the manager.
+    # Purpose: The model accepts only one language query, one literal append and one cache reset, in order.
+    It 'InterT832_DriverRejectsNativeManagerMisuse: <Name>' -ForEach @(Get-LocalizationNativeBackendDriverCases | ForEach-Object { @{ Name = $_.name; Case = $_ } }) {
+        $luaJit = if ($runtime.ContainsKey('LuaJitPath')) { [string]$runtime.LuaJitPath } else { $null }
+        $result = Invoke-LocalizationNativeBackendDriver -Engine $fixtureEngine -LuaJitPath $luaJit -Source $Case.source -Language $Case.language -Pin $gameSourcePin
+        $result['failure'] | Should -BeExactly ($Case.code + ':' + $Case.key)
+    }
+
+    # Scenario: OLD and NEW change a constant prelude, so execution runs, and NEW drops a native zh-tw.
+    # Purpose: Execution rows bind the native units through New, Apply and the independent receipt.
+    It 'InterT832_ExecutionBackedWorksetRestoresNativeTranslation' {
+        $old = (Get-LocalizationNativeBackendSource).Replace("local localization = {",
+            "local version = `"1.0.1`"`nlocal localization = {`n	version_label = { en = `"Version `" .. version, [`"zh-tw`"] = `"版本 `" .. version },")
+        $new = $old.Replace("		[`"zh-tw`"] = `"任務選項`",`n", '').Replace('"1.0.1"', '"1.0.2"')
+        $worksetRuntime = $runtime.Clone()
+        if ($syntax.ContainsKey('SyntaxCompilerForTest')) { $worksetRuntime.SyntaxCompilerForTest = $syntax.SyntaxCompilerForTest }
+        $fixture = New-ExecutionCoverageFixture $old $new
+        $created = & "$scripts/New-LocalizationWorkset.ps1" @fixture @worksetRuntime -PassThru
+        $created.outcome | Should -BeExactly ready -Because ($created.blockers | ConvertTo-Json -Depth 10 -Compress)
+        $work = Get-Content -LiteralPath $fixture.OutputPath -Raw | ConvertFrom-Json -AsHashtable
+        $work.new.coverage.executionProof.resolvedReasons | Should -Contain 'opaque_expression_prelude_changed: version_label'
+        $mission = @($work.units | Where-Object key -CEQ 'loc_soloplay_mission_options')[0]
+        $mission.containerPath | Should -BeExactly 'backend'
+        $mission.action | Should -BeExactly RESTORE_OLD_ZH_TW
+        $mission.old.executionValues.final['zh-tw'] | Should -BeExactly '任務選項'
+        $mission.new.executionValues.final.Keys -join ',' | Should -BeExactly 'en'
+        (@($work.units | Where-Object key -CEQ 'loc_soloplay_scroll_conditions')[0]).action | Should -BeExactly NONE
+        $label = @($work.units | Where-Object key -CEQ 'version_label')[0]
+        $label.reviewStatus = 'approved'
+        $label.suggestedZhTwExpression = '"版本 " .. version'
+        Save-ExecutionCoverageWorkset $work $fixture.OutputPath
+        $merged = Join-Path $fixture.StagingModPath 'Example_localization.lua'
+        $raw = Join-Path (Split-Path -Parent $fixture.OutputPath) 'new.lua'
+        Copy-Item -LiteralPath $merged -Destination $raw
+        (& "$scripts/Apply-LocalizationWorkset.ps1" -WorksetPath $fixture.OutputPath @worksetRuntime -PassThru).result | Should -BeExactly passed
+        [IO.File]::ReadAllText($merged) | Should -BeExactly $new.Replace('loc_soloplay_mission_options = {', "loc_soloplay_mission_options = {`n		[`"zh-tw`"] = `"任務選項`",")
+        $receipt = @{ WorksetPath=$fixture.OutputPath; NewPath=$raw; MergedPath=$merged; RepositoryRoot=$fixture.RepositoryRoot
+            ExpectedBaseOid=$fixture.BaseOid; ExpectedModRelativePath=$fixture.ModRelativePath }
+        (& "$scripts/Test-LocalizationWorksetReceipt.ps1" @receipt @worksetRuntime -PassThru).result | Should -BeExactly passed
+    }
+
+    # Scenario: OLD and NEW change a constant prelude, so execution runs, and NEW drops the zh-tw of an aliased entry.
+    # Purpose: Execution rows for the alias map to its target unit, and writeback restores only the target table.
+    It 'InterT832R6_ExecutionBackedWorksetMapsTheAliasRowToItsTarget' {
+        $old = (Get-LocalizationAccumulatorAliasSource).Replace("local loc = {",
+            "local version = `"1.0.1`"`nlocal loc = {`n	version_label = { en = `"Version `" .. version, [`"zh-tw`"] = `"版本 `" .. version },")
+        $new = $old.Replace("		[`"zh-tw`"] = `"威力`",`n", '').Replace('"1.0.1"', '"1.0.2"')
+        $worksetRuntime = $runtime.Clone()
+        if ($syntax.ContainsKey('SyntaxCompilerForTest')) { $worksetRuntime.SyntaxCompilerForTest = $syntax.SyntaxCompilerForTest }
+        $fixture = New-ExecutionCoverageFixture $old $new
+        $created = & "$scripts/New-LocalizationWorkset.ps1" @fixture @worksetRuntime -PassThru
+        $created.outcome | Should -BeExactly ready -Because ($created.blockers | ConvertTo-Json -Depth 10 -Compress)
+        $work = Get-Content -LiteralPath $fixture.OutputPath -Raw | ConvertFrom-Json -AsHashtable
+        $work.new.coverage.executionProof.resolvedReasons | Should -Contain 'opaque_expression_prelude_changed: version_label'
+        ($work.units | ForEach-Object key) -join ',' | Should -BeExactly 'version_label,stat_power_output,stat_stamina'
+        $power = @($work.units | Where-Object key -CEQ 'stat_power_output')[0]
+        $power.action | Should -BeExactly RESTORE_OLD_ZH_TW
+        $power.old.executionValues.final['zh-tw'] | Should -BeExactly '威力'
+        $power.new.executionValues.final['en'] | Should -BeExactly 'PWR'
+        $power.new.executionValues.final.ContainsKey('zh-tw') | Should -BeFalse
+        $label = @($work.units | Where-Object key -CEQ 'version_label')[0]
+        $label.reviewStatus = 'approved'
+        $label.suggestedZhTwExpression = '"版本 " .. version'
+        Save-ExecutionCoverageWorkset $work $fixture.OutputPath
+        $merged = Join-Path $fixture.StagingModPath 'Example_localization.lua'
+        $raw = Join-Path (Split-Path -Parent $fixture.OutputPath) 'new.lua'
+        Copy-Item -LiteralPath $merged -Destination $raw
+        (& "$scripts/Apply-LocalizationWorkset.ps1" -WorksetPath $fixture.OutputPath @worksetRuntime -PassThru).result | Should -BeExactly passed
+        # The writer inserts the restored field directly after the target's opening brace; the alias line is unchanged.
+        [IO.File]::ReadAllText($merged) | Should -BeExactly $new.Replace('stat_power_output = {', "stat_power_output = {`n		[`"zh-tw`"] = `"威力`",")
+        $receipt = @{ WorksetPath=$fixture.OutputPath; NewPath=$raw; MergedPath=$merged; RepositoryRoot=$fixture.RepositoryRoot
+            ExpectedBaseOid=$fixture.BaseOid; ExpectedModRelativePath=$fixture.ModRelativePath }
+        (& "$scripts/Test-LocalizationWorksetReceipt.ps1" @receipt @worksetRuntime -PassThru).result | Should -BeExactly passed
+    }
+
+    # Scenario: OLD and NEW change an opaque call, so execution runs with the sideloaded enemy registry, and NEW drops a registry zh-tw.
+    # Purpose: Execution rows for each label map to its registry unit, and writeback restores only the registry name table.
+    It 'InterT832R7_ExecutionBackedWorksetRestoresRegistryTranslation' {
+        $entry = '	player_title = { en = string.upper("bot"), ["zh-tw"] = "玩家" },'
+        $base = Get-LocalizationEnemyRegistryMainSource
+        $oldMain = $base.Replace("local localization = {", "local localization = {`n$entry")
+        $newMain = $oldMain.Replace('string.upper("bot")', 'string.upper("bots")')
+        $newRegistry = Get-LocalizationEnemyRegistrySource -WithoutSpewerZhTw
+        $root = Join-Path $TestDrive ([guid]::NewGuid().ToString('N'))
+        Copy-Item -LiteralPath $executionTranslationRepositoryTemplate -Destination $root -Recurse -Force
+        $inner = 'scripts/mods/AnotherScoreboard'
+        $oldDirectory = Join-Path $root "mods/AnotherScoreboard/$inner"
+        $null = [IO.Directory]::CreateDirectory($oldDirectory)
+        [IO.File]::WriteAllText((Join-Path $oldDirectory 'AnotherScoreboard_localization.lua'), $oldMain)
+        [IO.File]::WriteAllText((Join-Path $oldDirectory 'AnotherScoreboard_enemies.lua'), (Get-LocalizationEnemyRegistrySource))
+        & git -C $root add -- mods
+        & git -C $root commit --quiet -m fixture
+        $LASTEXITCODE | Should -Be 0
+        $run = Join-Path $root 'runs/review'
+        $stage = Join-Path $run 'staging/localization-workset-input/AnotherScoreboard'
+        $stageDirectory = Join-Path $stage $inner
+        $null = [IO.Directory]::CreateDirectory($stageDirectory)
+        $null = [IO.Directory]::CreateDirectory((Join-Path $run 'review-artifacts'))
+        $merged = Join-Path $stageDirectory 'AnotherScoreboard_localization.lua'
+        $registry = Join-Path $stageDirectory 'AnotherScoreboard_enemies.lua'
+        [IO.File]::WriteAllText($merged, $newMain)
+        [IO.File]::WriteAllText($registry, $newRegistry)
+        $fixture = @{
+            RepositoryRoot = $root; BaseOid = (& git -C $root rev-parse HEAD).Trim()
+            ModRelativePath = 'mods/AnotherScoreboard'; StagingModPath = $stage; SourceId = 'coverage'
+            OutputPath = Join-Path $run 'review-artifacts/localization-workset.json'
+        }
+        $worksetRuntime = $runtime.Clone()
+        if ($syntax.ContainsKey('SyntaxCompilerForTest')) { $worksetRuntime.SyntaxCompilerForTest = $syntax.SyntaxCompilerForTest }
+        $created = & "$scripts/New-LocalizationWorkset.ps1" @fixture @worksetRuntime -PassThru
+        $created.outcome | Should -BeExactly ready -Because ($created.blockers | ConvertTo-Json -Depth 10 -Compress)
+        $work = Get-Content -LiteralPath $fixture.OutputPath -Raw | ConvertFrom-Json -AsHashtable
+        $work.new.coverage.executionProof.resolvedReasons | Should -Contain 'opaque_call_sequence_changed'
+        ($work.units | ForEach-Object key) -join ',' | Should -BeExactly 'player_title,player_bot,row_special_pox_hound,row_special_spewer,row_elite_rager'
+        $spewer = @($work.units | Where-Object key -CEQ 'row_special_spewer')[0]
+        $spewer.new.sideloadPath | Should -BeExactly 'AnotherScoreboard/scripts/mods/AnotherScoreboard/AnotherScoreboard_enemies'
+        $spewer.action | Should -BeExactly RESTORE_OLD_ZH_TW
+        $spewer.old.executionValues.final['zh-tw'] | Should -BeExactly '瘟疫行屍噴吐者'
+        $spewer.new.executionValues.final['en'] | Should -BeExactly 'Poxwalker Spewers'
+        $spewer.new.executionValues.final.ContainsKey('zh-tw') | Should -BeFalse
+        @($work.units | Where-Object key -CEQ 'row_elite_rager')[0].new.executionValues.final['zh-tw'] | Should -BeExactly '狂暴者'
+        $title = @($work.units | Where-Object key -CEQ 'player_title')[0]
+        $title.action | Should -BeExactly AI_REQUIRED
+        $title.reviewStatus = 'preserved'
+        Save-ExecutionCoverageWorkset $work $fixture.OutputPath
+        $raw = Join-Path (Split-Path -Parent $fixture.OutputPath) 'new.lua'
+        Copy-Item -LiteralPath $merged -Destination $raw
+        (& "$scripts/Apply-LocalizationWorkset.ps1" -WorksetPath $fixture.OutputPath @worksetRuntime -PassThru).result | Should -BeExactly passed
+        [IO.File]::ReadAllText($merged) | Should -BeExactly $newMain
+        [IO.File]::ReadAllText($registry) | Should -BeExactly $newRegistry.Replace("name = {`n				en = `"Poxwalker Spewers`",",
+            "name = {`n				[`"zh-tw`"] = `"瘟疫行屍噴吐者`",`n				en = `"Poxwalker Spewers`",")
+        $receipt = @{ WorksetPath=$fixture.OutputPath; NewPath=$raw; MergedPath=$merged; RepositoryRoot=$fixture.RepositoryRoot
+            ExpectedBaseOid=$fixture.BaseOid; ExpectedModRelativePath=$fixture.ModRelativePath }
+        (& "$scripts/Test-LocalizationWorksetReceipt.ps1" @receipt @worksetRuntime -PassThru).result | Should -BeExactly passed
     }
 }

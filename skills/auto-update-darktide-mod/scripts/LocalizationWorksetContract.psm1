@@ -25,6 +25,9 @@ $script:LocalizationBlockerDescriptors = @{
     uncovered_language_fields = @{ stage = 'coverage'; missingEvidence = '需將所有語言欄位納入已證明的本地化單元。' }
     mixed_io_dofile_loader = @{ stage = 'coverage'; missingEvidence = '需證明載入器與同檔執行內容的完整本地化輸出。' }
     syntax_unverified_luajit_unavailable = @{ stage = 'execution-proof'; missingEvidence = '需提供已驗證且符合 pin 的 LuaJIT 語法檢查證據。' }
+    enemy_registry_source_unavailable = @{ stage = 'scan'; missingEvidence = '需提供 Another Scoreboard 敵人登錄檔 AnotherScoreboard_enemies.lua 的位元組。' }
+    enemy_registry_unproven = @{ stage = 'scan'; missingEvidence = '需證明敵人登錄檔 specials/elites 每個條目都有唯一、不衝突的字面 label 與全字面 name 表。' }
+    enemy_registry_unit_removed = @{ stage = 'unit-classification'; missingEvidence = '需確認 OLD 敵人登錄檔條目在 NEW 中被移除後，是否放棄其既有繁中。' }
 }
 foreach ($code in @('document_control_flow_unproven', 'document_environment_escape', 'document_prelude_unproven',
         'document_prerequisite_shadowed', 'document_return_shape_unproven', 'duplicate_generated_locale',
@@ -457,11 +460,27 @@ function Test-LocalizationWorksetTreeSidecarAbsent {
     }).Count -eq 0
 }
 
+function Get-LocalizationWorksetEnemyRegistryPath {
+    param([Collections.IDictionary] $Document, [string] $ModRelativePath)
+    # The registry file of a document with the proven Another Scoreboard enemy
+    # loop: the sideload's mod folder must be this MOD's folder.
+    if ($null -eq $Document -or -not $Document.Contains('enemyRegistry') -or $null -eq $Document.enemyRegistry) { return $null }
+    $sideload = [string]$Document.enemyRegistry.sideloadPath
+    $modFolder = @($ModRelativePath.Replace('\', '/').Trim('/') -split '/')[-1]
+    if (-not $sideload.StartsWith($modFolder + '/', [StringComparison]::Ordinal) -or
+        -not [string]::Equals($sideload.Substring($modFolder.Length + 1) + '.lua', [string]$Document.enemyRegistry.relativePath, [StringComparison]::Ordinal)) {
+        return $null
+    }
+    [string]$Document.enemyRegistry.relativePath
+}
+
 function Get-LocalizationWorksetSharedTableOffsets {
     param([object[]] $Units)
     $tableOffsets = [Collections.Generic.HashSet[long]]::new()
     $sharedOffsets = [Collections.Generic.HashSet[long]]::new()
     foreach ($unit in $Units) {
+        # Enemy registry units hold offsets in their own file and never share a table.
+        if ($unit -is [Collections.IDictionary] -and $unit.Contains('sideloadPath')) { continue }
         if ($null -ne $unit.tableOpenByte -and -not $tableOffsets.Add([long]$unit.tableOpenByte)) {
             $null = $sharedOffsets.Add([long]$unit.tableOpenByte)
         }
@@ -1072,6 +1091,7 @@ function Get-UnitSnapshotJson {
     if ($IncludePositionalZhCnValue) { $snapshot.positionalZhCnValue = $Unit['positionalZhCnValue'] }
     if ($Unit.Contains('positionalWrite')) { $snapshot.positionalWrite = $Unit.positionalWrite }
     if ($Unit.Contains('generatedBinding')) { $snapshot.generatedBinding = $Unit.generatedBinding }
+    if ($Unit.Contains('sideloadPath')) { $snapshot.sideloadPath = $Unit.sideloadPath }
     $snapshot | ConvertTo-Json -Depth 20 -Compress
 }
 
@@ -1260,6 +1280,9 @@ function Get-ReviewedTerminologyEdit {
     }
     $oldUnit = $oldSelected[0]
     $newUnit = $newSelected[0]
+    if ($oldUnit.Contains('sideloadPath') -or $newUnit.Contains('sideloadPath')) {
+        throw 'Reviewed terminology cannot target an enemy registry unit.'
+    }
     foreach ($unit in @($oldUnit, $newUnit)) {
         if (-not [string]::Equals($unit.unitId, $correction.unitId) -or -not [string]::Equals($unit.sourceId, $correction.sourceId) -or
             $unit.occurrence -ne $correction.occurrence -or $null -ne $unit.blockedReason) {
@@ -1542,9 +1565,31 @@ function Get-LocalizationWorksetLegacyInput {
     ,$bytes
 }
 
+function ConvertTo-LocalizationSerializedEdits {
+    param([object[]] $Edits, [byte[]] $OriginalBytes, [scriptblock] $HeartbeatAction)
+    @($Edits | ForEach-Object {
+        if ($HeartbeatAction) { $null = & $HeartbeatAction }
+        $oldBytes = [byte[]]::new([int64]$_.lengthByte)
+        if ($oldBytes.Length -gt 0) {
+            Copy-ByteRangeWithHeartbeat -Source $originalBytes -SourceOffset ([int64]$_.startByte) `
+                -Destination $oldBytes -DestinationOffset 0 -Count $oldBytes.Length -HeartbeatAction $HeartbeatAction
+        }
+        [ordered]@{
+            unitId = $_.unitId
+            operation = $_.operation
+            startByte = $_.startByte
+            lengthByte = $_.lengthByte
+            oldSha256 = Get-Sha256Bytes -Bytes $oldBytes -HeartbeatAction $HeartbeatAction
+            replacementBase64 = [Convert]::ToBase64String([byte[]]$_.replacement)
+            replacementSha256 = $_.replacementSha256
+        }
+    })
+}
+
 function Get-LocalizationWorksetApplyPlan {
     param([Collections.IDictionary] $Workset, [Collections.IDictionary] $Before, [byte[]] $OriginalBytes,
-        [Collections.IDictionary] $TermEdit, [scriptblock] $HeartbeatAction, [scriptblock] $SyntaxCompilerForTest, [string] $LuaJitPath, [string] $LuaJitReceiptPath)
+        [Collections.IDictionary] $TermEdit, [scriptblock] $HeartbeatAction, [scriptblock] $SyntaxCompilerForTest, [string] $LuaJitPath, [string] $LuaJitReceiptPath,
+        [AllowNull()][byte[]] $EnemyRegistryBytes)
 
     $beforeById = [Collections.Generic.Dictionary[string, object]]::new([StringComparer]::Ordinal)
     foreach ($unit in @($before.units)) {
@@ -1553,6 +1598,13 @@ function Get-LocalizationWorksetApplyPlan {
     }
     $sharedOffsets = Get-LocalizationWorksetSharedTableOffsets -Units @($before.units)
     $edits = [Collections.Generic.List[object]]::new()
+    # Enemy registry units are written only in the registry file, and only in their name table's zh-tw field.
+    $registryEdits = [Collections.Generic.List[object]]::new()
+    $hasRegistry = $Before.Contains('enemyRegistry') -and $null -ne $Before.enemyRegistry
+    if ($hasRegistry -ne ($null -ne $EnemyRegistryBytes) -or
+        ($hasRegistry -and -not [string]::Equals((Get-Sha256Bytes -Bytes $EnemyRegistryBytes -HeartbeatAction $HeartbeatAction), [string]$Before.enemyRegistry.sha256))) {
+        throw 'Localization apply enemy registry bytes differ from the scanned NEW registry.'
+    }
     $expectedZhTw = [Collections.Generic.Dictionary[string, object]]::new([StringComparer]::Ordinal)
     $generatedZhTw = [Collections.Generic.Dictionary[string, string]]::new([StringComparer]::Ordinal)
     Assert-LocalizationWorksetSharedRestorationCoverage -ParsedUnits $before.units -ReviewedUnits $workset.units
@@ -1581,6 +1633,12 @@ function Get-LocalizationWorksetApplyPlan {
         $currentUnit = $null
         if (-not $beforeById.TryGetValue([string]$unit.unitId, [ref]$currentUnit)) { throw ('Localization unit is missing from NEW bytes: {0}' -f ([string]$unit.unitId)) }
         $shared = $null -ne $currentUnit.tableOpenByte -and $sharedOffsets.Contains([long]$currentUnit.tableOpenByte)
+        $isRegistry = $currentUnit.Contains('sideloadPath')
+        # Direct assignment: an if-expression would enumerate the byte array and the edit list.
+        $unitBytes = $originalBytes
+        $unitEdits = $edits
+        if ($isRegistry) { $unitBytes = $EnemyRegistryBytes; $unitEdits = $registryEdits }
+        $unitNewline = if ($isRegistry) { [string]$Before.enemyRegistry.newline } else { [string]$workset.new.newline }
         $writeBlockReason = Get-LocalizationWorksetWriteBlockReason -Action $action -OldUnit $unit.old -NewUnit $currentUnit -SharedNewTable:$shared -Review $unit
         if ($currentUnit.blockedReason -or $writeBlockReason) {
             $reason = if ($currentUnit.blockedReason) { $currentUnit.blockedReason } else { $writeBlockReason }
@@ -1589,14 +1647,14 @@ function Get-LocalizationWorksetApplyPlan {
         $target = $null
         if ([string]::Equals($action, 'RESTORE_OLD_ZH_TW')) {
             $target = if ($null -ne $unit.old.zhTwExpression) {
-                [ordered]@{ raw = ConvertTo-NewlineStyle -Text ([string]$unit.old.zhTwExpression.raw) -NewlineStyle ([string]$workset.new.newline); canonical = [string]$unit.old.zhTwExpression.canonical }
+                [ordered]@{ raw = ConvertTo-NewlineStyle -Text ([string]$unit.old.zhTwExpression.raw) -NewlineStyle $unitNewline; canonical = [string]$unit.old.zhTwExpression.canonical }
             }
             else { $null }
         }
         elseif ([string]::Equals($action, 'AI_REQUIRED')) {
             if ([string]::Equals([string]$unit.reviewStatus, 'preserved') -and $null -eq $unit.suggestedZhTwExpression) { continue }
             if (-not [string]::Equals([string]$unit.reviewStatus, 'approved')) { throw ('AI_REQUIRED localization unit is not approved: {0}' -f ([string]$unit.unitId)) }
-            $approvedExpression = Get-LocalizationApprovedExpressionText -Text ([string]$unit.suggestedZhTwExpression) -NewlineStyle ([string]$workset.new.newline)
+            $approvedExpression = Get-LocalizationApprovedExpressionText -Text ([string]$unit.suggestedZhTwExpression) -NewlineStyle $unitNewline
             $target = Test-SafeLuaExpression -Expression $approvedExpression -HeartbeatAction $HeartbeatAction -SyntaxCompilerForTest $SyntaxCompilerForTest -LuaJitPath $LuaJitPath -LuaJitReceiptPath $LuaJitReceiptPath
             if ((Test-LuaModLocalizeCall $target.raw) -and
                 (Get-LuaExecutionProvenValue $target.raw) -isnot [Collections.IDictionary]) {
@@ -1607,20 +1665,23 @@ function Get-LocalizationWorksetApplyPlan {
             }
         }
         else { throw "Unsupported localization workset action: $action" }
+        if ($isRegistry -and $null -ne $target -and $null -eq (Get-LuaExecutionLiteral ([string]$target.raw))) {
+            throw ('Enemy registry zh-tw must be a literal string: {0}' -f ([string]$unit.unitId))
+        }
 
         if ($null -eq $target -and $null -ne $currentUnit.zhTwExpression) {
-            foreach ($edit in Get-RemovalEdits -Expression $currentUnit.zhTwExpression -Bytes $originalBytes -UnitId ([string]$unit.unitId) -HeartbeatAction $HeartbeatAction) { $edits.Add($edit) }
+            foreach ($edit in Get-RemovalEdits -Expression $currentUnit.zhTwExpression -Bytes $unitBytes -UnitId ([string]$unit.unitId) -HeartbeatAction $HeartbeatAction) { $unitEdits.Add($edit) }
             $expectedZhTw[[string]$unit.unitId] = $null
         }
         elseif ($null -ne $target -and $null -ne $currentUnit.zhTwExpression) {
             $replacement = [Text.UTF8Encoding]::new($false, $true).GetBytes([string]$target.raw)
-            $edits.Add((New-Edit -Start ([int64]$currentUnit.zhTwExpression.startByte) -Length ([int64]$currentUnit.zhTwExpression.lengthByte) -Replacement $replacement -UnitId ([string]$unit.unitId) -Operation 'REPLACE' -HeartbeatAction $HeartbeatAction))
+            $unitEdits.Add((New-Edit -Start ([int64]$currentUnit.zhTwExpression.startByte) -Length ([int64]$currentUnit.zhTwExpression.lengthByte) -Replacement $replacement -UnitId ([string]$unit.unitId) -Operation 'REPLACE' -HeartbeatAction $HeartbeatAction))
             $expectedZhTw[[string]$unit.unitId] = [string]$target.canonical
         }
         elseif ($null -ne $target) {
-            $insertionNewline = if ([string]::Equals($workset.new.newline, 'crlf')) { [string][char]13 + [string][char]10 } else { [string][char]10 }
+            $insertionNewline = if ([string]::Equals($unitNewline, 'crlf')) { [string][char]13 + [string][char]10 } else { [string][char]10 }
             if (-not $shared -or $restoredSharedOffsets.Add([long]$currentUnit.tableOpenByte)) {
-                $edits.Add((Get-InsertionEdit -Unit $currentUnit -Expression ([string]$target.raw) -Bytes $originalBytes -Newline $insertionNewline -HeartbeatAction $HeartbeatAction))
+                $unitEdits.Add((Get-InsertionEdit -Unit $currentUnit -Expression ([string]$target.raw) -Bytes $unitBytes -Newline $insertionNewline -HeartbeatAction $HeartbeatAction))
             }
             $expectedZhTw[[string]$unit.unitId] = [string]$target.canonical
             if ($shared) { $generatedZhTw[[string]$unit.unitId] = [string]$target.raw }
@@ -1628,47 +1689,55 @@ function Get-LocalizationWorksetApplyPlan {
     }
 
     if ($null -ne $termEdit) {
+        if ($beforeById.ContainsKey([string]$termEdit.unitId) -and $beforeById[[string]$termEdit.unitId].Contains('sideloadPath')) {
+            throw 'Reviewed terminology cannot target an enemy registry unit.'
+        }
         $edits.Add((New-Edit -Start $termEdit.startByte -Length $termEdit.lengthByte -Replacement $termEdit.replacement -UnitId $termEdit.unitId -Operation $termEdit.operation -HeartbeatAction $HeartbeatAction))
         $expectedZhTw[$termEdit.unitId] = (Test-SafeLuaExpression -Expression ([Text.Encoding]::UTF8.GetString($termEdit.replacement)) -HeartbeatAction $HeartbeatAction -SyntaxCompilerForTest $SyntaxCompilerForTest -LuaJitPath $LuaJitPath -LuaJitReceiptPath $LuaJitReceiptPath).canonical
     }
 
     $updatedBytes = Invoke-ByteEdits -Bytes $originalBytes -Edits @($edits) -HeartbeatAction $HeartbeatAction
-    $serializedEdits = @($edits | ForEach-Object {
-        if ($HeartbeatAction) { $null = & $HeartbeatAction }
-        $oldBytes = [byte[]]::new([int64]$_.lengthByte)
-        if ($oldBytes.Length -gt 0) {
-            Copy-ByteRangeWithHeartbeat -Source $originalBytes -SourceOffset ([int64]$_.startByte) `
-                -Destination $oldBytes -DestinationOffset 0 -Count $oldBytes.Length -HeartbeatAction $HeartbeatAction
-        }
-        [ordered]@{
-            unitId = $_.unitId
-            operation = $_.operation
-            startByte = $_.startByte
-            lengthByte = $_.lengthByte
-            oldSha256 = Get-Sha256Bytes -Bytes $oldBytes -HeartbeatAction $HeartbeatAction
-            replacementBase64 = [Convert]::ToBase64String([byte[]]$_.replacement)
-            replacementSha256 = $_.replacementSha256
-        }
-    })
-    [ordered]@{
+    $serializedEdits = @(ConvertTo-LocalizationSerializedEdits -Edits @($edits) -OriginalBytes $originalBytes -HeartbeatAction $HeartbeatAction)
+    $plan = [ordered]@{
         bytes = $updatedBytes
         sha256 = Get-Sha256Bytes -Bytes $updatedBytes -HeartbeatAction $HeartbeatAction
         edits = $serializedEdits
         expectedZhTw = $expectedZhTw
         generatedZhTw = $generatedZhTw
     }
+    if ($hasRegistry) {
+        $registryBytes = Invoke-ByteEdits -Bytes $EnemyRegistryBytes -Edits @($registryEdits) -HeartbeatAction $HeartbeatAction
+        $plan.enemyRegistry = [ordered]@{
+            inputSha256 = [string]$Before.enemyRegistry.sha256
+            bytes = $registryBytes
+            sha256 = Get-Sha256Bytes -Bytes $registryBytes -HeartbeatAction $HeartbeatAction
+            edits = @(ConvertTo-LocalizationSerializedEdits -Edits @($registryEdits) -OriginalBytes $EnemyRegistryBytes -HeartbeatAction $HeartbeatAction)
+        }
+    }
+    $plan
 }
 
-function Assert-LocalizationWorksetApplyPlan {
-    param([Collections.IDictionary] $Plan, [Collections.IDictionary] $Receipt,
-        [byte[]] $OutputBytes, [scriptblock] $HeartbeatAction)
+function Get-LocalizationEnemyRegistryReceipt {
+    param([Collections.IDictionary] $Plan)
+    # The apply receipt of the enemy registry file, when the NEW document has one.
+    if (-not $Plan.Contains('enemyRegistry')) { return $null }
+    [ordered]@{
+        inputSha256 = $Plan.enemyRegistry.inputSha256
+        outputSha256 = $Plan.enemyRegistry.sha256
+        outputSize = $Plan.enemyRegistry.bytes.LongLength
+        edits = $Plan.enemyRegistry.edits
+    }
+}
 
-    $actualReceiptEdits = @($Receipt.edits)
-    if ($actualReceiptEdits.Count -ne $Plan.edits.Count) { throw 'Localization apply receipt differs from the deterministic edit plan.' }
-    for ($index = 0; $index -lt $Plan.edits.Count; $index++) {
+function Assert-LocalizationApplyEdits {
+    param([object[]] $Expected, [object[]] $Actual, [scriptblock] $HeartbeatAction)
+    $actualReceiptEdits = @($Actual)
+    $expectedEdits = @($Expected)
+    if ($actualReceiptEdits.Count -ne $expectedEdits.Count) { throw 'Localization apply receipt differs from the deterministic edit plan.' }
+    for ($index = 0; $index -lt $expectedEdits.Count; $index++) {
         if (($index -band 0x3FF) -eq 0) { if ($HeartbeatAction) { $null = & $HeartbeatAction } }
         $actual = $actualReceiptEdits[$index]
-        $expected = $Plan.edits[$index]
+        $expected = $expectedEdits[$index]
         $actualKeys = @($actual.Keys | Sort-Object)
         if (-not [string]::Equals(($actualKeys -join ','), 'lengthByte,oldSha256,operation,replacementBase64,replacementSha256,startByte,unitId') -or
             -not [string]::Equals([string]$actual.unitId, [string]$expected.unitId) -or
@@ -1681,6 +1750,30 @@ function Assert-LocalizationWorksetApplyPlan {
             throw 'Localization apply receipt differs from the deterministic edit plan.'
         }
     }
+}
+
+function Assert-LocalizationWorksetApplyPlan {
+    param([Collections.IDictionary] $Plan, [Collections.IDictionary] $Receipt,
+        [byte[]] $OutputBytes, [scriptblock] $HeartbeatAction, [byte[]] $EnemyRegistryOutputBytes)
+
+    Assert-LocalizationApplyEdits -Expected $Plan.edits -Actual $Receipt.edits -HeartbeatAction $HeartbeatAction
+    $registryReceipt = if ($Receipt.Contains('enemyRegistry')) { $Receipt.enemyRegistry } else { $null }
+    if ($Plan.Contains('enemyRegistry') -ne ($null -ne $registryReceipt)) { throw 'Localization apply receipt differs from the deterministic edit plan.' }
+    if ($null -ne $registryReceipt) {
+        $expectedRegistry = Get-LocalizationEnemyRegistryReceipt -Plan $Plan
+        if (-not [string]::Equals((@($registryReceipt.Keys | Sort-Object) -join ','), 'edits,inputSha256,outputSha256,outputSize') -or
+            -not [string]::Equals([string]$registryReceipt.inputSha256, [string]$expectedRegistry.inputSha256, [StringComparison]::Ordinal) -or
+            -not [string]::Equals([string]$registryReceipt.outputSha256, [string]$expectedRegistry.outputSha256, [StringComparison]::Ordinal) -or
+            [int64]$registryReceipt.outputSize -ne [int64]$expectedRegistry.outputSize) {
+            throw 'Enemy registry apply receipt differs from the deterministic edit plan.'
+        }
+        Assert-LocalizationApplyEdits -Expected $expectedRegistry.edits -Actual $registryReceipt.edits -HeartbeatAction $HeartbeatAction
+        if ($PSBoundParameters.ContainsKey('EnemyRegistryOutputBytes') -and
+            ($EnemyRegistryOutputBytes.LongLength -ne [int64]$expectedRegistry.outputSize -or
+                -not [string]::Equals((Get-Sha256Bytes -Bytes $EnemyRegistryOutputBytes -HeartbeatAction $HeartbeatAction), [string]$expectedRegistry.outputSha256, [StringComparison]::Ordinal))) {
+            throw 'Merged enemy registry evidence differs from the deterministic edit plan.'
+        }
+    }
 
     if ([int64]$Receipt.outputSize -ne $Plan.bytes.LongLength -or
         -not [string]::Equals([string]$Receipt.outputSha256, $Plan.sha256, [StringComparison]::Ordinal) -or
@@ -1691,7 +1784,40 @@ function Assert-LocalizationWorksetApplyPlan {
     }
 }
 
-Export-ModuleMember -Function ConvertTo-NewlineStyle, Get-LocalizationApprovedExpressionText, Get-LocalizationWorksetApplyPlan, Assert-LocalizationWorksetApplyPlan, Get-LocalizationWorksetLegacyInput,
+# Only the JSON integer 2 counts (not true, 2.0 or "2"), matching require_coverage_v2 in the Python adapter.
+function Test-LocalizationCoverageVersionTwo {
+    param([AllowNull()] $Value)
+    ($Value -is [int] -or $Value -is [long]) -and $Value -eq 2
+}
+
+# SYP-738: worksets without document-proof v2 coverage are refused, not labelled; they must be regenerated.
+function Assert-LocalizationWorksetCoverageV2 {
+    param([Collections.IDictionary] $Workset)
+    $old = $Workset['old']
+    $new = $Workset['new']
+    if ($old -isnot [Collections.IDictionary] -or $new -isnot [Collections.IDictionary] -or
+        $old['coverage'] -isnot [Collections.IDictionary] -or $new['coverage'] -isnot [Collections.IDictionary] -or
+        -not (Test-LocalizationCoverageVersionTwo $old.coverage['version']) -or
+        -not (Test-LocalizationCoverageVersionTwo $new.coverage['version']) -or
+        $new['coverageInputBase64'] -isnot [string] -or $new['zhTwSurvival'] -isnot [array]) {
+        throw 'Legacy localization coverage: regenerate the workset for document proof v2. Worksets without coverage version 2 (legacy-no-document-proof) are no longer accepted.'
+    }
+}
+
+# SYP-738: the single caller-side check. Every New/Apply/Receipt result consumed by the runner or the
+# Candidate Gate must report document-proof-v2; anything else fails closed with no migration path.
+function Assert-CoverageV2 {
+    param([AllowNull()] $Result, [Parameter(Mandatory)][string] $Stage)
+    $assurance = $null
+    if ($Result -is [Collections.IDictionary]) { $assurance = $Result['coverageAssurance'] }
+    elseif ($null -ne $Result -and $null -ne $Result.PSObject.Properties['coverageAssurance']) { $assurance = $Result.PSObject.Properties['coverageAssurance'].Value }
+    if (-not [string]::Equals([string]$assurance, 'document-proof-v2', [StringComparison]::Ordinal)) {
+        $reported = if ($null -eq $assurance) { 'missing' } else { [string]$assurance }
+        throw ('Localization {0} result coverageAssurance is {1}, not document-proof-v2: regenerate the workset; legacy worksets are not accepted.' -f $Stage, $reported)
+    }
+}
+
+Export-ModuleMember -Function ConvertTo-NewlineStyle, Get-LocalizationApprovedExpressionText, Get-LocalizationWorksetApplyPlan, Assert-LocalizationWorksetApplyPlan, Get-LocalizationEnemyRegistryReceipt, Get-LocalizationWorksetEnemyRegistryPath, Get-LocalizationWorksetLegacyInput,
     Get-LocalizationWorksetRawNewArchivePath,
     Get-ImmutableWorksetContractSha256, Get-LocalizationTranslationBinding, Get-LocalizationGitBlobBytes,
     Test-LocalizationExecutionSupportedValue, Test-LocalizationExecutionValueEqual, Test-LocalizationExecutionRowsEqual, Test-LocalizationExecutionFinalRowsEqual, Get-LocalizationExecutionDecision, Get-UnitSnapshotJson, Assert-LocalizationTranslationBinding, Assert-LocalizationDocumentMetadata,
@@ -1699,4 +1825,5 @@ Export-ModuleMember -Function ConvertTo-NewlineStyle, Get-LocalizationApprovedEx
     New-ReviewedTerminologyEvidence,
     Assert-LocalizationWorksetPositionalOutput,
     Get-LocalizationWorksetWriteBlockReason, Get-LocalizationWorksetSharedTableOffsets, Test-LocalizationWorksetPositionalAppend, Get-LocalizationWorksetPositionalDecision, Get-LocalizationWorksetPositionalInsertions, Assert-LocalizationWorksetSharedRestorationCoverage, Get-LocalizationWorksetSidecarRelativePath, Test-LocalizationWorksetStagedSidecarAbsent, Test-LocalizationWorksetTreeSidecarAbsent, Assert-LocalizationWorksetPassthroughCoverage,
-    Get-LocalizationBlockerDescriptor, ConvertTo-LocalizationBlockers, Get-LocalizationBlockingReport
+    Get-LocalizationBlockerDescriptor, ConvertTo-LocalizationBlockers, Get-LocalizationBlockingReport,
+    Assert-LocalizationWorksetCoverageV2, Assert-CoverageV2

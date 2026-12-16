@@ -119,7 +119,7 @@ function Get-LuaJitInstallIntegrity {
         reason = ''
         actual = ''
         executable = ''
-        evidence = [ordered]@{ luajitIntegrity = 'none (no receipt supplied)' }
+        evidence = [ordered]@{ luajitIntegrity = 'none (no receipt supplied)'; luajitProvenance = 'NOT VERIFIED (no independent build witness)' }
     }
     if ([string]::IsNullOrEmpty($LuaJitReceiptPath)) { return $result }
     $pin = Get-LuaJitPin
@@ -2782,9 +2782,20 @@ end
     }
     $englishField = 'en = "Disable " .. label,'
     $zhTwField = '["zh-tw"] = "停用 " .. (mood_names_zh_tw[mood_type] or label)'
-    $localized = $loop.Replace($englishField, "$englishField $zhTwField")
-    if (-not (Test-LuaExactTokens $tokens $start $end $localized) -and
-        -not (Test-LuaExactTokens $tokens $start $end ($localized.Replace($zhTwField, "$zhTwField,")))) { return }
+    # Upstream may place exactly this simplified Chinese field between en and zh-tw.
+    $zhCnField = '["zh-cn"] = "禁用" .. label,'
+    $hasZhCn = $false
+    $matched = $false
+    foreach ($middle in @('', $zhCnField)) {
+        $localized = $loop.Replace($englishField, (@($englishField, $middle, $zhTwField) -join ' '))
+        if ((Test-LuaExactTokens $tokens $start $end $localized) -or
+            (Test-LuaExactTokens $tokens $start $end ($localized.Replace($zhTwField, "$zhTwField,")))) {
+            $matched = $true
+            $hasZhCn = $middle.Length -gt 0
+            break
+        }
+    }
+    if (-not $matched) { return }
     $mapLookup = @($Context.references['mood_names_zh_tw'] | Where-Object { $_ -gt $start -and $_ -lt $end })
     if ($mapLookup.Count -ne 1) { return }
     $table = Get-LuaLiteralLocalTable $Context $mapLookup[0] ([Collections.Generic.HashSet[int]]::new())
@@ -2801,6 +2812,8 @@ end
     [pscustomobject]@{
         start = $start; end = $end; prefix = $prefix; localized = $true; fields = $fields
         zhTwFieldIndex = $mapLookup[0] - 7
+        # `["zh-cn"] = "禁用" .. label ,` is eight tokens directly before the zh-tw field.
+        zhCnFieldIndex = if ($hasZhCn) { $mapLookup[0] - 15 } else { $null }
     }
 }
 
@@ -2819,7 +2832,7 @@ function Add-LuaMoodUnits {
     $tokens = $Context.tokens
     # The loop shape proves these two fields. The writable zh-tw literal is
     # separately located in the lookup table and has one consumer per key.
-    $enIndex = $Loop.zhTwFieldIndex - 6
+    $enIndex = if ($null -ne $Loop.zhCnFieldIndex) { $Loop.zhCnFieldIndex - 6 } else { $Loop.zhTwFieldIndex - 6 }
     $null = $Context.provenLanguageFields.Add($Loop.zhTwFieldIndex + 1)
     foreach ($field in $Loop.fields.Values) {
         $index = $field.fieldStartIndex
@@ -2845,6 +2858,391 @@ function Add-LuaMoodUnits {
         })
     }
     $Context.moodExpanded = $true
+}
+
+$script:luaNativeBackendContainer = 'backend'
+# The only accepted native backend registration. It must directly follow the
+# literal native table declaration and directly precede the outer return.
+$script:luaNativeBackendTail = @'
+local localization_manager = Managers.localization
+local language = localization_manager:language()
+local backend_localizations = {}
+for key, translations in pairs(native_localization) do
+    backend_localizations[key] = translations[language] or translations.en
+end
+localization_manager:append_backend_localizations(backend_localizations)
+localization_manager:reset_cache()
+'@
+# Each name has this exact number of binding references, all inside the proven span.
+$script:luaNativeBackendNames = [ordered]@{
+    native_localization = 2; Managers = 1; localization_manager = 4; language = 2
+    backend_localizations = 3; key = 2; translations = 3
+}
+
+function Test-LuaNativeBackendTable {
+    param([object[]] $Tokens, [int] $Open, [int] $Close)
+    # Every entry is a game localization key mapped to a table of literal strings.
+    $keys = [Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
+    $position = $Open + 1
+    while ($position -lt $Close) {
+        $keyEnd = if ([string]::Equals($Tokens[$position].text, '[')) { $position + 2 } else { $position }
+        if (($keyEnd + 2) -ge $Close -or ($keyEnd -ne $position -and
+                ($Tokens[$position + 1].type -cne 'string' -or -not [string]::Equals($Tokens[$keyEnd].text, ']'))) -or
+            ($keyEnd -eq $position -and $Tokens[$position].type -cne 'identifier') -or
+            -not [string]::Equals($Tokens[$keyEnd + 1].text, '=') -or -not [string]::Equals($Tokens[$keyEnd + 2].text, '{')) { return $false }
+        try { $key = Get-LuaKey $Tokens $position $keyEnd } catch { return $false }
+        if ($key -cnotmatch '\A[A-Za-z_][A-Za-z0-9_]*\z' -or -not $keys.Add($key)) { return $false }
+        $innerOpen = $keyEnd + 2
+        $innerClose = Get-MatchingTokenIndex $Tokens $innerOpen '{' '}'
+        if ($innerClose -ge $Close) { return $false }
+        $languages = [Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
+        $inner = $innerOpen + 1
+        while ($inner -lt $innerClose) {
+            $languageEnd = if ([string]::Equals($Tokens[$inner].text, '[')) { $inner + 2 } else { $inner }
+            $value = $languageEnd + 2
+            if ($value -ge $innerClose -or ($languageEnd -ne $inner -and
+                    ($Tokens[$inner + 1].type -cne 'string' -or -not [string]::Equals($Tokens[$languageEnd].text, ']'))) -or
+                ($languageEnd -eq $inner -and $Tokens[$inner].type -cne 'identifier') -or
+                -not [string]::Equals($Tokens[$languageEnd + 1].text, '=') -or $Tokens[$value].type -cne 'string') { return $false }
+            try {
+                $language = Get-LuaKey $Tokens $inner $languageEnd
+                $null = ConvertFrom-LuaKeyString $Tokens[$value].text -RequireUtf8
+            }
+            catch { return $false }
+            if ($language -cnotmatch '\A[a-z]{2}(-[a-z]{2})?\z' -or -not $languages.Add($language)) { return $false }
+            $inner = $value + 1
+            if ($inner -lt $innerClose) {
+                if (-not @(',', ';').Contains($Tokens[$inner].text)) { return $false }
+                $inner++
+            }
+        }
+        if (-not $languages.Contains('en')) { return $false }
+        $position = $innerClose + 1
+        if ($position -lt $Close) {
+            if (-not @(',', ';').Contains($Tokens[$position].text)) { return $false }
+            $position++
+        }
+    }
+    $keys.Count -gt 0
+}
+
+function Get-LuaNativeBackendLocalization {
+    param($Context, [string] $Accumulator, [int] $ReturnIndex)
+    $tokens = $Context.tokens
+    if ($script:luaNativeBackendNames.Contains($Accumulator) -or -not $Context.references.ContainsKey('native_localization')) { return }
+    $declaration = @($Context.references['native_localization'] | Where-Object { -not (Test-LuaReferenceIsField $Context $_) })[0]
+    $start = $declaration - 1
+    if ($start -lt 0 -or ($declaration + 2) -ge $ReturnIndex -or -not [string]::Equals($tokens[$start].text, 'local') -or
+        -not $Context.layout.depths.ContainsKey($start) -or $Context.layout.depths[$start] -ne 0 -or
+        -not [string]::Equals($tokens[$declaration + 1].text, '=') -or -not [string]::Equals($tokens[$declaration + 2].text, '{')) { return }
+    $close = Get-MatchingTokenIndex $tokens ($declaration + 2) '{' '}'
+    # Everything between the native table and the outer return is the fixed tail.
+    $tailEnd = $ReturnIndex - 1
+    if (-not (Test-LuaExactTokens $tokens ($close + 1) $tailEnd $script:luaNativeBackendTail)) { return }
+    # A name used outside the span could alias, mutate, shadow, or re-register the table.
+    foreach ($entry in $script:luaNativeBackendNames.GetEnumerator()) {
+        if (-not $Context.references.ContainsKey($entry.Key)) { return }
+        $bindings = @($Context.references[$entry.Key] | Where-Object { -not (Test-LuaReferenceIsField $Context $_) })
+        if ($bindings.Count -ne $entry.Value) { return }
+        foreach ($index in $bindings) { if ($index -le $start -or $index -gt $tailEnd) { return } }
+    }
+    if (-not (Test-LuaUnshadowedPrimitive $Context 'pairs') -or
+        -not (Test-LuaNativeBackendTable $tokens ($declaration + 2) $close)) { return }
+    [pscustomobject]@{ start = $start; end = $tailEnd; open = $declaration + 2; close = $close }
+}
+
+function Test-LuaNativeBackendLocalizationSource {
+    param([Parameter(Mandatory)][AllowEmptyString()][string] $Text)
+    # Execution binds the localization manager model only for this exact proven shape.
+    try { $tokens = @(Get-LuaTokens -Text $Text) }
+    catch { return $false }
+    $last = $tokens.Count - 1
+    while ($last -ge 0 -and [string]::Equals($tokens[$last].text, ';')) { $last-- }
+    if ($last -lt 2 -or $tokens[$last].type -cne 'identifier' -or -not [string]::Equals($tokens[$last - 1].text, 'return')) { return $false }
+    try { $layout = Get-LuaStatementLayout $tokens }
+    catch { return $false }
+    if ($layout.outerReturns.Count -ne 1 -or $layout.outerGotoOrLabel -or $layout.depths[$last - 1] -ne 0) { return $false }
+    $references = [Collections.Generic.Dictionary[string, Collections.Generic.List[int]]]::new([StringComparer]::Ordinal)
+    for ($index = 0; $index -lt $tokens.Count; $index++) {
+        if ($tokens[$index].type -cne 'identifier') { continue }
+        $name = $tokens[$index].text
+        if (-not $references.ContainsKey($name)) { $references.Add($name, [Collections.Generic.List[int]]::new()) }
+        $references[$name].Add($index)
+    }
+    $context = [pscustomobject]@{ tokens = $tokens; layout = $layout; references = $references }
+    try { $null -ne (Get-LuaNativeBackendLocalization $context $tokens[$last].text ($last - 1)) }
+    catch { $false }
+}
+
+# The tokenizer reports keywords as identifiers; an alias key may not be one.
+$script:luaAliasKeywords = [Collections.Generic.HashSet[string]]::new([string[]]@('and', 'break', 'do', 'else', 'elseif', 'end',
+    'false', 'for', 'function', 'goto', 'if', 'in', 'local', 'nil', 'not', 'or', 'repeat', 'return', 'then', 'true', 'until', 'while'),
+    [StringComparer]::Ordinal)
+
+function Test-LuaAccumulatorAliasTarget {
+    param($Context, [string] $Key)
+    # The target is exactly one unblocked literal language table of the initial table, without nested units.
+    $targets = @($Context.units | Where-Object {
+        [string]::Equals($_.containerPath, '$') -and [string]::Equals($_.key, $Key, [StringComparison]::Ordinal)
+    })
+    $targets.Count -eq 1 -and -not $targets[0].blockedReason -and $null -ne $targets[0].tableOpenByte -and
+        -not $Context.descendantsByRoot.ContainsKey($Key)
+}
+
+function Test-LuaAccumulatorAliasKeyFresh {
+    param($Context, [string] $Key)
+    # The alias may not overwrite or extend any key path already present in the table.
+    $path = Join-LuaContainerPath '$' $Key
+    foreach ($known in $Context.keyPaths) {
+        if ([string]::Equals($known, $path, [StringComparison]::Ordinal) -or
+            $known.StartsWith($path + '.', [StringComparison]::Ordinal) -or
+            $known.StartsWith($path + '[', [StringComparison]::Ordinal)) { return $false }
+    }
+    foreach ($unit in $Context.units) {
+        if ([string]::Equals($unit.key, $Key, [StringComparison]::Ordinal) -and
+            ([string]::Equals($unit.containerPath, '$') -or [string]::Equals($unit.containerPath, '$generated'))) { return $false }
+    }
+    $true
+}
+
+function Get-LuaAccumulatorAlias {
+    param($Context, [int[]] $References, [int] $Declaration, [int] $ReturnIndex)
+    # The only accepted alias: one top-level `acc.NEW = acc.OLD` between the
+    # literal accumulator table and the outer return. The accumulator has no
+    # other reference, OLD is a single literal language table of that initial
+    # table, and NEW is a fresh key. NEW then shares OLD's table: it is not a
+    # unit of its own, and only OLD's table is ever written back.
+    $tokens = $Context.tokens
+    # Exactly the declaration, both alias sides and the return. This also
+    # excludes a deferred table assignment, and places the alias after the
+    # initial table: a reference inside the table is not a top-level statement.
+    if ($References.Count -ne 4) { return }
+    $alias = $References[1]
+    if ($References[0] -ne $Declaration -or $References[2] -ne ($alias + 4) -or $References[3] -ne ($ReturnIndex + 1)) { return }
+    if (-not $Context.layout.depths.ContainsKey($alias) -or $Context.layout.depths[$alias] -ne 0 -or @('local', '.', ':', ',', '=').Contains($tokens[$alias - 1].text)) { return }
+    if (-not [string]::Equals($tokens[$alias + 1].text, '.') -or $tokens[$alias + 2].type -cne 'identifier' -or -not [string]::Equals($tokens[$alias + 3].text, '=') -or -not [string]::Equals($tokens[$alias + 5].text, '.') -or $tokens[$alias + 6].type -cne 'identifier' -or $script:luaAliasKeywords.Contains($tokens[$alias + 2].text) -or $script:luaAliasKeywords.Contains($tokens[$alias + 6].text)) { return }
+    if (-not (Test-LuaTableStatementBoundary $tokens ($alias + 6))) { return }
+    $newKey = [string]$tokens[$alias + 2].text
+    $oldKey = [string]$tokens[$alias + 6].text
+    if (-not (Test-LuaAccumulatorAliasTarget $Context $oldKey)) { return }
+    if (-not (Test-LuaAccumulatorAliasKeyFresh $Context $newKey)) { return }
+    [pscustomobject]@{ start = $alias; end = $alias + 6; key = $newKey; targetKey = $oldKey }
+}
+
+# Another Scoreboard (Nexus 1203) is the only mod allowed to build localization
+# rows from a sideloaded enemy registry. The prelude and the loop are matched
+# token for token; any other mod, path, category list or loop body stays unproven.
+$script:luaEnemyRegistryMod = 'AnotherScoreboard'
+$script:luaEnemyRegistrySideload = 'AnotherScoreboard/scripts/mods/AnotherScoreboard/AnotherScoreboard_enemies'
+$script:luaEnemyRegistryRelativePath = 'scripts/mods/AnotherScoreboard/AnotherScoreboard_enemies.lua'
+$script:luaEnemyRegistryAccumulator = 'localization'
+$script:luaEnemyRegistryPrelude = @'
+local mod = get_mod("AnotherScoreboard")
+local enemies = mod:io_dofile("AnotherScoreboard/scripts/mods/AnotherScoreboard/AnotherScoreboard_enemies")
+'@
+$script:luaEnemyRegistryLoop = @'
+for _, category in ipairs({ "specials", "elites" }) do
+	for _, enemy in ipairs(enemies[category]) do
+		localization[enemy.label] = {
+			en = enemy.name.en,
+			["zh-cn"] = enemy.name["zh-cn"],
+			["zh-tw"] = enemy.name["zh-tw"],
+		}
+	end
+end
+'@
+$script:luaEnemyRegistryCategories = @('specials', 'elites')
+# Each name has exactly this number of binding references: those of the prelude and the loop.
+$script:luaEnemyRegistryNames = [ordered]@{ mod = 2; get_mod = 1; enemies = 2; _ = 2; category = 2; enemy = 5; ipairs = 2 }
+
+function Get-LuaEnemyRegistryLoop {
+    param($Context, [string] $Accumulator, [int[]] $References, [int] $Declaration, [int] $InitialClose, [int] $ReturnIndex)
+    $tokens = $Context.tokens
+    # The prelude is the first two statements and directly precedes `local localization = {`.
+    $preludeCount = @(Get-LuaTokens -Text $script:luaEnemyRegistryPrelude).Count
+    if ($Declaration -ne ($preludeCount + 1) -or -not (Test-LuaExactTokens $tokens 0 ($preludeCount - 1) $script:luaEnemyRegistryPrelude)) { return }
+    # The loop directly follows the literal table and directly precedes the outer return.
+    $start = $InitialClose + 1
+    $end = $ReturnIndex - 1
+    if ($start -gt $end -or -not $Context.layout.depths.ContainsKey($start) -or $Context.layout.depths[$start] -ne 0 -or
+        -not (Test-LuaExactTokens $tokens $start $end $script:luaEnemyRegistryLoop)) { return }
+    # The accumulator is referenced only by its declaration, the loop write and the return;
+    # the exact loop names `localization`, so this also fixes the accumulator's name.
+    $loopTokens = @(Get-LuaTokens -Text $script:luaEnemyRegistryLoop)
+    $loopReference = $start + @(0..($loopTokens.Count - 1) | Where-Object { [string]::Equals($loopTokens[$_].text, $script:luaEnemyRegistryAccumulator) })[0]
+    if ($References.Count -ne 3 -or $References[0] -ne $Declaration -or $References[1] -ne $loopReference -or $References[2] -ne ($ReturnIndex + 1)) { return }
+    foreach ($entry in $script:luaEnemyRegistryNames.GetEnumerator()) {
+        if (-not $Context.references.ContainsKey($entry.Key)) { return }
+        # The exact prelude and loop already hold this many references, so none is elsewhere.
+        $bindings = @($Context.references[$entry.Key] | Where-Object { -not (Test-LuaReferenceIsField $Context $_) })
+        if ($bindings.Count -ne $entry.Value) { return }
+    }
+    if (-not (Test-LuaUnshadowedPrimitive $Context 'ipairs') -or -not (Test-LuaUnshadowedPrimitive $Context 'get_mod')) { return }
+    [pscustomobject]@{ sideloadStart = 7; sideloadEnd = $preludeCount - 1; start = $start; end = $end; reference = $loopReference }
+}
+
+function Read-LuaEnemyRegistryTable {
+    param([object[]] $Tokens, [int] $Open)
+    # Only literal constructors: strings, unsigned numbers, booleans and nested
+    # tables, keyed by names, bracketed strings, or position. Anything else throws.
+    if ($Open -ge $Tokens.Count -or -not [string]::Equals($Tokens[$Open].text, '{')) { throw 'value' }
+    $close = Get-MatchingTokenIndex $Tokens $Open '{' '}'
+    $fields = [Collections.Generic.List[object]]::new()
+    $keys = [Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
+    $position = $Open + 1
+    while ($position -lt $close) {
+        $key = $null
+        $keyIsName = $false
+        if ([string]::Equals($Tokens[$position].text, '[')) {
+            if ($Tokens[$position + 1].type -cne 'string' -or -not [string]::Equals($Tokens[$position + 2].text, ']') -or
+                -not [string]::Equals($Tokens[$position + 3].text, '=')) { throw 'key' }
+            $key = ConvertFrom-LuaKeyString -Literal $Tokens[$position + 1].text -RequireUtf8
+            $position += 4
+        }
+        elseif ($Tokens[$position].type -ceq 'identifier' -and ($position + 1) -lt $close -and [string]::Equals($Tokens[$position + 1].text, '=')) {
+            $key = $Tokens[$position].text
+            $keyIsName = $true
+            if ($script:luaAliasKeywords.Contains($key)) { throw 'key' }
+            $position += 2
+        }
+        if ($null -ne $key -and -not $keys.Add($key)) { throw 'duplicate key' }
+        $valueIndex = $position
+        $token = $Tokens[$valueIndex]
+        $value = $null
+        if ($token.type -ceq 'string') { $value = ConvertFrom-LuaKeyString -Literal $token.text -RequireUtf8; $valueEnd = $valueIndex }
+        elseif ($token.type -ceq 'number' -or ($token.type -ceq 'identifier' -and @('true', 'false').Contains($token.text))) { $valueEnd = $valueIndex }
+        elseif ([string]::Equals($token.text, '{')) {
+            $value = Read-LuaEnemyRegistryTable $Tokens $valueIndex
+            $valueEnd = $value.close
+        }
+        else { throw 'value' }
+        $fields.Add([pscustomobject]@{ key = $key; keyIsName = $keyIsName; token = $token; value = $value; valueIndex = $valueIndex })
+        $position = $valueEnd + 1
+        if ($position -lt $close) {
+            if (-not @(',', ';').Contains($Tokens[$position].text)) { throw 'separator' }
+            $position++
+        }
+    }
+    [pscustomobject]@{ open = $Open; close = $close; fields = @($fields) }
+}
+
+function Get-LuaEnemyRegistryField {
+    param($Table, [string] $Key)
+    foreach ($field in $Table.fields) {
+        if ([string]::Equals($field.key, $Key, [StringComparison]::Ordinal)) { return $field }
+    }
+    $null
+}
+
+function Add-LuaEnemyRegistryUnits {
+    param($Context, [byte[]] $Bytes, [scriptblock] $SyntaxCompilerForTest, [string] $LuaJitPath, [string] $LuaJitReceiptPath)
+    # Each specials/elites entry becomes a `$.<label>` unit whose translatable
+    # source is that entry's literal name table in the registry file. The units
+    # carry registry byte offsets and are written back only in that file.
+    $Context.enemyRegistry = [ordered]@{ sideloadPath = $script:luaEnemyRegistrySideload; relativePath = $script:luaEnemyRegistryRelativePath; sha256 = $null }
+    if ($null -eq $Bytes) { $Context.enemyRegistryReason = 'enemy_registry_source_unavailable'; return }
+    $sha = Get-LuaScannerSha256 -Bytes $Bytes
+    $Context.enemyRegistry.sha256 = $sha
+    $Context.enemyRegistry.size = $Bytes.LongLength
+    $bomLength = if ($Bytes.Length -ge 3 -and $Bytes[0] -eq 0xEF -and $Bytes[1] -eq 0xBB -and $Bytes[2] -eq 0xBF) { 3 } else { 0 }
+    $Context.enemyRegistry.bom = $bomLength -eq 3
+    $Context.enemyRegistry.newline = $null
+    $fail = { param($detail) $Context.enemyRegistryReason = 'enemy_registry_unproven: ' + $detail }
+    $syntax = Get-LuaSyntaxStatus $Bytes $SyntaxCompilerForTest -LuaJitPath $LuaJitPath -LuaJitReceiptPath $LuaJitReceiptPath
+    if (-not [string]::Equals($syntax, 'valid')) { & $fail $syntax; return }
+    try { $text = [Text.UTF8Encoding]::new($false, $true).GetString($Bytes, $bomLength, $Bytes.Length - $bomLength) }
+    catch { & $fail 'utf8'; return }
+    $Context.enemyRegistry.newline = if ($text.Contains("`r`n")) { if ($text.Replace("`r`n", '').Contains("`n") -or $text.Replace("`r`n", '').Contains("`r")) { 'mixed' } else { 'crlf' } }
+        elseif ($text.Contains("`r")) { 'mixed' } else { 'lf' }
+    if ([string]::Equals($Context.enemyRegistry.newline, 'mixed')) { & $fail 'mixed newlines'; return }
+    try { $tokens = @(Get-LuaTokens -Text $text) } catch { & $fail 'lexical'; return }
+    $last = $tokens.Count - 1
+    while ($last -ge 0 -and [string]::Equals($tokens[$last].text, ';')) { $last-- }
+    if ($last -lt 2 -or -not [string]::Equals($tokens[0].text, 'return') -or -not [string]::Equals($tokens[1].text, '{')) { & $fail 'return shape'; return }
+    try {
+        $root = Read-LuaEnemyRegistryTable $tokens 1
+        if ($root.close -ne $last) { throw 'return shape' }
+        if (@($root.fields | Where-Object { -not $_.keyIsName }).Count) { throw 'category key' }
+        $labels = [Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
+        $entries = foreach ($category in $script:luaEnemyRegistryCategories) {
+            $field = Get-LuaEnemyRegistryField $root $category
+            if ($null -eq $field -or $field.value -isnot [pscustomobject]) { throw "category $category" }
+            foreach ($item in $field.value.fields) {
+                if ($null -ne $item.key -or $item.value -isnot [pscustomobject]) { throw "entry in $category" }
+                if (@($item.value.fields | Where-Object { -not $_.keyIsName }).Count) { throw "entry in $category" }
+                $label = Get-LuaEnemyRegistryField $item.value 'label'
+                $name = Get-LuaEnemyRegistryField $item.value 'name'
+                if ($null -eq $label -or $label.token.type -cne 'string' -or $label.value -isnot [string] -or
+                    $label.value -cnotmatch '\A[A-Za-z_][A-Za-z0-9_]*\z' -or $script:luaAliasKeywords.Contains($label.value)) { throw "label in $category" }
+                if (-not $labels.Add($label.value)) { throw "duplicate label $($label.value)" }
+                if (-not (Test-LuaAccumulatorAliasKeyFresh $Context $label.value)) { throw "label collides $($label.value)" }
+                if ($null -eq $name -or $name.value -isnot [pscustomobject]) { throw "name of $($label.value)" }
+                $languages = @($name.value.fields | ForEach-Object { $_.key })
+                if (@($name.value.fields | Where-Object { $_.token.type -cne 'string' -or $_.key -cnotin @('en', 'zh-cn', 'zh-tw') }).Count -or
+                    -not $languages.Contains('en')) { throw "name of $($label.value)" }
+                [pscustomobject]@{ label = $label.value; open = $name.value.open }
+            }
+        }
+        $units = [Collections.Generic.List[object]]::new()
+        $gaps = [Collections.Generic.List[object]]::new()
+        foreach ($entry in @($entries)) {
+            $before = $units.Count
+            $null = Read-LuaTable -Text $text -Tokens $tokens -OpenIndex $entry.open -ContainerPath '$' -AssignedKey $entry.label `
+                -SourceId $Context.sourceId -Units $units -BomLength $bomLength -SourceGaps $gaps -KeyPaths ([Collections.Generic.List[string]]::new()) `
+                -NumericConcatenations ([Collections.Generic.List[object]]::new()) -Calls ([Collections.Generic.SortedDictionary[int, object]]::new())
+            if (($units.Count - $before) -ne 1 -or $gaps.Count) { throw "name of $($entry.label)" }
+            $unit = $units[$before]
+            if (-not [string]::Equals($unit.containerPath, '$') -or -not [string]::Equals($unit.key, $entry.label, [StringComparison]::Ordinal) -or
+                $unit.blockedReason -or $null -eq $unit.sourceExpression -or $null -eq (Get-LuaExecutionLiteral $unit.sourceExpression.raw) -or
+                ($null -ne $unit.zhTwExpression -and $null -eq (Get-LuaExecutionLiteral $unit.zhTwExpression.raw))) { throw "name of $($entry.label)" }
+            $unit | Add-Member -NotePropertyName sideloadPath -NotePropertyValue $script:luaEnemyRegistrySideload
+        }
+    }
+    catch { & $fail ([string]$_.Exception.Message); return }
+    foreach ($unit in $units) { $Context.units.Add($unit) }
+}
+
+function Get-LuaEnemyRegistrySelfModIdentity {
+    param([Parameter(Mandatory)][AllowEmptyString()][string] $Text)
+    # Execution binds get_mod("AnotherScoreboard") to the executing mod only for
+    # the exact proven enemy registry shape; the file has no self guard.
+    try { $tokens = @(Get-LuaTokens -Text $Text) }
+    catch { return }
+    $last = $tokens.Count - 1
+    while ($last -ge 0 -and [string]::Equals($tokens[$last].text, ';')) { $last-- }
+    if ($last -lt 2 -or -not [string]::Equals($tokens[$last].text, $script:luaEnemyRegistryAccumulator) -or
+        -not [string]::Equals($tokens[$last - 1].text, 'return')) { return }
+    try { $layout = Get-LuaStatementLayout $tokens }
+    catch { return }
+    if ($layout.outerReturns.Count -ne 1 -or $layout.outerGotoOrLabel -or $layout.depths[$last - 1] -ne 0) { return }
+    $references = [Collections.Generic.Dictionary[string, Collections.Generic.List[int]]]::new([StringComparer]::Ordinal)
+    for ($index = 0; $index -lt $tokens.Count; $index++) {
+        if ($tokens[$index].type -cne 'identifier') { continue }
+        $name = $tokens[$index].text
+        if (-not $references.ContainsKey($name)) { $references.Add($name, [Collections.Generic.List[int]]::new()) }
+        $references[$name].Add($index)
+    }
+    $context = [pscustomobject]@{ tokens = $tokens; layout = $layout; references = $references }
+    try {
+        $accumulatorReferences = @($references[$script:luaEnemyRegistryAccumulator] | Where-Object { -not (Test-LuaReferenceIsField $context $_) })
+        if ($accumulatorReferences.Count -lt 1) { return }
+        $declaration = $accumulatorReferences[0]
+        if (($declaration + 2) -ge $tokens.Count -or -not [string]::Equals($tokens[$declaration - 1].text, 'local') -or
+            -not [string]::Equals($tokens[$declaration + 1].text, '=') -or -not [string]::Equals($tokens[$declaration + 2].text, '{')) { return }
+        $initialClose = Get-MatchingTokenIndex $tokens ($declaration + 2) '{' '}'
+        $loop = Get-LuaEnemyRegistryLoop $context $script:luaEnemyRegistryAccumulator $accumulatorReferences $declaration $initialClose ($last - 1)
+        if ($null -eq $loop) { return }
+    }
+    catch { return }
+    ConvertFrom-LuaKeyString ('"' + $script:luaEnemyRegistryMod + '"') -AsByteIdentity
+}
+
+function Get-LuaEnemyRegistrySideloads {
+    param([Collections.IDictionary] $Document)
+    # The registry bytes a proven document was scanned with, for controlled execution.
+    if ($null -eq $Document -or -not $Document.Contains('enemyRegistryBytes') -or $Document.enemyRegistryBytes -isnot [byte[]]) { return ,@() }
+    $bytes = [byte[]]$Document.enemyRegistryBytes
+    ,@([ordered]@{ path = $script:luaEnemyRegistrySideload; bytes = $bytes; sha256 = Get-LuaScannerSha256 -Bytes $bytes })
 }
 
 function Add-LuaAccumulatorUnits {
@@ -2902,6 +3300,28 @@ function Add-LuaAccumulatorUnits {
     $Context.provenStatements[$declaration - 1] = if ($initial -eq $declaration) { $initialClose } else { $declaration }
     if ($initial -ne $declaration) { $Context.provenStatements[$initial] = $initialClose }
     $Context.provenStatements[$last - 1] = $last
+    $alias = Get-LuaAccumulatorAlias $Context $accumulatorReferences $declaration ($last - 1)
+    if ($null -ne $alias) {
+        $Context.provenStatements[$alias.start] = $alias.end
+        $Context.keyPaths.Add((Join-LuaContainerPath '$' $alias.key))
+        $Context.accumulatorAlias = $alias
+        $accumulatorReferences = @($accumulatorReferences | Where-Object { $_ -ne $alias.start -and $_ -ne ($alias.start + 4) })
+    }
+    $enemyLoop = Get-LuaEnemyRegistryLoop $Context $accumulator $accumulatorReferences $declaration $initialClose ($last - 1)
+    if ($null -ne $enemyLoop) {
+        $Context.provenStatements[$enemyLoop.sideloadStart] = $enemyLoop.sideloadEnd
+        $Context.provenStatements[$enemyLoop.start] = $enemyLoop.end
+        # The loop body's language fields read the registry's name tables, which become the units.
+        for ($index = $enemyLoop.start; $index -le $enemyLoop.end; $index++) { $null = $Context.provenLanguageFields.Add($index) }
+        $accumulatorReferences = @($accumulatorReferences | Where-Object { $_ -ne $enemyLoop.reference })
+        $Context.enemyRegistryLoop = $enemyLoop
+    }
+    $native = Get-LuaNativeBackendLocalization $Context $accumulator ($last - 1)
+    if ($null -ne $native -and $native.start -gt $initialClose) {
+        $Context.provenStatements[$native.start] = $native.end
+        $null = Read-LuaTable -Text $Context.text -Tokens $tokens -OpenIndex $native.open -ContainerPath $script:luaNativeBackendContainer -AssignedKey $null `
+            -SourceId $Context.sourceId -Units $Context.units -BomLength $Context.bomLength -SourceGaps $Context.sourceGaps -KeyPaths $Context.keyPaths -ReviewedPath $Context.reviewedPath -NumericConcatenations $Context.numericConcatenations -Calls $Context.calls
+    }
 
     $generator = Get-LuaPositionalGenerator $Context $accumulator
     $Context.sidecarPath = Get-LuaGeneratedSidecarPath $Context $generator
@@ -2910,7 +3330,10 @@ function Add-LuaAccumulatorUnits {
     if ($null -ne $mood -and -not $mood.localized) { $gameLocalized += $mood }
     $literalLoops = @(
         if ($Context.references.ContainsKey('ipairs') -and (Test-LuaUnshadowedPrimitive $Context 'ipairs')) {
-            foreach ($iterator in $Context.references['ipairs']) { Get-LuaLiteralListLoop $Context $accumulator $iterator $initialClose }
+            foreach ($iterator in $Context.references['ipairs']) {
+                if ($null -ne $Context.enemyRegistryLoop -and $iterator -ge $Context.enemyRegistryLoop.start -and $iterator -le $Context.enemyRegistryLoop.end) { continue }
+                Get-LuaLiteralListLoop $Context $accumulator $iterator $initialClose
+            }
         }
     )
     $events = [Collections.Generic.SortedDictionary[int, object]]::new()
@@ -3078,6 +3501,9 @@ function Add-LuaAccumulatorUnits {
                 Add-LuaGeneratedBlock $Context $key 'dynamic_mood_key_collision'
             }
         }
+    }
+    if ($null -ne $Context.enemyRegistryLoop) {
+        Add-LuaEnemyRegistryUnits $Context $Context.enemyRegistryBytes $Context.syntaxCompilerForTest $Context.luaJitPath $Context.luaJitReceiptPath
     }
 }
 
@@ -3575,7 +4001,8 @@ function Get-LuaLocalizationDocument {
         [string] $LuaJitPath,
         [Collections.IDictionary] $ReviewedLocator,
         [string[]] $MoodNames = @(),
-        [string] $LuaJitReceiptPath
+        [string] $LuaJitReceiptPath,
+        [AllowNull()][byte[]] $EnemyRegistryBytes
     )
     $previousHeartbeatAction = $script:luaScannerHeartbeatAction
     $previousHeartbeatProgress = $script:luaScannerHeartbeatProgress
@@ -3642,11 +4069,16 @@ function Get-LuaLocalizationDocument {
             getModPreludes = [Collections.Generic.List[string]]::new()
             provenStatements = [Collections.Generic.Dictionary[int, int]]::new()
             firstUnprovenStatement = $null
+            accumulatorAlias = $null
+            enemyRegistryLoop = $null; enemyRegistry = $null; enemyRegistryReason = $null
+            enemyRegistryBytes = $EnemyRegistryBytes; syntaxCompilerForTest = $SyntaxCompilerForTest
+            luaJitPath = $LuaJitPath; luaJitReceiptPath = $LuaJitReceiptPath
         }
         Add-LuaAccumulatorUnits $context
         $documentReasons = [Collections.Generic.List[string]]::new()
         if (-not [string]::Equals($syntaxStatus, 'valid')) { $documentReasons.Add($syntaxStatus) }
         if ($lexicalReason) { $documentReasons.Add($lexicalReason) }
+        if ($context.enemyRegistryReason) { $documentReasons.Add($context.enemyRegistryReason) }
         foreach ($reason in @(Get-LuaPrerequisiteBindingReasons $tokens | Select-Object -Unique)) { $documentReasons.Add($reason) }
         foreach ($reason in @(Get-LuaDocumentEscapeReasons $tokens | Select-Object -Unique)) { $documentReasons.Add($reason) }
         $preludeCanonical = ''
@@ -3742,6 +4174,7 @@ function Get-LuaLocalizationDocument {
                 $numberedUnit.conditionalZhTwSidecar = $true
             }
             if ($unit.PSObject.Properties['generatedBinding'] -and $null -ne $unit.generatedBinding) { $numberedUnit.generatedBinding = $unit.generatedBinding }
+            if ($unit.PSObject.Properties['sideloadPath']) { $numberedUnit.sideloadPath = $unit.sideloadPath }
             $numberedUnit
         }
         $hasCrlf = $false
@@ -3772,7 +4205,8 @@ function Get-LuaLocalizationDocument {
             size = $bytes.LongLength
             bom = $bomLength -eq 3
             newline = $newline
-            ioDofileLoaderCallCount = Get-IoDofileLoaderCallCount -Tokens $tokens
+            # The proven enemy registry sideload is not a loader call.
+            ioDofileLoaderCallCount = (Get-IoDofileLoaderCallCount -Tokens $tokens) - [int]($null -ne $context.enemyRegistryLoop)
             isIoDofileOnlyLoader = Test-IoDofileOnlyLoaderTokens -Tokens $tokens
             units = @($numbered)
             preludeCanonical = $preludeCanonical
@@ -3788,6 +4222,21 @@ function Get-LuaLocalizationDocument {
         if ($context.sidecarPath) {
             $document.zhTwSidecarPath = $context.sidecarPath.path
             $document.zhTwSidecarLocaleBindingProven = $context.sidecarPath.localeBindingProven
+        }
+        if ($null -ne $context.accumulatorAlias) {
+            # Execution emits NEW's row from OLD's shared table; coverage maps it to this unit.
+            $target = @($document.units | Where-Object {
+                [string]::Equals($_.containerPath, '$') -and [string]::Equals($_.key, $context.accumulatorAlias.targetKey, [StringComparison]::Ordinal)
+            })
+            if ($target.Count -ne 1) { throw 'accumulator alias target is not a single unit' }
+            $document.accumulatorAlias = [ordered]@{
+                key = $context.accumulatorAlias.key; targetKey = $context.accumulatorAlias.targetKey; targetUnitId = $target[0].unitId
+            }
+        }
+        if ($null -ne $context.enemyRegistry) {
+            $document.enemyRegistry = $context.enemyRegistry
+            # Kept for controlled execution of the sideload; never part of a workset contract.
+            if ($null -ne $EnemyRegistryBytes) { $document.enemyRegistryBytes = $EnemyRegistryBytes }
         }
         if ($context.gameLocalizedPassthroughPrefixes.Count -gt 0) {
             $document.gameLocalizedPassthroughPrefixes = @($context.gameLocalizedPassthroughPrefixes)
@@ -3823,6 +4272,8 @@ function Get-LuaLocalizationDocument {
             $offset = ConvertTo-Utf8ByteOffset $text $tokens[$index].start $bomLength
             $covered = $false
             foreach ($unit in $document.units) {
+                # Registry units hold offsets in another file.
+                if ($unit.Contains('sideloadPath')) { continue }
                 foreach ($expression in @($unit.sourceExpression, $unit.zhTwExpression)) {
                     if ($null -ne $expression -and $offset -ge $expression.fieldStartByte -and
                         $offset -lt $expression.startByte) { $covered = $true; break }
@@ -4320,4 +4771,4 @@ function Test-LuaModLocalizeCall {
     return $false
 }
 
-Export-ModuleMember -Function ConvertTo-LuaExecutionLengthSource, ConvertTo-LuaExecutionAuditSource, Get-LuaExecutionLiteral, Get-LuaExecutionProvenValue, Get-LuaExecutionSelfModIdentity, Find-LuaSymbolObservationToken, Test-LuaModLocalizeCall, Get-LuaLocalizationDocument, Test-LuaTableFieldAssignment, Test-LuaNonStringTokenSequence, ConvertFrom-LuaQuotedLiteral, Test-LuaLocalizationUnitInRootNamespace, Get-LuaMoodListKeys, Get-LuaJitInstallIntegrity, Assert-LuaJitIntegrity, Get-LuaJitScanIntegrityReason, Assert-LuaJitScanIntegrity
+Export-ModuleMember -Function Get-LuaEnemyRegistrySideloads, Get-LuaEnemyRegistrySelfModIdentity, Test-LuaNativeBackendLocalizationSource, ConvertTo-LuaExecutionLengthSource, ConvertTo-LuaExecutionAuditSource, Get-LuaExecutionLiteral, Get-LuaExecutionProvenValue, Get-LuaExecutionSelfModIdentity, Find-LuaSymbolObservationToken, Test-LuaModLocalizeCall, Get-LuaLocalizationDocument, Test-LuaTableFieldAssignment, Test-LuaNonStringTokenSequence, ConvertFrom-LuaQuotedLiteral, Test-LuaLocalizationUnitInRootNamespace, Get-LuaMoodListKeys, Get-LuaJitInstallIntegrity, Assert-LuaJitIntegrity, Get-LuaJitScanIntegrityReason, Assert-LuaJitScanIntegrity

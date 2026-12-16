@@ -12,6 +12,35 @@ $script:executionReasons = @('opaque_call_sequence_changed','opaque_expression_p
     'uncovered_language_fields','generated_prerequisite_opaque_expression','unsupported_generated_localization_key',
     'localization_accumulator_reference_unproven','accumulator_statement_unproven','unproven_localization_units')
 
+function Get-ExecutionUnitSection($Unit) {
+    $container = [string]$Unit.containerPath
+    if ($container -ceq 'global' -or $container.StartsWith('global.', [StringComparison]::Ordinal)) { return 'global' }
+    if ($container -ceq 'backend') { return 'backend' }
+    'return'
+}
+
+function Add-ExecutionAliasRow($Document, $Alias, $Rows, $Construction, $Located, $GeneratedWrites, [bool] $GameSourceMode) {
+    # The proven accumulator alias shares the target's table, so execution
+    # emits a second row for it. That row is located only through the single
+    # target unit, and must equal the target row both finally and at construction.
+    $aliasKey = 'return/' + [string]$Alias['key']
+    $targetKey = 'return/' + [string]$Alias['targetKey']
+    $targets = @($Document.units | Where-Object {
+        [string]::Equals([string]$_.containerPath, '$') -and [string]::Equals([string]$_.key, [string]$Alias['targetKey'], [StringComparison]::Ordinal)
+    })
+    $constructionEqual = $Construction.ContainsKey($aliasKey) -eq $Construction.ContainsKey($targetKey)
+    if ($constructionEqual -and $Construction.ContainsKey($aliasKey)) {
+        $constructionEqual = Test-LocalizationExecutionGeneratedValueMapEqual $Construction[$targetKey] $Construction[$aliasKey]
+    }
+    $failure = "execution_static_mismatch:$aliasKey"
+    if ($targets.Count -ne 1 -or -not [string]::Equals([string]$targets[0].unitId, [string]$Alias['targetUnitId'], [StringComparison]::Ordinal) -or -not $Located.Contains($targetKey)) { throw $failure }
+    if (-not $Rows.ContainsKey($aliasKey) -or $Located.Contains($aliasKey)) { throw $failure }
+    if ($GameSourceMode -and $GeneratedWrites.Contains($aliasKey)) { throw $failure }
+    if (-not (Test-LocalizationExecutionGeneratedValueMapEqual $Rows[$targetKey] $Rows[$aliasKey])) { throw $failure }
+    if (-not $constructionEqual) { throw $failure }
+    $null = $Located.Add($aliasKey)
+}
+
 function Get-ExecutionRows($Document, $Run) {
     $rows = [Collections.Generic.Dictionary[string,object]]::new([StringComparer]::Ordinal)
     foreach ($section in @($Run.output.units, $Run.output.globalStrings)) {
@@ -21,6 +50,16 @@ function Get-ExecutionRows($Document, $Run) {
     foreach ($section in @($Run.output.constructionUnits, $Run.output.constructionGlobalStrings)) {
         foreach ($key in $section.Keys) { $construction.Add($key, $section[$key]) }
     }
+    # Native backend rows hold the modeled en and zh-tw lookups. Nothing can
+    # change them after registration, so their construction row is the final row.
+    $backendRows = [Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
+    if (([Collections.IDictionary]$Run.output).Contains('backendStrings')) {
+        foreach ($key in $Run.output.backendStrings.Keys) {
+            if (-not ([string]$key).StartsWith('backend/', [StringComparison]::Ordinal)) { throw "execution_unit_without_static_location:$key" }
+            $rows.Add($key, $Run.output.backendStrings[$key])
+            $null = $backendRows.Add($key)
+        }
+    }
     $gameSourceMode = @($Run.output.gameSource.files).Count -gt 0
     $generatedWrites = [Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
     foreach ($path in @($Run.output.generatedKeyWrites)) { $null = $generatedWrites.Add([string]$path) }
@@ -28,10 +67,24 @@ function Get-ExecutionRows($Document, $Run) {
     $constructionById = [Collections.Generic.Dictionary[string,object]]::new([StringComparer]::Ordinal)
     $located = [Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
     foreach ($unit in $Document.units) {
-        $section = if ($unit.containerPath -ceq 'global' -or $unit.containerPath.StartsWith('global.')) { 'global' } else { 'return' }
-        $root = if ($section -ceq 'global') { 'global' } else { '$' }
+        $section = Get-ExecutionUnitSection $unit
+        $root = if ($section -ceq 'return') { '$' } else { $section }
         $path = ($unit.containerPath.Substring($root.Length) + '.' + $unit.key).TrimStart('.')
         $key = $section + '/' + $path
+        if ($section -ceq 'backend' -and $backendRows.Contains($key)) {
+            # The zh-tw run falls back to en when the table has no zh-tw entry.
+            # That fallback must equal en, and is then not a zh-tw value.
+            $backendRow = $rows[$key]
+            $normalized = [Collections.Generic.Dictionary[string,object]]::new([StringComparer]::Ordinal)
+            $normalized.Add('en', $backendRow['en'])
+            if ($null -ne $unit.zhTwExpression) { $normalized.Add('zh-tw', $backendRow['zh-tw']) }
+            elseif (-not [string]::Equals([string]$backendRow['zh-tw'], [string]$backendRow['en'], [StringComparison]::Ordinal)) {
+                throw "execution_static_mismatch:$key"
+            }
+            $rows[$key] = $normalized
+            $construction[$key] = $normalized
+            $null = $backendRows.Remove($key)
+        }
         if (-not $rows.ContainsKey($key)) {
             # A syntactically unresolved dynamic assignment has no static source
             # location. In pinned game-source mode, its actual emitted rows are
@@ -48,6 +101,21 @@ function Get-ExecutionRows($Document, $Run) {
             ($null -ne $constructionRow -and $constructionRow.ContainsKey('zh-tw') -and $constructionRow['zh-tw'] -is [Collections.IDictionary])
         $comparisonRow = if ($gameSourceMode -or $symbolicZhTw) { $constructionRow } else { $row }
         if ($gameSourceMode -and $generatedWrites.Contains($key)) { throw "execution_unit_without_static_location:$key" }
+        if ($unit.Contains('sideloadPath')) {
+            # Enemy registry rows come from all-literal name tables: the final and
+            # construction rows both carry exactly the static en and zh-tw literals.
+            foreach ($registryRow in @($row, $constructionRow)) {
+                if ($null -eq $registryRow) { throw "execution_static_mismatch:$key" }
+                foreach ($language in @('en', 'zh-tw')) {
+                    $expression = if ($language -ceq 'en') { $unit.sourceExpression } else { $unit.zhTwExpression }
+                    $literal = if ($null -ne $expression) { Get-LuaExecutionLiteral ([string]$expression.raw) } else { $null }
+                    if ($registryRow.ContainsKey($language) -ne ($null -ne $literal) -or
+                        ($null -ne $literal -and -not (Test-LocalizationExecutionValueEqual $literal $registryRow[$language]))) {
+                        throw "execution_static_mismatch:$key"
+                    }
+                }
+            }
+        }
         foreach ($language in @('en','zh-tw')) {
             $staticRow = if ($language -ceq 'en' -and -not $gameSourceMode) { $row } else { $comparisonRow }
             $expression = if ($language -ceq 'en') { $unit.sourceExpression } else { $unit.zhTwExpression }
@@ -82,6 +150,9 @@ function Get-ExecutionRows($Document, $Run) {
         }
         $byId.Add($unit.unitId, $row)
         $constructionById.Add($unit.unitId, $comparisonRow)
+    }
+    if ($Document -is [Collections.IDictionary] -and $Document.Contains('accumulatorAlias') -and $null -ne $Document['accumulatorAlias']) {
+        Add-ExecutionAliasRow $Document $Document.accumulatorAlias $rows $construction $located $generatedWrites $gameSourceMode
     }
     $generated = [Collections.Generic.Dictionary[string,object]]::new([StringComparer]::Ordinal)
     foreach ($key in $rows.Keys) {
@@ -343,7 +414,7 @@ function Set-LocalizationExecutionPair {
         $doc = if ($side -ceq 'old') { $Old } else { $New }
         $bytes = if ($side -ceq 'old') { ,$OldBytes } else { ,$NewBytes }
         $coverage = if ($side -ceq 'old') { $oldCoverage } else { $newCoverage }
-        $run = Invoke-LuaLocalizationExecution -Bytes $bytes -LuaJitPath $LuaJitPath -LuaJitReceiptPath $LuaJitReceiptPath -GameSourceRoot $GameSourceRoot
+        $run = Invoke-LuaLocalizationExecution -Bytes $bytes -Sideloads (Get-LuaEnemyRegistrySideloads $doc) -LuaJitPath $LuaJitPath -LuaJitReceiptPath $LuaJitReceiptPath -GameSourceRoot $GameSourceRoot
         if (-not $run.succeeded) {
             $errorRecord = $run.blockers[0]
             $doc.executionFailure = $errorRecord.code
@@ -422,17 +493,17 @@ function Assert-LocalizationExecutionOutput {
     param($Old, $New, $Output, [byte[]] $Bytes, $DynamicList, [string] $LuaJitPath, [string] $LuaJitReceiptPath,
         [string] $GameSourceRoot, [Collections.IDictionary] $Workset)
     if (-not $New.Contains('executionProof')) { return }
-    $run = Invoke-LuaLocalizationExecution -Bytes $Bytes -LuaJitPath $LuaJitPath -LuaJitReceiptPath $LuaJitReceiptPath -GameSourceRoot $GameSourceRoot
+    $run = Invoke-LuaLocalizationExecution -Bytes $Bytes -Sideloads (Get-LuaEnemyRegistrySideloads $Output) -LuaJitPath $LuaJitPath -LuaJitReceiptPath $LuaJitReceiptPath -GameSourceRoot $GameSourceRoot
     if (-not $run.succeeded) { throw ('execution_survival_failed:' + $run.blockers[0].code + ':' + $run.blockers[0].key) }
     if ($run.symbolObservation) { throw ('execution_survival_failed:execution_symbol_observation_unsupported:' + $run.symbolObservation) }
     try { $rows = Get-ExecutionRows $Output $run }
     catch {
         $failure = $_.Exception.Message
-        if ($failure -cmatch '^execution_static_mismatch:((?:return|global)/.+)$') {
+        if ($failure -cmatch '^execution_static_mismatch:((?:return|global|backend)/.+)$') {
             $failedPath = $Matches[1]
             foreach ($failedUnit in $Output.units) {
-                $root = if ($failedUnit.containerPath -ceq 'global' -or $failedUnit.containerPath.StartsWith('global.')) { 'global' } else { '$' }
-                $section = if ($root -ceq 'global') { 'global' } else { 'return' }
+                $section = Get-ExecutionUnitSection $failedUnit
+                $root = if ($section -ceq 'return') { '$' } else { $section }
                 $path = $section + '/' + ($failedUnit.containerPath.Substring($root.Length) + '.' + $failedUnit.key).TrimStart('.')
                 if ($path -cne $failedPath) { continue }
                 foreach ($expression in @($failedUnit.sourceExpression, $failedUnit.zhTwExpression)) {
@@ -696,6 +767,11 @@ function Get-LocalizationSourceCoverage {
         $paths = [Collections.Generic.HashSet[string]]::new([string[]]$Document.sourceInventory.keyPaths, [StringComparer]::Ordinal)
         foreach ($unit in $PreviousDocument.units) {
             $path = $unit.containerPath + '.' + $unit.key
+            # A removed enemy registry entry is never an accepted deletion.
+            if ($unit.Contains('sideloadPath') -and -not $ids.Contains($unit.unitId)) {
+                $reasons.Add('enemy_registry_unit_removed: ' + $unit.key)
+                continue
+            }
             if (-not $ids.Contains($unit.unitId) -and $paths.Contains($path)) {
                 $reasons.Add('localization_key_no_longer_unit: ' + $path)
             }
@@ -777,7 +853,8 @@ function Get-LocalizationZhTwSurvival {
         if ($null -eq $old.zhTwExpression) { continue }
         $new = if ($newById.ContainsKey($old.unitId)) { $newById[$old.unitId] }
         $reason = if ($null -eq $new) {
-                if ($paths.Contains($old.containerPath + '.' + $old.key)) { 'localization_key_no_longer_unit' }
+                if ($old.Contains('sideloadPath')) { 'enemy_registry_unit_removed' }
+                elseif ($paths.Contains($old.containerPath + '.' + $old.key)) { 'localization_key_no_longer_unit' }
                 elseif ($null -ne $NewCoverage -and $NewCoverage.version -eq 2 -and $NewCoverage['keyPathsProven'] -eq $true -and
                     $NewCoverage.Contains('keyPaths') -and $NewCoverage.blockedReasons.Count -eq 0) { 'deleted_in_new_source' }
                 else { 'new_key_set_unproven' }
@@ -820,6 +897,7 @@ function Assert-LocalizationZhTwSurvival {
     foreach ($entry in $actual) {
         if ([string]::Equals($entry.reason, 'new_key_set_unproven')) { throw 'OLD zh-tw survival BLOCKED: NEW key set unproven.' }
         if ([string]::Equals($entry.reason, 'localization_key_no_longer_unit')) { throw "OLD zh-tw survival BLOCKED: localization_key_no_longer_unit: $($entry.key)" }
+        if ([string]::Equals($entry.reason, 'enemy_registry_unit_removed')) { throw "OLD zh-tw survival BLOCKED: enemy_registry_unit_removed: $($entry.key)" }
         if ([string]::Equals($entry.reason, 'deleted_in_new_source')) { continue }
         $output = if ($outputs.ContainsKey($entry.unitId)) { $outputs[$entry.unitId] }
         if ($null -eq $output -or $output.blockedReason -or $null -eq $output.zhTwExpression) {

@@ -1,5 +1,5 @@
 {
-  "luaJitSha256": "e6607ef61e24ce2fde0b72215e0d968f415bbcdced43f2ef43a690f7c61bd430",
+  "luaJitSha256": "8f002968d62f55b5897c6d7711f5245b6588cc00e3e0eadc234ffc544866c42f",
   "functions": [
     {
       "name": "math.deg",

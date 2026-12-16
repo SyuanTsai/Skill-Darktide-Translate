@@ -89,6 +89,7 @@ function Write-Result {
     $reason = $Value['reason']
     if ($reason -and $reason.StartsWith('integrity_receipt_', [StringComparison]::Ordinal)) {
         $Value.luajitIntegrity = 'blocked (receipt verification failed)'
+        $Value.luajitProvenance = 'NOT VERIFIED (no independent build witness)'
     }
     else {
         foreach ($field in $luaJitInstallIntegrity.evidence.Keys) { $Value[$field] = $luaJitInstallIntegrity.evidence[$field] }
@@ -215,6 +216,28 @@ function Assert-NoReparsePath {
         $current = $parentInfo.FullName
     }
     throw 'Unable to prove localization workset containment within 2048 path components.'
+}
+
+function Get-OldEnemyRegistryBytes {
+    param([Collections.IDictionary] $Document)
+    # OLD registry bytes come from the immutable base tree, only for the proven Another Scoreboard loop.
+    $relative = Get-LocalizationWorksetEnemyRegistryPath -Document $Document -ModRelativePath $normalizedModPath
+    if (-not $relative) { return $null }
+    try { ,(Get-LocalizationGitBlobBytes -WorkingDirectory $repository -Object ('{0}:{1}/{2}' -f $resolvedBaseOid, $normalizedModPath, $relative) -HeartbeatAction $HeartbeatAction) }
+    catch { $null }
+}
+
+function Get-StagedEnemyRegistryBytes {
+    param([Collections.IDictionary] $Document)
+    # NEW registry bytes come from the physical staging snapshot of the same MOD.
+    $relative = Get-LocalizationWorksetEnemyRegistryPath -Document $Document -ModRelativePath $normalizedModPath
+    if (-not $relative) { return $null }
+    $full = Assert-ContainedPath -Candidate (Join-Path $stagingRoot $relative) -Root $stagingRoot
+    Assert-NoReparsePath -Path $full -Root $stagingRoot -AllowMissing
+    # A missing registry has no bytes, which blocks the document as source unavailable.
+    try { $bytes = [byte[]](Read-FileBytesWithHeartbeat -Path $full) }
+    catch [IO.FileNotFoundException], [IO.DirectoryNotFoundException] { return $null }
+    [ordered]@{ path = $full; bytes = $bytes }
 }
 
 function Get-CanonicalExpression {
@@ -383,20 +406,47 @@ if ($existingWorkset -and @('applying', 'applied').Contains([string]$existingWor
         throw 'Existing applying or applied localization workset output changed.'
     }
     $termEdit = $null
+    # The enemy registry file is recorded beside the main file: OLD from the base tree,
+    # raw NEW from the workset, and the staged output at its own receipt hashes.
+    $proofOldRegistryBytes = $null; $proofNewRegistryBytes = $null; $existingRegistryBytes = $null
+    if ($existingWorkset.old.Contains('enemyRegistry')) {
+        $proofOldRegistryBytes = Get-LocalizationGitBlobBytes -WorkingDirectory $repository -Object ($resolvedBaseOid + ':' + $existingWorkset.old.enemyRegistry.path) -HeartbeatAction $HeartbeatAction
+        if (-not [string]::Equals((Get-Sha256Bytes $proofOldRegistryBytes), [string]$existingWorkset.old.enemyRegistry.sha256)) { throw 'Localization coverage source snapshot hash mismatch.' }
+    }
+    if ($existingWorkset.new.Contains('enemyRegistry')) {
+        $proofNewRegistryBytes = [Convert]::FromBase64String([string]$existingWorkset.new.enemyRegistry.coverageInputBase64)
+        $registryPath = Assert-ContainedPath -Candidate ([string]$existingWorkset.new.enemyRegistry.path) -Root $stagingRoot
+        Assert-NoReparsePath -Path $registryPath -Root $stagingRoot
+        $existingRegistryBytes = [byte[]](Read-FileBytesWithHeartbeat -Path $registryPath)
+        $registryReceipt = $existingWorkset.apply['enemyRegistry']
+        $registrySha = Get-Sha256Bytes $existingRegistryBytes
+        if (-not [string]::Equals((Get-Sha256Bytes $proofNewRegistryBytes), [string]$existingWorkset.new.enemyRegistry.sha256) -or
+            $null -eq $registryReceipt -or -not @([string]$registryReceipt.inputSha256, [string]$registryReceipt.outputSha256).Contains($registrySha) -or
+            (([string]::Equals([string]$existingWorkset.status, 'applied') -or
+                ([string]::Equals($existingNewSha, [string]$existingWorkset.apply.outputSha256) -and
+                    -not [string]::Equals([string]$existingWorkset.apply.inputSha256, [string]$existingWorkset.apply.outputSha256))) -and
+                -not [string]::Equals($registrySha, [string]$registryReceipt.outputSha256))) {
+            throw 'Existing applying or applied enemy registry output changed.'
+        }
+    }
+    # A main file without edits is at its output hash before the registry is written:
+    # the existing output exists only once every bound file is at its output hash.
+    $existingHasOutput = [string]::Equals($existingNewSha, [string]$existingWorkset.apply.outputSha256) -and
+        ($null -eq $existingRegistryBytes -or [string]::Equals((Get-Sha256Bytes $existingRegistryBytes), [string]$existingWorkset.apply.enemyRegistry.outputSha256))
     if ($existingWorkset.new.Contains('coverage')) {
         $proofOldBytes = Get-LocalizationGitBlobBytes -WorkingDirectory $repository -Object ($resolvedBaseOid + ':' + $existingWorkset.old.path) -HeartbeatAction $HeartbeatAction
         $proofNewBytes = [Convert]::FromBase64String($existingWorkset.new.coverageInputBase64)
         if (-not [string]::Equals((Get-Sha256Bytes $proofOldBytes), $existingWorkset.old.sha256) -or
             -not [string]::Equals((Get-Sha256Bytes $proofNewBytes), $existingWorkset.new.sha256)) { throw 'Localization coverage source snapshot hash mismatch.' }
-        $proofOld = Get-LuaLocalizationDocument -Bytes $proofOldBytes -SourceId $sourceIdentity -SyntaxCompilerForTest $SyntaxCompilerForTest -LuaJitPath $LuaJitPath -LuaJitReceiptPath $LuaJitReceiptPath -MoodNames $moodNames
-        $proofNew = Get-LuaLocalizationDocument -Bytes $proofNewBytes -SourceId $sourceIdentity -SyntaxCompilerForTest $SyntaxCompilerForTest -LuaJitPath $LuaJitPath -LuaJitReceiptPath $LuaJitReceiptPath -MoodNames $moodNames
-        $proofOutput = Get-LuaLocalizationDocument -Bytes $existingNewBytes -SourceId $sourceIdentity -SyntaxCompilerForTest $SyntaxCompilerForTest -LuaJitPath $LuaJitPath -LuaJitReceiptPath $LuaJitReceiptPath -MoodNames $moodNames
+        $proofOld = Get-LuaLocalizationDocument -Bytes $proofOldBytes -SourceId $sourceIdentity -SyntaxCompilerForTest $SyntaxCompilerForTest -LuaJitPath $LuaJitPath -LuaJitReceiptPath $LuaJitReceiptPath -MoodNames $moodNames -EnemyRegistryBytes $proofOldRegistryBytes
+        $proofNew = Get-LuaLocalizationDocument -Bytes $proofNewBytes -SourceId $sourceIdentity -SyntaxCompilerForTest $SyntaxCompilerForTest -LuaJitPath $LuaJitPath -LuaJitReceiptPath $LuaJitReceiptPath -MoodNames $moodNames -EnemyRegistryBytes $proofNewRegistryBytes
+        $proofOutput = Get-LuaLocalizationDocument -Bytes $existingNewBytes -SourceId $sourceIdentity -SyntaxCompilerForTest $SyntaxCompilerForTest -LuaJitPath $LuaJitPath -LuaJitReceiptPath $LuaJitReceiptPath -MoodNames $moodNames -EnemyRegistryBytes $existingRegistryBytes
         if ($failure = Get-ScanIntegrityFailure @($proofOld, $proofNew, $proofOutput)) { Write-Result $failure; return }
         Set-LocalizationExecutionPair $proofOld $proofNew $proofOldBytes $proofNewBytes $dynamicList $LuaJitPath $LuaJitReceiptPath -GameSourceRoot $GameSourceRoot
         Assert-LocalizationExecutionGeneratedWorkset $existingWorkset $proofOld $proofNew
         Assert-LocalizationSourceCoverage $existingWorkset.old.coverage $proofOld 'OLD' -DynamicList $dynamicList
         Assert-LocalizationSourceCoverage $existingWorkset.new.coverage $proofNew 'NEW' $proofOld -DynamicList $dynamicList
-        $hasOutput = [string]::Equals($existingNewSha, [string]$existingWorkset.apply.outputSha256)
+        $hasOutput = $existingHasOutput
         if ($hasOutput) {
             Assert-LocalizationExecutionOutput $proofOld $proofNew $proofOutput $existingNewBytes $dynamicList $LuaJitPath $LuaJitReceiptPath -GameSourceRoot $GameSourceRoot -Workset $existingWorkset
         }
@@ -425,8 +475,8 @@ if ($existingWorkset -and @('applying', 'applied').Contains([string]$existingWor
                 throw 'Repeated New reviewed terminology request or raw NEW evidence changed.'
             }
             $locator = $request.terminologyCorrection
-            $proofOld = Get-LuaLocalizationDocument -Bytes $proofOldBytes -SourceId $sourceIdentity -ReviewedLocator $locator -SyntaxCompilerForTest $SyntaxCompilerForTest -LuaJitPath $LuaJitPath -LuaJitReceiptPath $LuaJitReceiptPath -MoodNames $moodNames
-            $proofNew = Get-LuaLocalizationDocument -Bytes $proofNewBytes -SourceId $sourceIdentity -ReviewedLocator $locator -SyntaxCompilerForTest $SyntaxCompilerForTest -LuaJitPath $LuaJitPath -LuaJitReceiptPath $LuaJitReceiptPath -MoodNames $moodNames
+            $proofOld = Get-LuaLocalizationDocument -Bytes $proofOldBytes -SourceId $sourceIdentity -ReviewedLocator $locator -SyntaxCompilerForTest $SyntaxCompilerForTest -LuaJitPath $LuaJitPath -LuaJitReceiptPath $LuaJitReceiptPath -MoodNames $moodNames -EnemyRegistryBytes $proofOldRegistryBytes
+            $proofNew = Get-LuaLocalizationDocument -Bytes $proofNewBytes -SourceId $sourceIdentity -ReviewedLocator $locator -SyntaxCompilerForTest $SyntaxCompilerForTest -LuaJitPath $LuaJitPath -LuaJitReceiptPath $LuaJitReceiptPath -MoodNames $moodNames -EnemyRegistryBytes $proofNewRegistryBytes
             if ($failure = Get-ScanIntegrityFailure @($proofOld, $proofNew)) { Write-Result $failure; return }
             $termEdit = Get-ReviewedTerminologyEdit -Request $request -Workset $existingWorkset -OldDocument $proofOld -NewDocument $proofNew -NewBytes $proofNewBytes
         }
@@ -449,10 +499,13 @@ if ($existingWorkset -and @('applying', 'applied').Contains([string]$existingWor
     if ($existingWorkset.new.Contains('zhTwSidecar')) {
         $proofNew.units = @($proofNew.units | Where-Object { -not $_['conditionalZhTwSidecar'] })
     }
-    $outputCheck = if ([string]::Equals($existingNewSha, [string]$existingWorkset.apply.outputSha256)) { @{ OutputBytes = $existingNewBytes } } else { @{} }
+    $outputCheck = if ($existingHasOutput) { @{ OutputBytes = $existingNewBytes } } else { @{} }
+    if ($existingHasOutput -and $null -ne $existingRegistryBytes) {
+        $outputCheck.EnemyRegistryOutputBytes = $existingRegistryBytes
+    }
     try {
         $plan = Get-LocalizationWorksetApplyPlan -Workset $existingWorkset -Before $proofNew -OriginalBytes $proofNewBytes -TermEdit $termEdit `
-            -HeartbeatAction $HeartbeatAction -SyntaxCompilerForTest $SyntaxCompilerForTest -LuaJitPath $LuaJitPath -LuaJitReceiptPath $LuaJitReceiptPath
+            -HeartbeatAction $HeartbeatAction -SyntaxCompilerForTest $SyntaxCompilerForTest -LuaJitPath $LuaJitPath -LuaJitReceiptPath $LuaJitReceiptPath -EnemyRegistryBytes $proofNewRegistryBytes
     }
     catch {
         $reason = [string]$_.Exception.Data['luajitIntegrityReason']
@@ -489,6 +542,15 @@ $oldBytes = Get-LocalizationGitBlobBytes -WorkingDirectory $repository -Object (
 $newBytes = Read-FileBytesWithHeartbeat -Path $newPath
 $oldDocument = Get-LuaLocalizationDocument -Bytes $oldBytes -DisplayPath $oldPath -SourceId $sourceIdentity -HeartbeatAction $HeartbeatAction -SyntaxCompilerForTest $SyntaxCompilerForTest -LuaJitPath $LuaJitPath -LuaJitReceiptPath $LuaJitReceiptPath -MoodNames $moodNames
 $newDocument = Get-LuaLocalizationDocument -Bytes $newBytes -DisplayPath $newPath -SourceId $sourceIdentity -HeartbeatAction $HeartbeatAction -SyntaxCompilerForTest $SyntaxCompilerForTest -LuaJitPath $LuaJitPath -LuaJitReceiptPath $LuaJitReceiptPath -MoodNames $moodNames
+# A proven Another Scoreboard enemy loop reads its units from the sideloaded registry file.
+$oldRegistryBytes = Get-OldEnemyRegistryBytes $oldDocument
+if ($null -ne $oldRegistryBytes) {
+    $oldDocument = Get-LuaLocalizationDocument -Bytes $oldBytes -DisplayPath $oldPath -SourceId $sourceIdentity -HeartbeatAction $HeartbeatAction -SyntaxCompilerForTest $SyntaxCompilerForTest -LuaJitPath $LuaJitPath -LuaJitReceiptPath $LuaJitReceiptPath -MoodNames $moodNames -EnemyRegistryBytes $oldRegistryBytes
+}
+$newRegistry = Get-StagedEnemyRegistryBytes $newDocument
+if ($null -ne $newRegistry) {
+    $newDocument = Get-LuaLocalizationDocument -Bytes $newBytes -DisplayPath $newPath -SourceId $sourceIdentity -HeartbeatAction $HeartbeatAction -SyntaxCompilerForTest $SyntaxCompilerForTest -LuaJitPath $LuaJitPath -LuaJitReceiptPath $LuaJitReceiptPath -MoodNames $moodNames -EnemyRegistryBytes $newRegistry.bytes
+}
 if ($failure = Get-ScanIntegrityFailure @($oldDocument, $newDocument)) { Write-Result $failure; return }
 
 if (@($oldDocument.units).Count -eq 0 -and @($newDocument.units).Count -eq 0 -and
@@ -584,7 +646,11 @@ foreach ($newUnit in @($newDocument.units)) {
 foreach ($oldUnit in @($oldDocument.units)) {
     if (-not $newById.ContainsKey([string]$oldUnit.unitId)) {
         $record = New-UnitRecord -OldUnit $oldUnit -NewUnit $null
-        if ($newKeyPaths.Contains($oldUnit.containerPath + '.' + $oldUnit.key)) {
+        if ($oldUnit.Contains('sideloadPath')) {
+            # A removed enemy registry entry is never an accepted deletion.
+            $record.changeType = 'blocked'; $record.action = 'BLOCKED'; $record.blockedReason = 'enemy_registry_unit_removed'
+        }
+        elseif ($newKeyPaths.Contains($oldUnit.containerPath + '.' + $oldUnit.key)) {
             $record.changeType = 'blocked'; $record.action = 'BLOCKED'; $record.blockedReason = 'localization_key_no_longer_unit'
         }
         $records.Add($record)
@@ -649,6 +715,19 @@ $workset = [ordered]@{
     units = @($records)
 }
 if ($null -ne $sidecarEvidence) { $workset.new.zhTwSidecar = $sidecarEvidence }
+if ($null -ne $oldRegistryBytes -and $oldDocument.Contains('enemyRegistry') -and $null -ne $oldDocument.enemyRegistry.sha256) {
+    $workset.old.enemyRegistry = [ordered]@{
+        path = $normalizedModPath + '/' + $oldDocument.enemyRegistry.relativePath
+        sha256 = $oldDocument.enemyRegistry.sha256; size = $oldDocument.enemyRegistry.size
+    }
+}
+if ($null -ne $newRegistry -and $newDocument.Contains('enemyRegistry') -and $null -ne $newDocument.enemyRegistry.sha256) {
+    $workset.new.enemyRegistry = [ordered]@{
+        path = $newRegistry.path; sha256 = $newDocument.enemyRegistry.sha256; size = $newDocument.enemyRegistry.size
+        bom = $newDocument.enemyRegistry.bom; newline = $newDocument.enemyRegistry.newline
+        coverageInputBase64 = [Convert]::ToBase64String($newRegistry.bytes)
+    }
+}
 # Add evidence within the existing immutable OLD/NEW contract; retain legacy contracts.
 if ($null -ne $newCoverage) {
     $workset.old.coverage = $oldCoverage

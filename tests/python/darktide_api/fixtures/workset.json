@@ -6,8 +6,8 @@
   "baseOid": "16129b1000000000000000000000000000000000",
   "sourceId": "testmod",
   "modRelativePath": "mods/TestMod",
-  "old": {"path": "mods/TestMod/test_localization.lua", "sha256": "old", "size": 20, "bom": false, "newline": "lf"},
-  "new": {"root": "synthetic-staging", "path": "synthetic-staging/test_localization.lua", "sha256": "new", "size": 20, "bom": false, "newline": "lf"},
+  "old": {"path": "mods/TestMod/test_localization.lua", "sha256": "old", "size": 20, "bom": false, "newline": "lf", "coverage": {"version": 2}},
+  "new": {"root": "synthetic-staging", "path": "synthetic-staging/test_localization.lua", "sha256": "new", "size": 20, "bom": false, "newline": "lf", "coverage": {"version": 2}, "coverageInputBase64": "", "zhTwSurvival": []},
   "counts": {"source_changed_translation_unchanged": 1},
   "units": [{
     "unitId": "testmod :: $ :: demo :: 1",
