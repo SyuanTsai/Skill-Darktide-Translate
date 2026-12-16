@@ -4205,6 +4205,71 @@ function Update-ActiveSharedCoordinationHeartbeat { param([switch] $Force) }
         $stopwatch.Elapsed.TotalSeconds | Should -BeLessThan $wallClockLimitSeconds
     }
 
+    # Scenario: A refactor swaps the hashed prefix lookup for a scan of the index; probe counters still report 3N.
+    # Purpose: Pin the per-component prefix membership test to an O(1) hashed lookup, independent of counters and timing.
+    It 'UnitT206b_LooksUpArchivePrefixesByHashWithoutEnumeratingTheIndex' {
+        $archivePath = Join-Path (Split-Path -Parent $runnerPath) 'DesktopArchive.ps1'
+        $tokens = $null
+        $parseErrors = $null
+        $archiveAst = [Management.Automation.Language.Parser]::ParseFile($archivePath, [ref]$tokens, [ref]$parseErrors)
+        @($parseErrors).Count | Should -Be 0
+        $manifestAst = $archiveAst.Find({
+            param($node)
+            $node -is [Management.Automation.Language.FunctionDefinitionAst] -and $node.Name -eq 'Assert-DesktopArchiveManifest'
+        }, $true)
+        $manifestAst | Should -Not -BeNullOrEmpty
+
+        # The prefix index is the pair of hashed dictionaries keyed by normalized prefix.
+        $indexNames = @('names', 'directories')
+        foreach ($indexName in $indexNames) {
+            $manifestAst.Extent.Text | Should -Match ('\${0}\s*=\s*\[Collections\.Generic\.Dictionary\[string,\w+\]\]::new\(\[StringComparer\]::OrdinalIgnoreCase\)' -f $indexName)
+        }
+        $componentLoops = @($manifestAst.FindAll({
+            param($node)
+            $node -is [Management.Automation.Language.ForStatementAst] -and $node.Condition.Extent.Text -match '\$parts\.Length'
+        }, $true))
+        $componentLoops.Count | Should -Be 1
+        $componentLoop = $componentLoops[0].Body
+
+        # (a) The membership test is a hashed lookup on the index: the loop branches on $names.ContainsKey($key).
+        $membershipTests = @($componentLoop.FindAll({
+            param($node)
+            if ($node -isnot [Management.Automation.Language.IfStatementAst]) { return $false }
+            $condition = $node.Clauses[0].Item1
+            $expression = if ($condition -is [Management.Automation.Language.PipelineAst] -and $condition.PipelineElements.Count -eq 1 -and
+                $condition.PipelineElements[0] -is [Management.Automation.Language.CommandExpressionAst]) {
+                $condition.PipelineElements[0].Expression
+            }
+            $expression -is [Management.Automation.Language.InvokeMemberExpressionAst] -and
+                $expression.Expression -is [Management.Automation.Language.VariableExpressionAst] -and
+                $expression.Expression.VariablePath.UserPath -eq 'names' -and
+                $expression.Member.Value -in @('ContainsKey', 'TryGetValue') -and
+                $expression.Arguments.Count -ge 1 -and $expression.Arguments[0].Extent.Text -eq '$key'
+        }, $true))
+        $membershipTests.Count | Should -Be 1 -Because 'the per-component prefix membership test must be $names.ContainsKey($key) or TryGetValue'
+
+        # (b) Inside the loop, every use of an index variable must be an O(1) keyed operation. This rejects .Keys, .Values,
+        # .GetEnumerator(), foreach over the index, pipelines, Where-Object/ForEach-Object, -in/-contains, and aliasing.
+        $allowedMembers = @('ContainsKey', 'TryGetValue', 'Add', 'Remove')
+        $indexUses = @($componentLoop.FindAll({
+            param($node)
+            $node -is [Management.Automation.Language.VariableExpressionAst] -and $node.VariablePath.UserPath -in $indexNames
+        }, $true))
+        $indexUses.Count | Should -BeGreaterThan 0
+        foreach ($use in $indexUses) {
+            $parent = $use.Parent
+            $isKeyedCall = $parent -is [Management.Automation.Language.InvokeMemberExpressionAst] -and
+                [object]::ReferenceEquals($parent.Expression, $use) -and -not $parent.Static -and
+                $parent.Member -is [Management.Automation.Language.StringConstantExpressionAst] -and
+                $parent.Member.Value -in $allowedMembers
+            $isIndexer = $parent -is [Management.Automation.Language.IndexExpressionAst] -and
+                [object]::ReferenceEquals($parent.Target, $use)
+            ($isKeyedCall -or $isIndexer) |
+                Should -BeTrue -Because "prefix-index use '$($parent.Extent.Text)' must be a keyed O(1) operation, not an enumeration"
+        }
+        $componentLoop.Extent.Text | Should -Not -Match '(?i)\.(Keys|Values|GetEnumerator)\b|Where-Object|ForEach-Object|-(?:[ci])?(?:not)?(?:in|contains)\b'
+    }
+
     # Scenario: Evidence generation has been consolidated into the bounded batch implementation.
     # Purpose: Prevent a second unused Git evidence implementation from drifting away from the audited path.
     It 'UnitT207_UsesOnlyTheBoundedGitEvidenceImplementation' {
