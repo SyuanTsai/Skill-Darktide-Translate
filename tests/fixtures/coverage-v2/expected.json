@@ -1,0 +1,13 @@
+{
+  "schemaVersion": 1,
+  "purpose": "SYP-738 cross-runtime fixtures: Assert-LocalizationWorksetCoverageV2 (PowerShell) and require_coverage_v2 (Python) must give these results.",
+  "cases": {
+    "v2.json": "accept",
+    "legacy-no-coverage.json": "refuse",
+    "version-1.json": "refuse",
+    "missing-coverage-input-base64.json": "refuse",
+    "missing-zhtw-survival.json": "refuse",
+    "version-string.json": "refuse",
+    "version-float.json": "refuse"
+  }
+}

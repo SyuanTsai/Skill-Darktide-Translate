@@ -1784,6 +1784,12 @@ function Assert-LocalizationWorksetApplyPlan {
     }
 }
 
+# Only the JSON integer 2 counts (not true, 2.0 or "2"), matching require_coverage_v2 in the Python adapter.
+function Test-LocalizationCoverageVersionTwo {
+    param([AllowNull()] $Value)
+    ($Value -is [int] -or $Value -is [long]) -and $Value -eq 2
+}
+
 # SYP-738: worksets without document-proof v2 coverage are refused, not labelled; they must be regenerated.
 function Assert-LocalizationWorksetCoverageV2 {
     param([Collections.IDictionary] $Workset)
@@ -1791,7 +1797,8 @@ function Assert-LocalizationWorksetCoverageV2 {
     $new = $Workset['new']
     if ($old -isnot [Collections.IDictionary] -or $new -isnot [Collections.IDictionary] -or
         $old['coverage'] -isnot [Collections.IDictionary] -or $new['coverage'] -isnot [Collections.IDictionary] -or
-        $old.coverage['version'] -ne 2 -or $new.coverage['version'] -ne 2 -or
+        -not (Test-LocalizationCoverageVersionTwo $old.coverage['version']) -or
+        -not (Test-LocalizationCoverageVersionTwo $new.coverage['version']) -or
         $new['coverageInputBase64'] -isnot [string] -or $new['zhTwSurvival'] -isnot [array]) {
         throw 'Legacy localization coverage: regenerate the workset for document proof v2. Worksets without coverage version 2 (legacy-no-document-proof) are no longer accepted.'
     }
