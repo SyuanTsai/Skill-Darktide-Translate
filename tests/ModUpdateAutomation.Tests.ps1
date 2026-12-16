@@ -2464,6 +2464,7 @@ function Assert-ContainedPath { param($Candidate, $Root, $Label) [IO.Path]::GetF
 function Read-FileBytesWithHeartbeat { param($Path) [IO.File]::ReadAllBytes($Path) }
 function Get-FileSha256 { param($Path) Get-Sha256Bytes -Bytes ([IO.File]::ReadAllBytes($Path)) }
 function Update-ActiveReservationHeartbeat { param([switch] $Force) }
+function Update-ActiveSharedCoordinationHeartbeat { param([switch] $Force) }
 function Write-ByteFile { throw 'Artifacts must not be frozen in this harness.' }
 function New-LocalizationWorksetFileRecord { throw 'reached localization records after a v2 Apply result' }
 '@
