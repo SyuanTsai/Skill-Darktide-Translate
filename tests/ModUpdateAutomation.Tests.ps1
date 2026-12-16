@@ -1782,6 +1782,7 @@ printf '%s' "$S8_TEST_GH_JSON"
         }
         $coordinationStub = @'
 function Update-ActiveReservationHeartbeat {}
+function Write-PortableObservation { param($Event, $Detail) }
 function Start-SharedCoordinationAcquisitionAttempt {
     param($RepositoryRoot, $ResourceKey, $RunId, $ReceiptRoot)
     [ordered]@{ path = 'attempt.json'; attemptToken = ('1' * 32); resourceKey = $ResourceKey; runId = $RunId }
@@ -4908,11 +4909,17 @@ function Update-ActiveSharedCoordinationHeartbeat { param([switch] $Force) }
         $LASTEXITCODE | Should -Be 0
         & git -C $fixtureRepo commit --quiet -m 'fixture source metadata'
         $LASTEXITCODE | Should -Be 0
-        $claimWallClock = [Diagnostics.Stopwatch]::StartNew()
-        $claim = & $runnerPath claim -RepositoryRoot $fixtureRepo -ArchivePath $archivePath -ModDirectory 'ExampleMod' `
-            -SourceRequestPath $manualSourceRequestPath -SkillSourcePinPath $script:skillSourcePinPath -BaseRef HEAD -WorktreeParent $TestDrive `
-            -PassThru
-        $claimWallClock.Stop()
+        # Observation-only sink: production leaves it undefined (no-op); here it records the claim's stage window and waits.
+        $global:DarktideObservationSink = [Collections.Generic.List[object]]::new()
+        try {
+            $claimWallClock = [Diagnostics.Stopwatch]::StartNew()
+            $claim = & $runnerPath claim -RepositoryRoot $fixtureRepo -ArchivePath $archivePath -ModDirectory 'ExampleMod' `
+                -SourceRequestPath $manualSourceRequestPath -SkillSourcePinPath $script:skillSourcePinPath -BaseRef HEAD -WorktreeParent $TestDrive `
+                -PassThru
+            $claimWallClock.Stop()
+            $claimObservations = @($global:DarktideObservationSink)
+        }
+        finally { Remove-Variable -Name DarktideObservationSink -Scope Global -ErrorAction SilentlyContinue }
         $claim.result | Should -Be 'passed'
         $claim.status | Should -Be 'worktree-ready'
         $claim.stageTimings.stabilityObservationMilliseconds | Should -BeGreaterOrEqual 9000
@@ -4921,8 +4928,24 @@ function Update-ActiveSharedCoordinationHeartbeat { param([switch] $Force) }
             ([int64]$claim.stageTimings.stabilityObservationMilliseconds + [int64]$claim.stageTimings.coordinationWaitMilliseconds)
         ([int64]$claim.stageTimings.activeMilliseconds + [int64]$claim.stageTimings.waitingMilliseconds) |
             Should -Be ([int64]$claim.stageTimings.wallClockMilliseconds)
+        # Deterministic form of the wall-clock bound below: the claim stage window opens before and closes after every wait,
+        # so no wait escapes the reported wallClockMilliseconds, and the uncontended claim takes no lock wait or retry.
+        $claimEvents = @($claimObservations | ForEach-Object { '{0}:{1}' -f $_.event, $_.detail })
+        @($claimEvents | Where-Object { $_ -like 'stage-*' }) | Should -Be @('stage-start:claim', 'stage-end:claim')
+        $claimWindowStart = [Array]::IndexOf($claimEvents, 'stage-start:claim')
+        $claimWindowEnd = [Array]::IndexOf($claimEvents, 'stage-end:claim')
+        $claimLockWaits = @($claimEvents | Where-Object { $_ -like 'lock-wait:*' })
+        $claimLockWaits.Count | Should -Be 0 -Because "an uncontended claim must not wait on or retry a lock (observed: $($claimLockWaits -join ', '))"
+        @($claimEvents | Where-Object { $_ -eq 'stability-wait:claim' }).Count | Should -Be 10
+        for ($index = 0; $index -lt $claimEvents.Count; $index++) {
+            if ($claimEvents[$index] -like 'stage-*') { continue }
+            ($index -gt $claimWindowStart -and $index -lt $claimWindowEnd) |
+                Should -BeTrue -Because "wait '$($claimEvents[$index])' must fall inside the measured claim stage window"
+        }
+        # CI keeps the original 5000 ms fidelity bound; local hosts (slow AV/startup outside the stage window) keep only a hang detector.
+        $claimWallClockToleranceMilliseconds = if (Test-StrictContinuousIntegration) { 5000 } else { 60000 }
         [Math]::Abs([int64]$claimWallClock.ElapsedMilliseconds - [int64]$claim.stageTimings.wallClockMilliseconds) |
-            Should -BeLessThan 5000
+            Should -BeLessThan $claimWallClockToleranceMilliseconds
         $statePath = $claim.statePath
         $claimStateAfterExit = Get-Content -LiteralPath $statePath -Raw | ConvertFrom-Json
         $claimOwner = Get-Content -LiteralPath $claimStateAfterExit.modLockPath -Raw | ConvertFrom-Json

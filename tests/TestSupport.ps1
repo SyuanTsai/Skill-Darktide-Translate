@@ -46,6 +46,110 @@ function New-TestHardLink {
     New-Item -ItemType HardLink -Path $Path -Target $Target
 }
 
+function Test-StrictContinuousIntegration {
+    [CmdletBinding()]
+    [OutputType([bool])]
+    param()
+
+    # Strict string match only: an unset, empty, or other value (for example '1') is treated as local.
+    $env:GITHUB_ACTIONS -ceq 'true' -or $env:CI -ceq 'true'
+}
+
+function New-TestRepositoryScratchRoot {
+    [CmdletBinding()]
+    param([Parameter(Mandatory)][string] $RepositoryRoot)
+
+    # Repo-local scratch space for fixtures that must not live under $env:TEMP (TestDrive is under
+    # $env:TEMP on Windows, where some hosts silently drop writes through junctions).
+    $scratchParent = Join-Path ([IO.Path]::GetFullPath($RepositoryRoot)) '.test-tmp'
+    $scratchRoot = Join-Path $scratchParent ([guid]::NewGuid().ToString('N'))
+    New-Item -ItemType Directory -Path $scratchRoot -Force | Out-Null
+    $scratchRoot
+}
+
+function New-VerifiedTestJunction {
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory)][string] $Path,
+        [Parameter(Mandatory)][string] $Target
+    )
+
+    $linkFull = [IO.Path]::GetFullPath($Path)
+    $targetFull = [IO.Path]::GetFullPath($Target)
+    $precondition = "Test precondition failed: junction could not be created under $(Split-Path -Parent $linkFull) (link '$linkFull' -> '$targetFull')"
+    try { $null = New-TestReparsePoint -Path $linkFull -Target $targetFull -ErrorAction Stop }
+    catch { throw "${precondition}: $($_.Exception.Message)" }
+
+    $item = Get-Item -LiteralPath $linkFull -Force -ErrorAction SilentlyContinue
+    $expectedLinkType = if ([OperatingSystem]::IsWindows()) { 'Junction' } else { 'SymbolicLink' }
+    if ($null -eq $item -or [string]$item.LinkType -cne $expectedLinkType) {
+        throw "${precondition}: expected a $expectedLinkType, found '$(if ($null -eq $item) { 'nothing' } else { [string]$item.LinkType })'."
+    }
+    $separators = [char[]]@([IO.Path]::DirectorySeparatorChar, [IO.Path]::AltDirectorySeparatorChar)
+    $comparison = if ([OperatingSystem]::IsWindows()) { [StringComparison]::OrdinalIgnoreCase } else { [StringComparison]::Ordinal }
+    $actualTarget = [IO.Path]::GetFullPath([string]$item.LinkTarget).TrimEnd($separators)
+    if (-not $actualTarget.Equals($targetFull.TrimEnd($separators), $comparison)) {
+        throw "${precondition}: it points at '$actualTarget'."
+    }
+
+    # A link that exists but does not carry writes to its target does not provide the fixture either. Some Windows
+    # hosts accept file writes through a junction under $env:TEMP yet silently drop directory creation, so probe both.
+    $probeLeaf = '.junction-probe-' + [guid]::NewGuid().ToString('N')
+    $probeDirectoryThroughLink = Join-Path $linkFull $probeLeaf
+    $probeDirectoryAtTarget = Join-Path $targetFull $probeLeaf
+    $probeFileLeaf = 'probe.txt'
+    try {
+        try {
+            [void][IO.Directory]::CreateDirectory($probeDirectoryThroughLink)
+            [IO.File]::WriteAllText((Join-Path $probeDirectoryThroughLink $probeFileLeaf), $probeLeaf)
+        }
+        catch { throw "${precondition}: writing through it failed: $($_.Exception.Message)" }
+        $probeFileAtTarget = Join-Path $probeDirectoryAtTarget $probeFileLeaf
+        if (-not ([IO.File]::Exists($probeFileAtTarget) -and [IO.File]::ReadAllText($probeFileAtTarget) -ceq $probeLeaf)) {
+            throw "${precondition}: a directory and file written through it did not reach the target."
+        }
+    }
+    finally {
+        if ([IO.File]::Exists((Join-Path $probeDirectoryAtTarget $probeFileLeaf))) { [IO.File]::Delete((Join-Path $probeDirectoryAtTarget $probeFileLeaf)) }
+        if ([IO.Directory]::Exists($probeDirectoryAtTarget)) { [IO.Directory]::Delete($probeDirectoryAtTarget, $false) }
+    }
+    $item
+}
+
+function Remove-TestJunction {
+    [CmdletBinding()]
+    param([Parameter(Mandatory)][string] $Path)
+
+    $linkFull = [IO.Path]::GetFullPath($Path)
+    $item = Get-Item -LiteralPath $linkFull -Force -ErrorAction SilentlyContinue
+    # Nothing to unlink when the fixture never became a link; the scratch-root removal handles plain directories.
+    if ($null -eq $item -or [string]::IsNullOrWhiteSpace([string]$item.LinkType)) { return }
+    # Remove only the link entry itself; never recurse through it into the target.
+    if ([OperatingSystem]::IsWindows()) { [IO.Directory]::Delete($linkFull, $false) }
+    else { [IO.File]::Delete($linkFull) }
+    if ($null -ne (Get-Item -LiteralPath $linkFull -Force -ErrorAction SilentlyContinue)) {
+        throw "Junction '$linkFull' still exists after removal."
+    }
+}
+
+function Remove-TestRepositoryScratchRoot {
+    [CmdletBinding()]
+    param([Parameter(Mandatory)][string] $Path)
+
+    $rootFull = [IO.Path]::GetFullPath($Path)
+    if (-not (Test-Path -LiteralPath $rootFull)) { return }
+    if ((Split-Path -Leaf (Split-Path -Parent $rootFull)) -cne '.test-tmp') {
+        throw "Refusing to remove '$rootFull': it is not a .test-tmp scratch root."
+    }
+    $links = @(Get-ChildItem -LiteralPath $rootFull -Recurse -Force | Where-Object { -not [string]::IsNullOrWhiteSpace([string]$_.LinkType) })
+    if ($links.Count -gt 0) {
+        throw "Refusing to recursively remove '$rootFull' while it still contains links: $($links.FullName -join ', ')"
+    }
+    Remove-Item -LiteralPath $rootFull -Recurse -Force
+    $parent = Split-Path -Parent $rootFull
+    if (@(Get-ChildItem -LiteralPath $parent -Force).Count -eq 0) { Remove-Item -LiteralPath $parent -Force }
+}
+
 function Resolve-TestPhysicalPath {
     [CmdletBinding()]
     param([Parameter(Mandatory)][string] $Path)
