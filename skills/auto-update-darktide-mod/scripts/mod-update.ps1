@@ -1712,6 +1712,7 @@ function Start-Stage {
     }
     $script:lastFailedStageName = $null
     $script:activeStageContext = $context
+    Write-PortableObservation -Event 'stage-start' -Detail $Name
     $context
 }
 
@@ -1728,6 +1729,7 @@ function Add-StageWait {
 function Get-StageTimingBreakdown {
     param([Parameter(Mandatory)][Collections.IDictionary] $Context)
     $wallClockMilliseconds = [int64](& $Context.monotonicClock) - [int64]$Context.startedMonotonicMilliseconds
+    Write-PortableObservation -Event 'stage-end' -Detail ([string]$Context.name)
     if ($wallClockMilliseconds -lt 0) { throw 'Stage monotonic clock moved backwards.' }
     $stabilityObservationMilliseconds = [int64]$Context.stabilityObservationMilliseconds
     $coordinationWaitMilliseconds = [int64]$Context.coordinationWaitMilliseconds
@@ -3471,6 +3473,7 @@ function Invoke-Claim {
         $stabilityStartedMilliseconds = [int64](& $claimStage.monotonicClock)
         try {
             for ($second = 0; $second -lt 10; $second++) {
+                Write-PortableObservation -Event 'stability-wait' -Detail 'claim'
                 [Threading.Thread]::Sleep(1000)
                 Update-ActiveReservationHeartbeat
             }
