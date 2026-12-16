@@ -774,6 +774,7 @@ function Enter-SharedCoordinationLease {
         }
         if ($waitForOwner) {
             if ($waitStartedMilliseconds -lt 0) { $waitStartedMilliseconds = [Environment]::TickCount64 }
+            Write-PortableObservation -Event 'lock-wait' -Detail "coordination:$ResourceKey"
             [Threading.Thread]::Sleep(250)
             if ($WaitHeartbeatAction) { $null = & $WaitHeartbeatAction }
         }

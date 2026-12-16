@@ -306,6 +306,20 @@ function Test-PortablePhysicalIdentity {
     $fullA.Equals($fullB, (Get-PortablePathComparison -Paths @($fullA, $fullB)))
 }
 
+function Write-PortableObservation {
+    # Observation-only test seam. Production never defines the global sink, so this is a no-op; a test may
+    # install a growable list to count events such as lock waits. It never changes control flow or results.
+    param(
+        [Parameter(Mandatory)][ValidateSet('stage-start', 'stage-end', 'stability-wait', 'lock-wait')][string] $Event,
+        [AllowEmptyString()][string] $Detail = ''
+    )
+
+    $sink = Get-Variable -Name DarktideObservationSink -Scope Global -ValueOnly -ErrorAction SilentlyContinue
+    if ($sink -is [Collections.IList] -and -not $sink.IsFixedSize -and -not $sink.IsReadOnly) {
+        $null = $sink.Add([pscustomobject][ordered]@{ event = $Event; detail = $Detail })
+    }
+}
+
 function Get-PortableLockPrimitive {
     [OutputType([string])]
     param()
@@ -346,6 +360,7 @@ function Enter-PortableFileLock {
             if ($stopwatch.ElapsedMilliseconds -ge $TimeoutMilliseconds) {
                 throw [TimeoutException]::new("Unable to acquire the $Label lock within $TimeoutMilliseconds milliseconds.", $_.Exception)
             }
+            Write-PortableObservation -Event 'lock-wait' -Detail $Label
             [Threading.Thread]::Sleep(50)
         }
     }
@@ -549,5 +564,5 @@ function Publish-PortableLeaseFile {
 }
 
 Export-ModuleMember -Function Get-PortablePathComparison, Get-PortableOrdinalPathSet, Get-PortablePathSetContract, Resolve-PortableContainedPath, Test-PortableReparseItem,
-    Test-PortablePhysicalIdentity, Resolve-PortableTrustedRoot, Enter-PortableFileLock, Get-PortableLockPrimitive,
+    Test-PortablePhysicalIdentity, Resolve-PortableTrustedRoot, Enter-PortableFileLock, Get-PortableLockPrimitive, Write-PortableObservation,
     Get-PortablePlatformName, Get-PortableLeaseFileState, Get-PortableTransactionResidue, Publish-PortableLeaseFile

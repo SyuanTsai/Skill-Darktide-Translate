@@ -1,0 +1,4 @@
+# SPDX-FileCopyrightText: 2026 SyuanTsai
+# SPDX-License-Identifier: Apache-2.0
+# Repo-local test scratch roots (fixtures that must not live under $TEMP).
+.test-tmp/
