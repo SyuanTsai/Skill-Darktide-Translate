@@ -4160,13 +4160,49 @@ function Update-ActiveSharedCoordinationHeartbeat { param([switch] $Force) }
     # Scenario: An untrusted ZIP reaches the documented high-entry boundary without any file/ancestor collision.
     # Purpose: Keep collision validation proportional to path depth instead of comparing every entry with every other entry.
     It 'UnitT206_IndexesArchiveAncestorPrefixesInLinearSpace' {
-        . (Join-Path (Split-Path -Parent $runnerPath) 'DesktopArchive.ps1')
-        $entries = @(for ($index = 0; $index -lt 5000; $index++) {
-            @{path="ExampleMod/dir-$index/file.lua"; directory=$false; externalAttributes=0; size=0; compressedSize=0}
-        })
-        $stopwatch = [Diagnostics.Stopwatch]::StartNew()
-        Assert-DesktopArchiveManifest $entries
-        $stopwatch.Elapsed.TotalSeconds | Should -BeLessThan 3
+        $scriptRoot = Split-Path -Parent $runnerPath
+        Import-Module (Join-Path $scriptRoot 'PathSafety.psm1') -Force
+        . (Join-Path $scriptRoot 'DesktopArchive.ps1')
+        function New-UnitT206Entries([int] $Count) {
+            @(for ($index = 0; $index -lt $Count; $index++) {
+                @{path="ExampleMod/dir-$index/file.lua"; directory=$false; externalAttributes=0; size=0; compressedSize=0}
+            })
+        }
+        # Observation-only sink: production leaves it undefined (no-op); here it records the prefix-index work counters.
+        $global:DarktideObservationSink = [Collections.Generic.List[object]]::new()
+        try {
+            Assert-DesktopArchiveManifest (New-UnitT206Entries 2500)
+            $stopwatch = [Diagnostics.Stopwatch]::StartNew()
+            Assert-DesktopArchiveManifest (New-UnitT206Entries 5000)
+            $stopwatch.Stop()
+            $indexObservations = @($global:DarktideObservationSink | Where-Object event -eq 'archive-prefix-index')
+        }
+        finally { Remove-Variable -Name DarktideObservationSink -Scope Global -ErrorAction SilentlyContinue }
+
+        # Deterministic form of the linear bound: every entry has depth 3, so the indexer must consult the prefix index
+        # exactly once per path component (3N probes) and hold exactly the N+N+1 distinct prefixes. Doubling N must
+        # exactly double both counts; a quadratic indexer (rescanning earlier entries or prefixes) cannot satisfy this.
+        $indexObservations.Count | Should -Be 2
+        $counters = foreach ($observation in $indexObservations) {
+            $fields = @{}
+            foreach ($pair in $observation.detail.Split(';')) {
+                $name, $value = $pair.Split('=', 2)
+                $fields[$name] = [int64]$value
+            }
+            $fields
+        }
+        foreach ($counter in $counters) {
+            $counter.probes | Should -Be (3 * $counter.entries) -Because 'each path component costs one prefix-index probe'
+            $counter.prefixes | Should -Be (2 * $counter.entries + 1) -Because 'the index holds only the distinct prefixes'
+        }
+        $counters[0].entries | Should -Be 2500
+        $counters[1].entries | Should -Be 5000
+        $counters[1].probes | Should -Be (2 * $counters[0].probes) -Because 'prefix-index work must grow linearly with entries'
+        $counters[1].prefixes | Should -Be (2 * $counters[0].prefixes - 1) -Because 'prefix-index space must grow linearly with entries'
+
+        # CI keeps the original 3 s bound; local hosts under full-suite load keep only a hang detector.
+        $wallClockLimitSeconds = if (Test-StrictContinuousIntegration) { 3 } else { 60 }
+        $stopwatch.Elapsed.TotalSeconds | Should -BeLessThan $wallClockLimitSeconds
     }
 
     # Scenario: Evidence generation has been consolidated into the bounded batch implementation.

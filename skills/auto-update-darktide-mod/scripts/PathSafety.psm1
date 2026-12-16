@@ -308,9 +308,10 @@ function Test-PortablePhysicalIdentity {
 
 function Write-PortableObservation {
     # Observation-only test seam. Production never defines the global sink, so this is a no-op; a test may
-    # install a growable list to count events such as lock waits. It never changes control flow or results.
+    # install a growable list to count events such as lock waits or archive prefix-index work. It never changes
+    # control flow or results.
     param(
-        [Parameter(Mandatory)][ValidateSet('stage-start', 'stage-end', 'stability-wait', 'lock-wait')][string] $Event,
+        [Parameter(Mandatory)][ValidateSet('stage-start', 'stage-end', 'stability-wait', 'lock-wait', 'archive-prefix-index')][string] $Event,
         [AllowEmptyString()][string] $Detail = ''
     )
 
