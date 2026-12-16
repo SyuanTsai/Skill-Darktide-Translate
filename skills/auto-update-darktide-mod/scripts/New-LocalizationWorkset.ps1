@@ -89,6 +89,7 @@ function Write-Result {
     $reason = $Value['reason']
     if ($reason -and $reason.StartsWith('integrity_receipt_', [StringComparison]::Ordinal)) {
         $Value.luajitIntegrity = 'blocked (receipt verification failed)'
+        $Value.luajitProvenance = 'NOT VERIFIED (no independent build witness)'
     }
     else {
         foreach ($field in $luaJitInstallIntegrity.evidence.Keys) { $Value[$field] = $luaJitInstallIntegrity.evidence[$field] }

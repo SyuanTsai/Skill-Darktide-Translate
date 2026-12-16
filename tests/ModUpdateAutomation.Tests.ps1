@@ -5278,6 +5278,7 @@ function Update-ActiveSharedCoordinationHeartbeat { param([switch] $Force) }
         $validation = & $runnerPath validate -RepositoryRoot $fixtureRepo -StatePath $statePath -PassThru
         $validation.result | Should -Be 'passed'
         $validation.luajitIntegrity | Should -BeExactly 'none (no receipt supplied)'
+        $validation.luajitProvenance | Should -BeExactly 'NOT VERIFIED (no independent build witness)'
 
         $state = Get-Content -LiteralPath $statePath -Raw | ConvertFrom-TestJson -AsHashtable
         $state.candidateGate.status | Should -Be 'passed'
@@ -5388,23 +5389,27 @@ function Update-ActiveSharedCoordinationHeartbeat { param([switch] $Force) }
         $report.checks['localization-byte-boundary'].result | Should -BeExactly 'rejected'
         $rejected[0].luajitIntegrity | Should -BeExactly 'blocked (receipt verification failed)'
         $rejected[0].luajitIntegrityReason | Should -BeExactly 'integrity_receipt_invalid_json'
+        $rejected[0].luajitProvenance | Should -BeExactly 'NOT VERIFIED (no independent build witness)'
         $rejected[0].Contains('luajitReceiptSha256Prefix') | Should -BeFalse
 
         $missingCompilerReceipt = Join-Path $TestDrive 'missing-luajit-install-receipt.json'
         $phaseMarker = 'not evaluated (phase does not run LuaJIT)'
         $security = & $validatorPath -StatePath $statePath -LuaJitReceiptPath $missingCompilerReceipt -SecurityPayloadOnly -CheckOnly -PassThru
         $security.luajitIntegrity | Should -BeExactly $phaseMarker
+        $security.luajitProvenance | Should -BeExactly 'NOT VERIFIED (no independent build witness)'
         $completion = [Collections.Generic.List[object]]::new()
         { & $validatorPath -StatePath $statePath -LuaJitReceiptPath $missingCompilerReceipt -ReviewCompletion -CheckOnly -PassThru |
             ForEach-Object { $completion.Add($_) } } | Should -Throw '*Review completion validation rejected*'
         $completion.Count | Should -Be 1
         $completion[0].luajitIntegrity | Should -BeExactly $phaseMarker
+        $completion[0].luajitProvenance | Should -BeExactly 'NOT VERIFIED (no independent build witness)'
         { & $validatorPath -StatePath $statePath -LuaJitReceiptPath $missingCompilerReceipt -PassThru } |
             Should -Throw '*integrity_receipt_unreadable*'
         (Get-Content -LiteralPath $statePath -Raw | ConvertFrom-Json).candidateGate.status | Should -Be 'rejected'
         $gate = & $validatorPath -StatePath $statePath -PassThru
         $gate.result | Should -Be 'passed'
         $gate.luajitIntegrity | Should -BeExactly 'none (no receipt supplied)'
+        $gate.luajitProvenance | Should -BeExactly 'NOT VERIFIED (no independent build witness)'
 
         $installManifest = Get-Content -LiteralPath $state.installManifest.path -Raw | ConvertFrom-Json -AsHashtable
         $localizationManifestEntry = @($installManifest.files | Where-Object { $_.path -eq 'scripts/mods/ExampleMod/ExampleMod_localization.lua' })

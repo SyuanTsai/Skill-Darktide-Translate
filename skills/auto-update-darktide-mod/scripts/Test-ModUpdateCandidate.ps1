@@ -1280,6 +1280,7 @@ if ($SecurityPayloadOnly) {
         sha256 = if ($CheckOnly) { Get-ContractSha256 -Contract $securityReport } else { Get-FileSha256 -Path $securityPath }
         errors = @($securityErrors)
         luajitIntegrity = 'not evaluated (phase does not run LuaJIT)'
+        luajitProvenance = 'NOT VERIFIED (no independent build witness)'
     }
     if ($PassThru) {
         $securityOutput
@@ -1495,6 +1496,7 @@ if ($ReviewCompletion) {
         sha256 = if ($CheckOnly) { Get-ContractSha256 -Contract $reviewReport } else { Get-FileSha256 -Path $reviewValidationPath }
         errors = @($reviewErrors)
         luajitIntegrity = 'not evaluated (phase does not run LuaJIT)'
+        luajitProvenance = 'NOT VERIFIED (no independent build witness)'
     }
     if ($PassThru) { $reviewOutput; if ($reviewResultName -ne 'passed') { throw ("Review completion validation rejected the run: {0}" -f ([string]($reviewErrors -join '; '))) } }
     else { $reviewOutput | ConvertTo-Json -Depth 20 -Compress; if ($reviewResultName -ne 'passed') { exit 1 } }
@@ -2136,6 +2138,7 @@ $resultName = if ($errors.Count -eq 0) { 'passed' } else { 'rejected' }
 $luaJitEvidence = if ($luaJitIntegrityFailures.Count) {
     [ordered]@{
         luajitIntegrity = 'blocked (receipt verification failed)'
+        luajitProvenance = 'NOT VERIFIED (no independent build witness)'
         luajitIntegrityReason = $luaJitIntegrityFailures[0]
     }
 } else { $luaJitInstallIntegrity.evidence }

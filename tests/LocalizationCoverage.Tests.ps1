@@ -2847,6 +2847,47 @@ return locr
         foreach ($result in $noReceipt) { $result.luajitIntegrity | Should -BeExactly 'none (no receipt supplied)' }
     }
 
+    # Scenario: New, Apply and Receipt report LuaJIT evidence with a verified receipt, without one, and with a failed one.
+    # Purpose: SYP-739 - every result states that no independent witness proves the LuaJIT build provenance.
+    It 'InterT950_ReportsLuaJitProvenanceAsNotVerifiedInEveryResult' {
+        $expected = 'NOT VERIFIED (no independent build witness)'
+        $fixture = New-CompilerReceiptFixture
+        $tool = $fixture.arguments
+        $f = New-CoverageFixture $validSyntaxLua $validSyntaxLua
+        $new = & (Join-Path $scripts 'New-LocalizationWorkset.ps1') @f @tool -PassThru
+        $new.status | Should -BeExactly 'ready'
+        $path = Join-Path $f.StagingModPath 'Example_localization.lua'
+        $raw = Join-Path (Split-Path -Parent $f.OutputPath) 'new.lua'
+        [IO.File]::Copy($path, $raw)
+        $receiptArguments = @{
+            WorksetPath = $f.OutputPath; NewPath = $raw; MergedPath = $path
+            RepositoryRoot = $f.RepositoryRoot; ExpectedBaseOid = $f.BaseOid; ExpectedModRelativePath = 'mods/Example'
+        }
+        $verifiedResults = @(
+            $new
+            & (Join-Path $scripts 'Apply-LocalizationWorkset.ps1') -WorksetPath $f.OutputPath @tool | ConvertFrom-Json -AsHashtable
+            & (Join-Path $scripts 'Test-LocalizationWorksetReceipt.ps1') @receiptArguments @tool | ConvertFrom-Json -AsHashtable
+        )
+        $unverifiedResults = @(
+            & (Join-Path $scripts 'New-LocalizationWorkset.ps1') @f | ConvertFrom-Json -AsHashtable
+            & (Join-Path $scripts 'Apply-LocalizationWorkset.ps1') -WorksetPath $f.OutputPath | ConvertFrom-Json -AsHashtable
+            & (Join-Path $scripts 'Test-LocalizationWorksetReceipt.ps1') @receiptArguments | ConvertFrom-Json -AsHashtable
+        )
+        $blocked = & (Join-Path $scripts 'New-LocalizationWorkset.ps1') @f -LuaJitPath $tool.LuaJitPath `
+            -LuaJitReceiptPath (Join-Path $TestDrive 'missing-install-receipt.json') | ConvertFrom-Json -AsHashtable
+        $blocked.reason | Should -BeExactly 'integrity_receipt_unreadable'
+        $blocked.luajitIntegrity | Should -BeExactly 'blocked (receipt verification failed)'
+        foreach ($result in @($verifiedResults + $unverifiedResults + @($blocked))) {
+            $result.Contains('luajitProvenance') | Should -BeTrue
+            $result.luajitProvenance | Should -BeExactly $expected
+        }
+        foreach ($result in $verifiedResults) {
+            $result.luajitIntegrity | Should -BeExactly 'verified (receipt sha256 matches executable)'
+            $result.luajitIntegrityScope | Should -BeExactly 'Checks for replacement or damage after install. The receipt carries no MOD #439 build provenance.'
+        }
+        foreach ($result in $unverifiedResults) { $result.luajitIntegrity | Should -BeExactly 'none (no receipt supplied)' }
+    }
+
     # Scenario: Each receipt failure is presented against usable Lua and a rehashed, seemingly applied workset.
     # Purpose: Block before compilation or writeback, including legacy-shaped worksets that claim successful Apply.
     foreach ($testCase in @(
