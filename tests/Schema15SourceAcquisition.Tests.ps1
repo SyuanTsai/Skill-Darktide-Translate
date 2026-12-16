@@ -617,30 +617,45 @@ Describe 'Schema 15 source acquisition contract' {
 
     # Scenario: The incoming leaf is regular, but one of its parent directories is swapped for a junction.
     # Purpose: Reject physical path escape through a parent reparse component before reading, moving, or writing source evidence.
+    # Fixture note: the junction lives under a repo-local .test-tmp root, not TestDrive, because TestDrive is under
+    # $env:TEMP on Windows and some hosts silently drop writes through junctions there; the precondition is verified explicitly.
     It 'InterT57_RejectsAReparseParentOfTheIncomingDirectory' {
-        $runRoot = Join-Path $TestDrive 'reparse-incoming-parent'
-        $outside = Join-Path $TestDrive 'reparse-parent-target'
+        $scratchRoot = New-TestRepositoryScratchRoot -RepositoryRoot $repoRoot
+        $runRoot = Join-Path $scratchRoot 'reparse-incoming-parent'
+        $outside = Join-Path $scratchRoot 'reparse-parent-target'
         $redirected = Join-Path $runRoot 'redirected'
-        New-Item -ItemType Directory -Path $runRoot, $outside -Force | Out-Null
-        New-TestReparsePoint -Path $redirected -Target $outside | Out-Null
-        $incoming = Join-Path $redirected '.incoming-test-run'
-        New-Item -ItemType Directory -Path $incoming -Force | Out-Null
-        $downloadPath = Join-Path $incoming 'ExampleMod.zip'
-        $stream = [IO.File]::Open($downloadPath, [IO.FileMode]::CreateNew)
-        $zip = [IO.Compression.ZipArchive]::new($stream, [IO.Compression.ZipArchiveMode]::Create, $false)
-        try { $null = $zip.CreateEntry('ExampleMod/file.txt') } finally { $zip.Dispose(); $stream.Dispose() }
-        $requestPath = Join-Path $runRoot 'source-request.json'
-        [ordered]@{
-            schemaVersion = 1; gameDomain = 'warhammer40kdarktide'; modId = 123; mainFileId = 456
-            version = '2.0.0'; fileName = 'ExampleMod.zip'; pageUrl = 'https://www.nexusmods.com/warhammer40kdarktide/mods/123'
-        } | ConvertTo-Json | Set-Content -LiteralPath $requestPath -NoNewline
+        $sentinelPath = Join-Path $outside 'sentinel.txt'
+        try {
+            New-Item -ItemType Directory -Path $runRoot, $outside -Force | Out-Null
+            [IO.File]::WriteAllText($sentinelPath, 'junction target sentinel')
+            New-VerifiedTestJunction -Path $redirected -Target $outside | Out-Null
+            $incoming = Join-Path $redirected '.incoming-test-run'
+            New-Item -ItemType Directory -Path $incoming -Force | Out-Null
+            $downloadPath = Join-Path $incoming 'ExampleMod.zip'
+            $stream = [IO.File]::Open($downloadPath, [IO.FileMode]::CreateNew)
+            $zip = [IO.Compression.ZipArchive]::new($stream, [IO.Compression.ZipArchiveMode]::Create, $false)
+            try { $null = $zip.CreateEntry('ExampleMod/file.txt') } finally { $zip.Dispose(); $stream.Dispose() }
+            $requestPath = Join-Path $runRoot 'source-request.json'
+            [ordered]@{
+                schemaVersion = 1; gameDomain = 'warhammer40kdarktide'; modId = 123; mainFileId = 456
+                version = '2.0.0'; fileName = 'ExampleMod.zip'; pageUrl = 'https://www.nexusmods.com/warhammer40kdarktide/mods/123'
+            } | ConvertTo-Json | Set-Content -LiteralPath $requestPath -NoNewline
 
-        { & (Join-Path $scriptRoot 'Receive-NexusMainFile.ps1') `
-                -SourceRequestPath $requestPath -IncomingDirectory $incoming `
-                -DeliveryDirectory (Join-Path $runRoot 'source') -Provider browser `
-                -DownloadedFilePath $downloadPath -ReceiptPath (Join-Path $runRoot 'source-receipt.json') `
-                -ObservationIntervalMilliseconds 0 -PassThru } |
-            Should -Throw '*reparse*'
+            { & (Join-Path $scriptRoot 'Receive-NexusMainFile.ps1') `
+                    -SourceRequestPath $requestPath -IncomingDirectory $incoming `
+                    -DeliveryDirectory (Join-Path $runRoot 'source') -Provider browser `
+                    -DownloadedFilePath $downloadPath -ReceiptPath (Join-Path $runRoot 'source-receipt.json') `
+                    -ObservationIntervalMilliseconds 0 -PassThru } |
+                Should -Throw '*reparse*'
+        }
+        finally {
+            # Remove the junction itself first (non-recursive), prove the target survived, then delete the target.
+            Remove-TestJunction -Path $redirected
+            if (Test-Path -LiteralPath $outside) {
+                Test-Path -LiteralPath $sentinelPath -PathType Leaf | Should -BeTrue -Because 'removing the junction must not delete through it into its target'
+            }
+            Remove-TestRepositoryScratchRoot -Path $scratchRoot
+        }
     }
 
     # Scenario: The fixed runner is extended for Schema 15 without removing the manual Schema 14 claim path.
