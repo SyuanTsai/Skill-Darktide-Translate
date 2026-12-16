@@ -34,6 +34,29 @@ Describe 'Repository test environment' {
             [IO.File]::WriteAllText((Join-Path $moduleRoot 'Pester.psm1'), "# fixture`n", [Text.UTF8Encoding]::new($false))
             $manifest
         }
+
+        # Builds a minimal offline Pester nupkg and returns its path and SHA-256.
+        function New-TestPesterPackage {
+            param([string] $Name)
+            Add-Type -AssemblyName System.IO.Compression.FileSystem
+            $source = Join-Path $TestDrive "package-source-$Name"
+            New-Item -ItemType Directory -Path $source | Out-Null
+            [IO.File]::WriteAllText((Join-Path $source 'Pester.psd1'), "@{ ModuleVersion = '6.3.0'; RootModule = 'Pester.psm1' }`n", [Text.UTF8Encoding]::new($false))
+            [IO.File]::WriteAllText((Join-Path $source 'Pester.psm1'), "# fixture`n", [Text.UTF8Encoding]::new($false))
+            $package = Join-Path $TestDrive "Pester.6.3.0.$Name.nupkg"
+            [IO.Compression.ZipFile]::CreateFromDirectory($source, $package)
+            [pscustomobject]@{ Path = $package; Sha256 = (Get-FileHash -LiteralPath $package -Algorithm SHA256).Hash.ToLowerInvariant() }
+        }
+
+        # A luajit receipt entry in the shape the manual LuaJIT installer writes, plus fields a double cannot represent exactly.
+        $script:LuaJitEntryJson = '{"commit":"3bfb8fa4ab970b36d42d108ead04e92341c49998","version":"LuaJIT 2.1.1795687819 -- fixture","sha256":"' + ('a' * 64) + '","installedAtUtc":"2026-11-28T10:59:36.8212406+05:45","files":{"jit/vmdef.lua":"' + ('b' * 64) + '"}}'
+        $script:PrecisionTokens = @('0.10000000000000001234', '123456789012345678901234567890', '1.5E+300', '-0.0')
+
+        function Assert-TestLuaJitEntryUnchanged {
+            param([string] $ReceiptPath)
+            $receipt = [Text.Json.Nodes.JsonNode]::Parse([IO.File]::ReadAllText($ReceiptPath))
+            [Text.Json.Nodes.JsonNode]::DeepEquals($receipt['luajit'], [Text.Json.Nodes.JsonNode]::Parse($script:LuaJitEntryJson)) | Should -BeTrue
+        }
     }
 
     # Scenario: The current shell is Windows PowerShell or older than the CI minimum.
@@ -268,6 +291,105 @@ Describe 'Repository test environment' {
         { & $script:InstallerPath -ToolRoot $badRoot -Component Pester -OfflinePackagePath $package -ExpectedSha256 ('0' * 64) } |
             Should -Throw
         Test-Path (Join-Path $badRoot 'modules/Pester/6.3.0') | Should -BeFalse
+    }
+
+    # Scenario: The shared receipt already holds a luajit entry from the manual LuaJIT installer and numbers a double cannot represent exactly.
+    # Purpose: Replace only the pester entry and keep every other field, including the luajit entry and the number tokens.
+    It 'InterT72_KeepsTheLuaJitEntryAndOtherReceiptFieldsWhenInstallingPester' {
+        $package = New-TestPesterPackage -Name 'keep'
+        $toolRoot = Join-Path $TestDrive 'tools-keep'
+        New-Item -ItemType Directory -Path $toolRoot | Out-Null
+        $receiptPath = Join-Path $toolRoot 'install-receipt.json'
+        $prior = '{"schemaVersion":1,"pester":null,"powerShell":{"version":"7.7.0"},"precision":[' + ($script:PrecisionTokens -join ',') + '],"luajit":' + $script:LuaJitEntryJson + '}'
+        [IO.File]::WriteAllText($receiptPath, $prior, [Text.UTF8Encoding]::new($false))
+
+        & $script:InstallerPath -ToolRoot $toolRoot -Component Pester -OfflinePackagePath $package.Path -ExpectedSha256 $package.Sha256 | Out-Null
+
+        $text = [IO.File]::ReadAllText($receiptPath)
+        foreach ($token in $script:PrecisionTokens) { $text | Should -Match ([regex]::Escape($token) + '(?=\s*[,\]])') }
+        Assert-TestLuaJitEntryUnchanged -ReceiptPath $receiptPath
+        $receipt = $text | ConvertFrom-Json -AsHashtable
+        $receipt['pester']['version'] | Should -BeExactly '6.3.0'
+        $receipt['powerShell']['version'] | Should -BeExactly '7.7.0'
+        $receipt['schemaVersion'] | Should -Be 1
+        @(Get-ChildItem -LiteralPath $toolRoot -Filter 'install-receipt.*.tmp' -Force).Count | Should -Be 0
+    }
+
+    # Scenario: The manual LuaJIT installer merges its luajit entry after this installer read the receipt and before it writes its own entry.
+    # Purpose: Re-read the receipt under the shared lock so the other writer's entry is not lost, and keep the lock free during the install.
+    It 'InterT73_KeepsAReceiptEntryWrittenByAnotherInstallerDuringTheInstall' {
+        $package = New-TestPesterPackage -Name 'concurrent'
+        $toolRoot = Join-Path $TestDrive 'tools-concurrent'
+        New-Item -ItemType Directory -Path $toolRoot | Out-Null
+        $receiptPath = Join-Path $toolRoot 'install-receipt.json'
+        [IO.File]::WriteAllText($receiptPath, '{"schemaVersion":1,"pester":null,"powerShell":null}', [Text.UTF8Encoding]::new($false))
+        $lockPath = Join-Path $toolRoot '.luajit-install.lock'
+        $luaJitEntryJson = $script:LuaJitEntryJson
+        $hookCalls = [Collections.Generic.List[string]]::new()
+        $hook = {
+            param($Path, $Name)
+            $hookCalls.Add($Name)
+            # The lock must be free here: the installer holds it only for the read-merge-write.
+            $probe = [IO.File]::Open($lockPath, 'OpenOrCreate', 'ReadWrite', 'None')
+            try {
+                # Write the luajit entry the way the manual LuaJIT installer does while it holds the lock.
+                $node = [Text.Json.Nodes.JsonNode]::Parse([IO.File]::ReadAllText($Path))
+                $node['luajit'] = [Text.Json.Nodes.JsonNode]::Parse($luaJitEntryJson)
+                [IO.File]::WriteAllText($Path, $node.ToJsonString(), [Text.UTF8Encoding]::new($false))
+            }
+            finally { $probe.Dispose() }
+        }.GetNewClosure()
+
+        & $script:InstallerPath -ToolRoot $toolRoot -Component Pester -OfflinePackagePath $package.Path -ExpectedSha256 $package.Sha256 -ReceiptWriteHookForTest $hook | Out-Null
+
+        @($hookCalls) | Should -Be @('pester')
+        Assert-TestLuaJitEntryUnchanged -ReceiptPath $receiptPath
+        ([IO.File]::ReadAllText($receiptPath) | ConvertFrom-Json -AsHashtable)['pester']['version'] | Should -BeExactly '6.3.0'
+    }
+
+    # Scenario: Another process holds the receipt lock that the manual LuaJIT installer uses for the whole run.
+    # Purpose: Wait for the bounded lock timeout, fail with a lock error, and leave the receipt bytes unchanged.
+    It 'InterT74_FailsAfterTheReceiptLockTimeoutWithoutWritingTheReceipt' {
+        $package = New-TestPesterPackage -Name 'locked'
+        $toolRoot = Join-Path $TestDrive 'tools-locked'
+        New-Item -ItemType Directory -Path $toolRoot | Out-Null
+        $receiptPath = Join-Path $toolRoot 'install-receipt.json'
+        [IO.File]::WriteAllText($receiptPath, '{"schemaVersion":1,"pester":null,"powerShell":null,"luajit":' + $script:LuaJitEntryJson + '}', [Text.UTF8Encoding]::new($false))
+        $hash = (Get-FileHash -LiteralPath $receiptPath -Algorithm SHA256).Hash
+        $powerShell = Join-Path $PSHOME $(if ($IsWindows) { 'pwsh.exe' } else { 'pwsh' })
+        $lock = [IO.File]::Open((Join-Path $toolRoot '.luajit-install.lock'), 'OpenOrCreate', 'ReadWrite', 'None')
+        $clock = [Diagnostics.Stopwatch]::StartNew()
+        try {
+            $output = @(& $powerShell -NoProfile -File $script:InstallerPath -ToolRoot $toolRoot -Component Pester -OfflinePackagePath $package.Path -ExpectedSha256 $package.Sha256 2>&1)
+            $exitCode = $LASTEXITCODE
+        }
+        finally {
+            $clock.Stop()
+            $lock.Dispose()
+        }
+
+        $exitCode | Should -Not -Be 0
+        ($output -join "`n") | Should -Match 'Unable to acquire the install receipt lock within 5000 milliseconds'
+        $clock.ElapsedMilliseconds | Should -BeGreaterOrEqual 5000
+        (Get-FileHash -LiteralPath $receiptPath -Algorithm SHA256).Hash | Should -BeExactly $hash
+        @(Get-ChildItem -LiteralPath $toolRoot -Filter 'install-receipt.*.tmp' -Force).Count | Should -Be 0
+    }
+
+    # Scenario: The shared receipt is a JSON array that holds a valid-looking object.
+    # Purpose: Reject it like the manual LuaJIT installer does (its InterT12) without rewriting the receipt bytes.
+    It 'InterT75_RejectsANonObjectReceiptAndPreservesItsBytes' {
+        $package = New-TestPesterPackage -Name 'array'
+        $toolRoot = Join-Path $TestDrive 'tools-array'
+        New-Item -ItemType Directory -Path $toolRoot | Out-Null
+        $receiptPath = Join-Path $toolRoot 'install-receipt.json'
+        [IO.File]::WriteAllText($receiptPath, "[`n" + '{"schemaVersion":1,"pester":null,"powerShell":null}' + "`n]", [Text.UTF8Encoding]::new($false))
+        $hash = (Get-FileHash -LiteralPath $receiptPath -Algorithm SHA256).Hash
+
+        { & $script:InstallerPath -ToolRoot $toolRoot -Component Pester -OfflinePackagePath $package.Path -ExpectedSha256 $package.Sha256 } |
+            Should -Throw '*Install receipt must be a JSON object*'
+
+        (Get-FileHash -LiteralPath $receiptPath -Algorithm SHA256).Hash | Should -BeExactly $hash
+        @(Get-ChildItem -LiteralPath $toolRoot -Filter 'install-receipt.*.tmp' -Force).Count | Should -Be 0
     }
 
     # Scenario: Repository-local minima are compared with the pinned central authority values.
