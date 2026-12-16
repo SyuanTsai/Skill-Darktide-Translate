@@ -104,7 +104,7 @@
         "Skill 選用的 `-LuaJitReceiptPath`（本 PR）驗證本機安裝收據與執行檔一致，只證明安裝後未被替換或損毀，不是來源證明。"
       ],
       "limitDisclosure": "skills/auto-update-darktide-mod/references/localization-coverage.md#known-limitations；skills/auto-update-darktide-mod/references/localization-coverage.md#luajit-pin-and-local-manual-installation；docs/known-gap-acceptance.md",
-      "trackingIssue": "SYP-739",
+      "trackingIssue": "SYP-993",
       "reviewCondition": "日後出現獨立來源的二進位雜湊或簽章（例如發布的簽章產物或可重現建置的獨立見證）、CI 的 LuaJIT 改由有獨立證據的來源提供、Skill VERSION 變動，或同一家族連續三輪複審出現新 P1／P2 時複查。",
       "sample": "assets/luajit-pin.json 的 commit 為 3bfb8fa4ab970b36d42d108ead04e92341c49998，expectedVersion 為 LuaJIT 2.1.1795687819。",
       "currentState": "CI 的 MOD #439 setup-luajit action（SYP-743 起）建置 pinned LuaJIT 後自行寫入 install receipt，Mods 協調流程每次 Skill 呼叫都輸出 `luajitIntegrity: verified (receipt sha256 matches executable)`（例：Mods Actions run 49826621683「MOD 更新編排」）。此 receipt 與建置或快取產物同源，只證明安裝後未被替換或損毀，不是獨立來源證明；SYP-739 起 Skill 輸出另加 `luajitProvenance: NOT VERIFIED (no independent build witness)`。assets/luajit-pin.json 的 expectedSha256 仍為 null。actions/cache（Mods 00d998d8b 檢查）：key 為 `luajit-${runner.os}-${commit}`，commit 取自 config/test-environment.json 的 pin commit，無 restore-keys（action.yml:19-24）。在 main 範圍執行的 mod-update-orchestrate（schedule、workflow_dispatch）與 mod-private-fix（push main、workflow_dispatch）還原與寫入此快取；mod-update-localization-lint 與 mod-update-tests 以 pull_request 觸發，快取只寫入該 PR 的 refs/pull/N/merge 範圍，main 無法還原；workflow_dispatch 於其他分支時也只寫入該分支範圍。Mods workflows 沒有 pull_request_target 或 workflow_run，因此 PR 無法寫入 main 會還原的快取。",

@@ -5,6 +5,8 @@
 
 ## Unreleased
 
+- SYP-739: `luajit-pin-no-digest` (P2/open) is now tracked by backlog ticket SYP-993; SYP-739 is closed.
+
 - SYP-943: mark `luajit-installer-junction-temp-cleanup` fixed by Skill PR #103 (merge d5f326d).
 
 - SYP-739: every result that reports `luajitIntegrity` (New, Apply, Receipt, the runner localization/validate stages, and the candidate gate, including its not-evaluated and blocked outputs) now also reports `"luajitProvenance":"NOT VERIFIED (no independent build witness)"`. Existing fields and values are unchanged. The `luajit-pin-no-digest` register entry stays P2/open: `currentState` and `failClosedBoundary` now describe the CI-written receipt (post-install integrity only), `failureSamples` split build-input substitution (blocked by the checkout HEAD check; evidence is Mods PR #598 (merge be55f61), whose `scripts/test_env/tests/test_setup_luajit_head.py` runs the extracted `verify-head.sh` and the action's build step; `defenseEvidenceAppliesTo` names that merge and the LuaJIT pin commit) from post-build substitution before the receipt (platform trust root, no defense), `withinPromisedScope` is `false` (rationale cites `localization-coverage.md` lines 20 and 92), and the LuaJIT `actions/cache` key and PR cache scoping are recorded.
