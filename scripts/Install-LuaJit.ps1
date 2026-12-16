@@ -17,8 +17,12 @@ hashing and process launch (TOCTOU) remains. Location binding uses the platform'
 case rule for the whole path. Mixed case-sensitivity directory trees are
 unsupported. The receipt carries no MOD #439 build provenance.
 
-The LuaJIT installer holds a lock beside install-receipt.json.
-Install-TestEnvironment.ps1 does not take that lock. Run the two installers separately.
+The LuaJIT installer holds the lock file .luajit-install.lock beside
+install-receipt.json for its whole run. Install-TestEnvironment.ps1 takes the
+same lock to re-read the receipt, replace only its pester or powerShell entry,
+and write the receipt atomically, so neither installer overwrites the other's
+entry. Either installer waits up to five seconds for the lock and then stops
+with "Unable to acquire the ... lock within 5000 milliseconds."
 
 Each publication first writes .luajit-install-transaction.json beside the
 receipt. It records the transaction id, its backup name, the previous install's
@@ -26,8 +30,27 @@ file hashes, the new install's file hashes, and the pending receipt. While the
 marker exists, the install directory may be briefly missing or replaced and the
 receipt may lag the executable; treat the install as busy. The next run
 completes a published transaction or restores this transaction's verified
-backup. A backup, staging directory, or temporary receipt that no marker owns
-is reported and kept, never restored or deleted.
+backup.
+
+If the marker is not valid JSON, is incomplete, or no longer matches the
+backup or install it names, the install stops with "The interrupted LuaJIT
+install transaction in '<marker>' cannot be recovered automatically: <reason>
+Nothing was restored or deleted. Inspect the marker and the backup it names,
+then remove the marker to continue." To recover: keep the directory under
+luajit/ that holds the install you want (luajit/<commit>, or rename
+luajit/<commit>.backup-<id> back to luajit/<commit>), delete
+.luajit-install-transaction.json, and run the installer again. The next run
+verifies the install against the receipt and rebuilds it if they differ.
+
+A backup, staging directory, or temporary file that no marker owns, for
+example one left by an older installer version, is reported with a warning
+and kept, never restored or deleted. Once you no longer need it, delete it
+manually. The warned paths match these patterns:
+  luajit/<commit>.backup-*      (may hold the only copy of a previous install)
+  luajit/<commit>.staging-*
+  luajit/<commit>.discard-*
+  install-receipt.*.tmp
+  .luajit-install-transaction.*.tmp
 
 The receipt files table lists every published file except the executable. A
 missing or extra file, including a top-level one, forces a rebuild.
