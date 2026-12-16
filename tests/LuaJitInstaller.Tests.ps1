@@ -159,10 +159,11 @@ exit 0
             [IO.Directory]::Delete($Path, $false)
         }
 
-        function Invoke-LuaJitCloneInstall([string] $TemporaryRoot, [scriptblock] $Hook) {
+        function Invoke-LuaJitCloneInstall([string] $TemporaryRoot, [scriptblock] $Hook, [string] $WarningActionValue = 'SilentlyContinue') {
             # Exercise the default path that clones into luajit-install-<id> under the temporary directory. Git rewrites
             # the pinned upstream URL to the offline fixture checkout and refuses every non-file protocol.
-            $names = @('TMP', 'TEMP', 'TMPDIR', 'GIT_ALLOW_PROTOCOL', 'GIT_CONFIG_COUNT', 'GIT_CONFIG_KEY_0', 'GIT_CONFIG_VALUE_0')
+            $names = @('TMP', 'TEMP', 'TMPDIR', 'GIT_ALLOW_PROTOCOL', 'GIT_CONFIG_COUNT', 'GIT_CONFIG_KEY_0', 'GIT_CONFIG_VALUE_0',
+                'GIT_CONFIG_KEY_1', 'GIT_CONFIG_VALUE_1')
             $saved = @{}
             foreach ($name in $names) { $saved[$name] = [Environment]::GetEnvironmentVariable($name) }
             $fixtureExeName = $exeName
@@ -183,13 +184,16 @@ exit 0
             try {
                 foreach ($name in @('TMP', 'TEMP', 'TMPDIR')) { [Environment]::SetEnvironmentVariable($name, $TemporaryRoot) }
                 [Environment]::SetEnvironmentVariable('GIT_ALLOW_PROTOCOL', 'file')
-                [Environment]::SetEnvironmentVariable('GIT_CONFIG_COUNT', '1')
+                [Environment]::SetEnvironmentVariable('GIT_CONFIG_COUNT', '2')
                 # A file:// URL takes the normal transport, so the clone holds its own objects rather than hard links.
                 $checkoutUrl = 'file://' + $(if ($IsWindows) { '/' } else { '' }) + [IO.Path]::GetFullPath($checkout).Replace('\', '/')
                 [Environment]::SetEnvironmentVariable('GIT_CONFIG_KEY_0', "url.$checkoutUrl.insteadOf")
                 [Environment]::SetEnvironmentVariable('GIT_CONFIG_VALUE_0', 'https://github.com/LuaJIT/LuaJIT.git')
+                # CI checkouts sit deep under the runner's work directory; the clone's pack paths exceed MAX_PATH there.
+                [Environment]::SetEnvironmentVariable('GIT_CONFIG_KEY_1', 'core.longpaths')
+                [Environment]::SetEnvironmentVariable('GIT_CONFIG_VALUE_1', 'true')
                 $warnings = $null
-                $output = @(& $installer @arguments -WarningVariable warnings -WarningAction SilentlyContinue 6>$null)
+                $output = @(& $installer @arguments -WarningVariable warnings -WarningAction $WarningActionValue 6>$null)
                 [pscustomobject]@{ Output = $output; Warnings = @($warnings | ForEach-Object { [string]$_ }) }
             }
             finally {
@@ -956,8 +960,9 @@ exit REPLACE_EXIT_CODE
     Context 'Temporary clone directory cleanup (SYP-943)' {
         BeforeEach {
             # Junction fixtures live under a git-ignored repo-local root, never under TestDrive or %TEMP%.
-            $scratchRoot = Join-Path (Join-Path $repoRoot '.test-tmp') ([guid]::NewGuid().ToString('N'))
-            $temporaryRoot = Join-Path $scratchRoot 'temp'
+            # Short names keep the clone's nested git paths within MAX_PATH under deep CI checkouts.
+            $scratchRoot = Join-Path (Join-Path $repoRoot '.test-tmp') ([guid]::NewGuid().ToString('N').Substring(0, 8))
+            $temporaryRoot = Join-Path $scratchRoot 't'
             $linkTarget = Join-Path $scratchRoot 'link target'
             $sentinel = Join-Path $linkTarget 'sentinel.txt'
             [void][IO.Directory]::CreateDirectory($temporaryRoot)
@@ -1007,6 +1012,32 @@ exit REPLACE_EXIT_CODE
             $kept.Count | Should -Be 1
             $kept[0] | Should -BeLike "*kept: $($leftover[0].FullName) (*junction or symbolic link*"
             $kept[0] | Should -BeLike "*Delete '$($leftover[0].FullName)' manually*"
+        }
+
+        # Scenario: The caller runs the installer with -WarningAction Stop and the temporary clone is replaced by a junction.
+        # Purpose: The kept-path diagnostic never terminates a successful install or the remaining cleanup.
+        It 'InterT943_KeptPathWarningDoesNotFailInstallUnderWarningActionStop' {
+            $displaced = Join-Path $scratchRoot 'displaced clone'
+            $newJunction = ${function:New-LuaJitTestJunction}
+            $fixtureTemporaryRoot = $temporaryRoot
+            $fixtureLinkTarget = $linkTarget
+            $hook = {
+                param($Phase)
+                if ($Phase -cne 'Committed') { return }
+                $work = @(Get-ChildItem -LiteralPath $fixtureTemporaryRoot -Directory -Filter 'luajit-install-*' -Force)
+                if ($work.Count -ne 1) { throw "Expected one temporary clone directory, found $($work.Count)." }
+                [IO.Directory]::Move($work[0].FullName, $displaced)
+                & $newJunction $work[0].FullName $fixtureLinkTarget
+            }.GetNewClosure()
+
+            $result = Invoke-LuaJitCloneInstall $temporaryRoot $hook 'Stop'
+
+            $result.Output | Should -Contain $installedExecutable
+            [IO.File]::ReadAllText($receiptPath) | ConvertFrom-Json -AsHashtable | ForEach-Object { $_['luajit']['commit'] } | Should -BeExactly $sourceCommit
+            [IO.File]::ReadAllText($sentinel) | Should -BeExactly 'link target sentinel'
+            $leftover = @(Get-ChildItem -LiteralPath $temporaryRoot -Directory -Filter 'luajit-install-*' -Force)
+            $leftover.Count | Should -Be 1
+            [string]$leftover[0].LinkType | Should -Not -BeNullOrEmpty
         }
 
         # Scenario: The temporary directory sits below a junction (the temporary root itself is a link).

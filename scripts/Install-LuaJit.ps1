@@ -342,7 +342,11 @@ function Remove-LuaJitRunTemporaryItem([string] $Path) {
         }
     }
     catch { $reason = "removal failed: $($_.Exception.Message)" }
-    Write-Warning "LuaJIT installer temporary path was kept: $Path ($reason). Nothing was deleted through a junction or symbolic link, and the install result is unchanged. Delete '$Path' manually once it is no longer needed; if it is a link, remove only the link."
+    $message = "LuaJIT installer temporary path was kept: $Path ($reason). Nothing was deleted through a junction or symbolic link, and the install result is unchanged. Delete '$Path' manually once it is no longer needed; if it is a link, remove only the link."
+    # The warning is diagnostic only. A caller's -WarningAction Stop or $WarningPreference = 'Stop' must not turn it
+    # into a failure or stop the remaining cleanup, so a terminated warning is written to stderr instead.
+    try { Write-Warning $message }
+    catch { [Console]::Error.WriteLine("WARNING: $message") }
 }
 
 function Invoke-LuaJitTransactionHook([string] $Phase) {
