@@ -332,6 +332,15 @@ foreach ($row in $rows) {
     }
 }
 $basicFields = @('id', 'title', 'direction', 'class', 'severity', 'status', 'trackingIssue', 'reviewCondition')
+# Every entry field must be known; an unknown field fails instead of being silently ignored.
+$knownEntryFields = @(
+    'id', 'title', 'family', 'origin', 'direction', 'class', 'continuesAfterWarning', 'trigger', 'defenseStatus',
+    'severity', 'status', 'currentState', 'introducedIn', 'version', 'scope', 'withinPromisedScope',
+    'defenseEvidenceAppliesTo', 'rationale', 'failClosedBoundary', 'independentDefenses', 'limitDisclosure',
+    'trackingIssue', 'reviewCondition', 'sample', 'expected', 'decisionRef', 'fixedIn', 'verification',
+    'guardPrecondition', 'prDisclosure', 'receiptDisclosure', 'receiptNotApplicableReason', 'failureSamples',
+    'defenseEvidence'
+)
 $acceptanceFields = @('version', 'introducedIn', 'scope', 'failClosedBoundary', 'limitDisclosure', 'decisionRef', 'sample', 'expected')
 $allowedValues = @{
     direction = @('wrong-pass', 'false-block')
@@ -363,7 +372,23 @@ for ($index = 0; $index -lt $rows.Count; $index++) {
         }
     }
 
+    foreach ($fieldName in @($entry.PSObject.Properties.Name)) {
+        if ($knownEntryFields -cnotcontains $fieldName) {
+            $errors.Add("${entryLabel}: unknown field '$fieldName'.")
+        }
+    }
+
     $statusProperty = $entry.PSObject.Properties['status']
+    # currentState records in-progress work on an open entry only; it must go when the entry leaves open.
+    $currentStateProperty = $entry.PSObject.Properties['currentState']
+    if ($null -ne $currentStateProperty) {
+        if (-not (Test-NonEmptyString $currentStateProperty.Value)) {
+            $errors.Add("${entryLabel}: currentState must be a non-empty string.")
+        }
+        if ($null -eq $statusProperty -or $statusProperty.Value -isnot [string] -or $statusProperty.Value -cne 'open') {
+            $errors.Add("${entryLabel}: currentState is allowed only on open entries.")
+        }
+    }
     $isAccepted = $null -ne $statusProperty -and $statusProperty.Value -is [string] -and
         $statusProperty.Value -ceq 'accepted'
     $isFixed = $null -ne $statusProperty -and $statusProperty.Value -is [string] -and

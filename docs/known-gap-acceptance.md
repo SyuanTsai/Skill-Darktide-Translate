@@ -115,7 +115,7 @@ SYP-700／Skill #70 歷經約 8 輪複審，逐步碰到表內元素、數字常
 
 在主儲存庫執行 `pwsh -NoProfile -File scripts/Test-KnownGapRegister.ps1`。檢查器會彙整錯誤，失敗時以非零結束。它檢查 schema 與必填欄位，以及以下不變量。
 
-- JSON 物件內欄位不可重複，`id` 唯一，`reviewCondition` 非空。
+- JSON 物件內欄位不可重複，`id` 唯一，`reviewCondition` 非空。項目只能使用已知欄位，未知欄位會被拒絕。`currentState` 只允許出現在 `open` 項目，記錄進行中的狀態，必須是非空字串；項目改為 `open` 以外的狀態時須一併移除。
 - P1 不可為 `accepted`，方向、類型與等級須符合第 5 節。每個 `accepted` 項目都要有非空的 `version`、`introducedIn`、`scope`、`failClosedBoundary`、`independentDefenses`、`limitDisclosure`、`trackingIssue`、`sample`、`expected` 及 `decisionRef`。
 - 一般寫法觸發且缺有效獨立防線的 `reported` 錯放行必須為 P1，包含與 `unverified-defense` 重疊的個案。所有 `accepted` P2 須有 `verified-blocking` 的防線及相符的 `defenseEvidenceAppliesTo`。`silent + P2 + accepted` 另須核對 `trigger`、`withinPromisedScope`、逐樣本阻擋證據、PR 揭露位置，以及 Receipt 位置或不適用理由。`fixed` 須填 `fixedIn` 與 `verification`。
 - `trackingIssue` 符合 `^[A-Z]+-\d+$`。

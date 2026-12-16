@@ -1784,6 +1784,39 @@ function Assert-LocalizationWorksetApplyPlan {
     }
 }
 
+# Only the JSON integer 2 counts (not true, 2.0 or "2"), matching require_coverage_v2 in the Python adapter.
+function Test-LocalizationCoverageVersionTwo {
+    param([AllowNull()] $Value)
+    ($Value -is [int] -or $Value -is [long]) -and $Value -eq 2
+}
+
+# SYP-738: worksets without document-proof v2 coverage are refused, not labelled; they must be regenerated.
+function Assert-LocalizationWorksetCoverageV2 {
+    param([Collections.IDictionary] $Workset)
+    $old = $Workset['old']
+    $new = $Workset['new']
+    if ($old -isnot [Collections.IDictionary] -or $new -isnot [Collections.IDictionary] -or
+        $old['coverage'] -isnot [Collections.IDictionary] -or $new['coverage'] -isnot [Collections.IDictionary] -or
+        -not (Test-LocalizationCoverageVersionTwo $old.coverage['version']) -or
+        -not (Test-LocalizationCoverageVersionTwo $new.coverage['version']) -or
+        $new['coverageInputBase64'] -isnot [string] -or $new['zhTwSurvival'] -isnot [array]) {
+        throw 'Legacy localization coverage: regenerate the workset for document proof v2. Worksets without coverage version 2 (legacy-no-document-proof) are no longer accepted.'
+    }
+}
+
+# SYP-738: the single caller-side check. Every New/Apply/Receipt result consumed by the runner or the
+# Candidate Gate must report document-proof-v2; anything else fails closed with no migration path.
+function Assert-CoverageV2 {
+    param([AllowNull()] $Result, [Parameter(Mandatory)][string] $Stage)
+    $assurance = $null
+    if ($Result -is [Collections.IDictionary]) { $assurance = $Result['coverageAssurance'] }
+    elseif ($null -ne $Result -and $null -ne $Result.PSObject.Properties['coverageAssurance']) { $assurance = $Result.PSObject.Properties['coverageAssurance'].Value }
+    if (-not [string]::Equals([string]$assurance, 'document-proof-v2', [StringComparison]::Ordinal)) {
+        $reported = if ($null -eq $assurance) { 'missing' } else { [string]$assurance }
+        throw ('Localization {0} result coverageAssurance is {1}, not document-proof-v2: regenerate the workset; legacy worksets are not accepted.' -f $Stage, $reported)
+    }
+}
+
 Export-ModuleMember -Function ConvertTo-NewlineStyle, Get-LocalizationApprovedExpressionText, Get-LocalizationWorksetApplyPlan, Assert-LocalizationWorksetApplyPlan, Get-LocalizationEnemyRegistryReceipt, Get-LocalizationWorksetEnemyRegistryPath, Get-LocalizationWorksetLegacyInput,
     Get-LocalizationWorksetRawNewArchivePath,
     Get-ImmutableWorksetContractSha256, Get-LocalizationTranslationBinding, Get-LocalizationGitBlobBytes,
@@ -1792,4 +1825,5 @@ Export-ModuleMember -Function ConvertTo-NewlineStyle, Get-LocalizationApprovedEx
     New-ReviewedTerminologyEvidence,
     Assert-LocalizationWorksetPositionalOutput,
     Get-LocalizationWorksetWriteBlockReason, Get-LocalizationWorksetSharedTableOffsets, Test-LocalizationWorksetPositionalAppend, Get-LocalizationWorksetPositionalDecision, Get-LocalizationWorksetPositionalInsertions, Assert-LocalizationWorksetSharedRestorationCoverage, Get-LocalizationWorksetSidecarRelativePath, Test-LocalizationWorksetStagedSidecarAbsent, Test-LocalizationWorksetTreeSidecarAbsent, Assert-LocalizationWorksetPassthroughCoverage,
-    Get-LocalizationBlockerDescriptor, ConvertTo-LocalizationBlockers, Get-LocalizationBlockingReport
+    Get-LocalizationBlockerDescriptor, ConvertTo-LocalizationBlockers, Get-LocalizationBlockingReport,
+    Assert-LocalizationWorksetCoverageV2, Assert-CoverageV2

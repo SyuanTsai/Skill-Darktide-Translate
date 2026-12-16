@@ -1020,6 +1020,8 @@ $sharedCoordinationModulePath = Join-Path $PSScriptRoot 'SharedCoordinationLock.
 Import-Module -Name $sharedCoordinationModulePath -Force -ErrorAction Stop
 $luaLocalizationScannerModulePath = Join-Path $PSScriptRoot 'LuaLocalizationScanner.psm1'
 Import-Module -Name $luaLocalizationScannerModulePath -Force -ErrorAction Stop
+$localizationWorksetContractModulePath = Join-Path $PSScriptRoot 'LocalizationWorksetContract.psm1'
+Import-Module -Name $localizationWorksetContractModulePath -Force -ErrorAction Stop
 $mergeFinalizationScriptPath = Join-Path $PSScriptRoot 'Finalize-ModUpdateMerge.ps1'
 . $mergeFinalizationScriptPath
 
@@ -4194,6 +4196,8 @@ function Invoke-LocalizationWorkset {
         $artifactSha = if (Test-Path -LiteralPath $worksetPath -PathType Leaf) { Get-FileSha256 -Path $worksetPath } else { $null }
         return Suspend-Stage -State $State -Context $stage -Result 'waiting-input' -ArtifactSha256 $artifactSha -OutputStage 'localization-workset' -Data $State.waitingReason
     }
+    # SYP-738: a legacy New result stops here, before AI review (the paid translation step) or Apply.
+    Assert-CoverageV2 -Result $generation -Stage 'New'
     if ([string]::Equals($generation.status, 'blocked')) { throw ('Localization workset generation is blocked: {0}' -f ([string]($generation.reason))) }
     $null = Assert-NoReparsePath -Path $worksetPath -Root ([string]$State.repositoryRoot) -Label 'Localization workset'
     $workset = Get-Content -LiteralPath $worksetPath -Raw | ConvertFrom-Json -AsHashtable
@@ -4249,6 +4253,7 @@ function Invoke-LocalizationWorkset {
     $applier = Join-Path $PSScriptRoot 'Apply-LocalizationWorkset.ps1'
     $applied = & $applier -LuaJitPath $LuaJitPath -LuaJitReceiptPath $LuaJitReceiptPath -GameSourceRoot $GameSourceRoot -WorksetPath $worksetPath @terminologyParameters -HeartbeatAction { Update-ActiveReservationHeartbeat } -PassThru
     if (-not [string]::Equals($applied.result, 'passed')) { throw 'Localization workset apply did not pass.' }
+    Assert-CoverageV2 -Result $applied -Stage 'Apply'
     $null = Assert-NoReparsePath -Path $worksetPath -Root ([string]$State.repositoryRoot) -Label 'Applied localization workset'
     $workset = Get-Content -LiteralPath $worksetPath -Raw | ConvertFrom-Json -AsHashtable
     $publishedRegistry = Get-LocalizationWorksetPublishedRegistry -State $State -Workset $workset -StagingModRoot $stagingModRoot -RequireApplyReceipt

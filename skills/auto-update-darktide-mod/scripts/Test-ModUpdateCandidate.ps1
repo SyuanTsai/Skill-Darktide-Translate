@@ -2067,6 +2067,8 @@ Add-ValidationCheck -Name 'localization-workset-boundary' -Action {
         }
         $receiptVerification = & $receiptVerifier -LuaJitPath $LuaJitPath -LuaJitReceiptPath $LuaJitReceiptPath -GameSourceRoot $GameSourceRoot -WorksetPath $worksetPath -NewPath $newPath -MergedPath $mergedPath -RunRoot ([string]$state.runRoot) -RepositoryRoot ([string]$state.repositoryRoot) -ExpectedBaseOid ([string]$chain.c0Oid) -ExpectedUpstreamOid ([string]$chain.c2Oid) -ExpectedModRelativePath ([string]$state.modRelativePath) @terminologyParameters @registryArtifactParameters -HeartbeatAction $HeartbeatAction -PassThru
         if (-not [string]::Equals($receiptVerification.result, 'passed')) { throw 'Independent localization apply receipt verification failed.' }
+        # SYP-738: the receipt (including its registry and terminology variants) must carry document-proof-v2.
+        Assert-CoverageV2 -Result $receiptVerification -Stage 'Receipt'
         if ($terminologyParameters.Count -gt 0 -and
             -not [string]::Equals([string]$receiptVerification.terminologyCorrection.requestSha256, [string]$state.localizationWorkset.terminologyRequest.sha256)) {
             throw 'Reviewed terminology request SHA-256 differs from the localized run evidence.'
