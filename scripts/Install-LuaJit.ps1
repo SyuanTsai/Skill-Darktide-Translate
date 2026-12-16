@@ -52,6 +52,16 @@ manually. The warned paths match these patterns:
   install-receipt.*.tmp
   .luajit-install-transaction.*.tmp
 
+At the end of each run the installer removes the temporary clone directory
+(luajit-install-<id> under the system temporary directory), staging directory,
+and temporary files it created. It never deletes through a junction or
+symbolic link: a link nested inside one of them is removed as a link without
+touching its target, and a temporary path that is itself a link, or sits below
+one, is kept. A kept or unremovable temporary path is reported with the warning
+"LuaJIT installer temporary path was kept: <path> (<reason>)." and does not
+change the install result. Delete that path manually; if it is a link, remove
+only the link.
+
 The receipt files table lists every published file except the executable. A
 missing or extra file, including a top-level one, forces a rebuild.
 
@@ -282,6 +292,61 @@ function Remove-LuaJitOwnedItem([string] $Path) {
     if (-not (Test-Path -LiteralPath $Path)) { return }
     if (Test-PortableReparseItem -Path $Path) { throw "LuaJIT install paths cannot contain reparse points or symbolic links: $Path" }
     Remove-Item -LiteralPath $Path -Recurse -Force
+}
+
+function Test-LuaJitLinkEntry([IO.FileSystemInfo] $Entry) {
+    # A junction, symbolic link, or other reparse point. A hard link is an ordinary file entry: deleting it never
+    # reaches another directory.
+    ($Entry.Attributes -band [IO.FileAttributes]::ReparsePoint) -ne 0 -or
+        (-not [string]::IsNullOrWhiteSpace([string]$Entry.LinkType) -and [string]$Entry.LinkType -cne 'HardLink')
+}
+
+function Remove-LuaJitTemporaryTree([string] $Directory) {
+    # Delete a directory tree this run created without following any link inside it. A nested junction or
+    # symbolic link is unlinked as an entry and never enumerated, so the files it points to are untouched.
+    $self = Get-Item -LiteralPath $Directory -Force
+    if (Test-LuaJitLinkEntry $self) { throw "'$Directory' became a junction or symbolic link during cleanup." }
+    foreach ($entry in @(Get-ChildItem -LiteralPath $Directory -Force)) {
+        if (Test-LuaJitLinkEntry $entry) {
+            if ($entry.PSIsContainer -and $IsWindows) { [IO.Directory]::Delete($entry.FullName, $false) }
+            else { [IO.File]::Delete($entry.FullName) }
+        }
+        elseif ($entry.PSIsContainer) { Remove-LuaJitTemporaryTree $entry.FullName }
+        else {
+            # Git object files are read-only; clear that bit on this plain file only.
+            $entry.Attributes = $entry.Attributes -band -bnot [IO.FileAttributes]::ReadOnly
+            [IO.File]::Delete($entry.FullName)
+        }
+    }
+    [IO.Directory]::Delete($Directory, $false)
+}
+
+function Remove-LuaJitRunTemporaryItem([string] $Path) {
+    # Clean a temporary path this run created. Never delete through a junction or symbolic link: when the path
+    # itself or a parent directory is one, or removal fails, keep it and name it so it can be deleted manually.
+    # A kept temporary path never changes the install result.
+    if ([string]::IsNullOrEmpty($Path)) { return }
+    try {
+        $item = Get-Item -LiteralPath $Path -Force -ErrorAction SilentlyContinue
+        if ($null -eq $item) { return }
+        if (Test-PortableReparseItem -Path $Path) {
+            $reason = 'it or a parent directory is a junction or symbolic link, so it was not deleted through the link'
+        }
+        else {
+            if ($item.PSIsContainer) { Remove-LuaJitTemporaryTree $Path }
+            else {
+                $item.Attributes = $item.Attributes -band -bnot [IO.FileAttributes]::ReadOnly
+                [IO.File]::Delete($Path)
+            }
+            return
+        }
+    }
+    catch { $reason = "removal failed: $($_.Exception.Message)" }
+    $message = "LuaJIT installer temporary path was kept: $Path ($reason). Nothing was deleted through a junction or symbolic link, and the install result is unchanged. Delete '$Path' manually once it is no longer needed; if it is a link, remove only the link."
+    # The warning is diagnostic only. A caller's -WarningAction Stop or $WarningPreference = 'Stop' must not turn it
+    # into a failure or stop the remaining cleanup, so a terminated warning is written to stderr instead.
+    try { Write-Warning $message }
+    catch { [Console]::Error.WriteLine("WARNING: $message") }
 }
 
 function Invoke-LuaJitTransactionHook([string] $Phase) {
@@ -604,12 +669,7 @@ try {
         Write-LuaJitInstallResult 'LuaJIT installation completed' $stagedVersion
     }
     finally {
-        $owned = @($receiptTemporary, $markerTemporary, $stagingDirectory, $workDirectory)
-        foreach ($path in $owned) {
-            if ($null -ne $path -and (Test-Path -LiteralPath $path) -and -not (Test-PortableReparseItem -Path $path)) {
-                Remove-Item -LiteralPath $path -Recurse -Force -ErrorAction Continue
-            }
-        }
+        foreach ($path in @($receiptTemporary, $markerTemporary, $stagingDirectory, $workDirectory)) { Remove-LuaJitRunTemporaryItem $path }
     }
 }
 finally { $lock.Dispose() }
