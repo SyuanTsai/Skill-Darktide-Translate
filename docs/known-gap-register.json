@@ -785,6 +785,7 @@
       ],
       "limitDisclosure": "skills/auto-update-darktide-mod/references/localization-coverage.md#known-limitations；docs/known-gap-acceptance.md",
       "trackingIssue": "SYP-738",
+      "currentState": "進行中（in-progress；本登錄狀態值仍為 open，尚未 fixed）。策略已定：一律拒收 legacy，要求重新產生工作集，不提供遷移路徑。Mods 端已合併（Mods PR #585，merge 65ccf4c）：require_coverage_v2 用於 New、Apply、Receipt 與術語修正共 5 個呼叫點。Skill 端在分支 SYP-738-skill-coverage-v2：Apply／Receipt 以 Assert-LocalizationWorksetCoverageV2 拒收 coverage.version 不是 2 或缺 v2 coverage 欄位的工作集；mod-update.ps1（New、Apply 結果）與 Test-ModUpdateCandidate.ps1（Receipt 結果，含 registry 與術語變體）以單一 Assert-CoverageV2 要求 document-proof-v2，並有反例（移除四個 coverage 欄位並重算雜湊）、正例、0 次翻譯呼叫與逐呼叫點突變測試。順序：Skill PR 合併 → Mods pin bump PR → 在新 pin 重跑 probe 清單後 pin bump 才合併；pin bump 合併後才可改為 fixed。",
       "reviewCondition": "SYP-738 決定策略並讓呼叫端對 legacy-no-document-proof 的處置有測試證據、Skill VERSION 變動，或同一家族連續三輪複審出現新 P1／P2 時複查。",
       "sample": "New 後移除 old.coverage、new.coverage、new.coverageInputBase64、new.zhTwSurvival 並重算雜湊的工作集，Apply／Receipt 以 legacy-no-document-proof 通過。",
       "expected": "呼叫端拒收 legacy-no-document-proof，或僅對本流程新生成的工作集要求 document-proof-v2，並有測試證據。"

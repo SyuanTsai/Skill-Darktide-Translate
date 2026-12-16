@@ -2488,6 +2488,30 @@ return localization
         { & $finalizer -StatePath $statePath -PassThru } | Should -Throw '*reparse*'
         Test-Path -LiteralPath (Join-Path $outside 'localization-workset.json') -PathType Leaf | Should -Be $true
     }
+
+    # Scenario: One shared fixture set (tests/fixtures/coverage-v2) is read by both the PowerShell and the Python test suites.
+    # Purpose: SYP-738 - Assert-LocalizationWorksetCoverageV2 gives exactly the accept/refuse result recorded in expected.json,
+    # which tests/python/darktide_api/test_coverage_v2.py also checks against require_coverage_v2.
+    It 'UnitT738_SharedCoverageFixturesMatchTheExpectedDecision' {
+        $fixtureRoot = Join-Path $repoRoot 'tests/fixtures/coverage-v2'
+        $expected = Get-Content -LiteralPath (Join-Path $fixtureRoot 'expected.json') -Raw | ConvertFrom-Json -AsHashtable
+        $names = @($expected.cases.Keys | Sort-Object)
+        @(Get-ChildItem -LiteralPath $fixtureRoot -Filter '*.json' -File | Where-Object Name -cne 'expected.json' | ForEach-Object Name | Sort-Object) |
+            Should -Be $names
+        foreach ($required in @('v2.json', 'legacy-no-coverage.json', 'version-1.json', 'missing-coverage-input-base64.json', 'missing-zhtw-survival.json')) {
+            $names | Should -Contain $required
+        }
+        foreach ($name in $names) {
+            $workset = Get-Content -LiteralPath (Join-Path $fixtureRoot $name) -Raw | ConvertFrom-Json -AsHashtable
+            $decision = 'accept'
+            try { Assert-LocalizationWorksetCoverageV2 -Workset $workset }
+            catch {
+                $decision = 'refuse'
+                $_.Exception.Message | Should -BeLike '*regenerate the workset*'
+            }
+            $decision | Should -BeExactly ([string]$expected.cases[$name]) -Because $name
+        }
+    }
 }
 
 Describe 'Localization sidecar directory identity' {

@@ -625,6 +625,61 @@ Describe 'Known gap register contract' {
         (& $checkerPath @fixture).result | Should -BeExactly 'passed'
     }
 
+    # Scenario: An open entry records in-progress work in currentState (SYP-738, ruling Q19).
+    # Purpose: currentState is a known field, allowed only on open entries and only as a non-empty string.
+    It 'UnitT103_AllowsCurrentStateOnAnOpenEntry' {
+        $entry = @{
+            id = 'open-gap'; title = 'Needs evidence'; severity = 'P2'; class = 'silent'; direction = 'wrong-pass'
+            status = 'open'; trackingIssue = 'SYP-738'; reviewCondition = 'Review once the evidence is available.'
+            currentState = 'In progress: the fix is merged on one side; the entry turns fixed after the pin bump merges.'
+        }
+        $fixture = New-GapRegisterFixture -Entries @($entry)
+
+        (& $checkerPath @fixture).result | Should -BeExactly 'passed'
+    }
+
+    It 'UnitT104_RejectsCurrentStateOnANonOpenEntry: <Status>' -ForEach @(
+        @{ Status = 'fixed' }
+        @{ Status = 'accepted' }
+    ) {
+        $entry = New-GapEntry
+        if ($Status -ceq 'fixed') {
+            $entry.direction = 'wrong-pass'; $entry.class = 'silent'; $entry.severity = 'P1'; $entry.status = 'fixed'
+            $entry.fixedIn = 'b955d06'; $entry.verification = 'CI run / regression result'; $entry.Remove('decisionRef')
+        }
+        $entry.currentState = 'Still in progress.'
+        $fixture = New-GapRegisterFixture -Entries @($entry)
+
+        { & $checkerPath @fixture } | Should -Throw '*currentState is allowed only on open entries*'
+    }
+
+    It 'UnitT105_RejectsAnEmptyCurrentState: <Value>' -ForEach @(
+        @{ Value = '' }
+        @{ Value = '   ' }
+    ) {
+        $entry = @{
+            id = 'open-gap'; title = 'Needs evidence'; severity = 'P2'; class = 'silent'; direction = 'wrong-pass'
+            status = 'open'; trackingIssue = 'SYP-738'; reviewCondition = 'Review once the evidence is available.'
+            currentState = $Value
+        }
+        $fixture = New-GapRegisterFixture -Entries @($entry)
+
+        { & $checkerPath @fixture } | Should -Throw '*currentState must be a non-empty string*'
+    }
+
+    # Scenario: An entry carries a field the register does not define, e.g. a misspelt currentState.
+    # Purpose: The checker rejects unknown fields instead of silently ignoring them.
+    It 'UnitT106_RejectsUnknownEntryFields' {
+        $entry = @{
+            id = 'open-gap'; title = 'Needs evidence'; severity = 'P2'; class = 'silent'; direction = 'wrong-pass'
+            status = 'open'; trackingIssue = 'SYP-738'; reviewCondition = 'Review once the evidence is available.'
+            curentState = 'Misspelt.'
+        }
+        $fixture = New-GapRegisterFixture -Entries @($entry)
+
+        { & $checkerPath @fixture } | Should -Throw "*unknown field 'curentState'*"
+    }
+
     It 'UnitT110_DocumentsTheRequiredPolicySectionsAndTerms' {
         $policy = Get-Content -LiteralPath $policyPath -Raw -Encoding utf8
         $sections = @(
@@ -644,7 +699,7 @@ Describe 'Known gap register contract' {
             'failureSamples', 'defenseEvidence', 'prDisclosure', 'receiptDisclosure', 'receiptNotApplicableReason',
             'fixedIn', 'verification', 'continuesAfterWarning', 'trigger', 'defenseStatus',
             'withinPromisedScope', 'defenseEvidenceAppliesTo', 'Decider-Independence', 'Conditions-Status',
-            'Evidence-Location', 'Evidence-Verified', 'tracked-only'
+            'Evidence-Location', 'Evidence-Verified', 'tracked-only', 'currentState'
         )) {
             $policy | Should -MatchExactly ([regex]::Escape($term))
         }

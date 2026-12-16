@@ -15,12 +15,36 @@ class WorksetError(ValueError):
     pass
 
 
+COVERAGE_V2_REFUSAL = ("Legacy localization coverage: regenerate the workset for document proof v2. "
+                       "Worksets without coverage version 2 (legacy-no-document-proof) are no longer accepted.")
+
+
+def _is_version_two(value):
+    # 與 PowerShell 一致：只接受 JSON 整數 2（不含 true、2.0 或 "2"）。
+    return type(value) is int and value == 2
+
+
+def require_coverage_v2(document):
+    """SYP-738：與 Assert-LocalizationWorksetCoverageV2 相同的判定；非 v2 工作集須重新產生。"""
+    old = document.get("old") if isinstance(document, dict) else None
+    new = document.get("new") if isinstance(document, dict) else None
+    if (not isinstance(old, dict) or not isinstance(new, dict)
+            or not isinstance(old.get("coverage"), dict) or not isinstance(new.get("coverage"), dict)
+            or not _is_version_two(old["coverage"].get("version"))
+            or not _is_version_two(new["coverage"].get("version"))
+            or not isinstance(new.get("coverageInputBase64"), str)
+            or not isinstance(new.get("zhTwSurvival"), list)):
+        raise WorksetError(COVERAGE_V2_REFUSAL)
+
+
 class Workset:
     def __init__(self, path):
         self.path = path
         self.snapshot = path.read_bytes()
         self.text = self.snapshot.decode("utf-8-sig")
         self.document = json.loads(self.text)
+        # SYP-738：讀入後立即拒收非 v2 工作集，早於任何翻譯用戶端或網路物件。
+        require_coverage_v2(self.document)
         doc = self.document
         if (not isinstance(doc, dict) or doc.get("status") != "ready"
                 or type(doc.get("schemaVersion")) is not int or doc["schemaVersion"] != 1
