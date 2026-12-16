@@ -119,7 +119,7 @@ function Get-LuaJitInstallIntegrity {
         reason = ''
         actual = ''
         executable = ''
-        evidence = [ordered]@{ luajitIntegrity = 'none (no receipt supplied)' }
+        evidence = [ordered]@{ luajitIntegrity = 'none (no receipt supplied)'; luajitProvenance = 'NOT VERIFIED (no independent build witness)' }
     }
     if ([string]::IsNullOrEmpty($LuaJitReceiptPath)) { return $result }
     $pin = Get-LuaJitPin
