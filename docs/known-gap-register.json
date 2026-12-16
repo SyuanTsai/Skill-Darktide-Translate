@@ -573,7 +573,7 @@
       "severity": "P3",
       "status": "open",
       "introducedIn": "Nexus 514 1.15.1 更新時由 Mods scripts/mod_update_orchestrate/localization.py 回報 unsupported-localization-layout",
-      "scope": "Ovenproof's Scoreboard Plugin - Community Patch（Nexus 514）的 ovenproof_scoreboard_plugin_localization.lua。掃描器無法以靜態方式證明此版型，更新管線在 C2/C3 之前停止。人工維護規則：此 MOD 日後的 zh-tw 更新一律走人工 PR；該 PR 須附上 lint 結果，以及增量嚴格摘要中「未觸及且無法驗證的既有條目」章節，供人工審查；任何新的中文術語都須先詢問使用者。",
+      "scope": "Ovenproof's Scoreboard Plugin - Community Patch（Nexus 514）的 ovenproof_scoreboard_plugin_localization.lua。掃描器無法以靜態方式證明此版型，自動翻譯回報 BLOCKED 並停止。1.15.1 已由 Mods PR #535 以協助更新帶入：C3（ab6c04e33）恢復被上游覆蓋的 OLD zh-TW 並補齊新字串，僅 show_dot_row_toxin、show_dot_row_holy 沿用遊戲 Localize() 文字。人工維護規則：此 MOD 日後的 zh-tw 更新一律走人工 PR；該 PR 須附上 lint 結果，以及增量嚴格摘要中「未觸及且無法驗證的既有條目」章節，供人工審查；任何新的中文術語都須先詢問使用者。",
       "withinPromisedScope": null,
       "defenseEvidenceAppliesTo": null,
       "rationale": "掃描器正確拒絕無法靜態證明的版型，這不是誤判；以 P3 登錄追蹤，待日後支援動態版型。管線確實停止，OLD zh-TW 未被觸動，也未呼叫付費 API，依 docs/known-gap-acceptance.md 第 2 節屬安全方向。",
