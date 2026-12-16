@@ -64,6 +64,8 @@ function Assert-DesktopArchiveManifest {
     $names = [Collections.Generic.Dictionary[string,string]]::new([StringComparer]::OrdinalIgnoreCase)
     $directories = [Collections.Generic.Dictionary[string,bool]]::new([StringComparer]::OrdinalIgnoreCase)
     $total = 0L
+    # Observation-only work counter: one probe per prefix-index lookup. Reported once after validation.
+    $prefixIndexProbes = 0L
     foreach ($entry in $Entries) {
         foreach ($field in @('path','size','compressedSize','externalAttributes','directory')) {
             if (!$entry.Contains($field) -or $null -eq $entry[$field]) { throw "Archive manifest is missing $field." }
@@ -86,6 +88,7 @@ function Assert-DesktopArchiveManifest {
             $prefix = if ($i) { "$prefix/$part" } else { $part }
             $key = $prefix.Normalize([Text.NormalizationForm]::FormC)
             $isDirectory = $i -lt $parts.Length - 1 -or $dir
+            $prefixIndexProbes++
             if ($names.ContainsKey($key)) {
                 if ($directories[$key] -ne $isDirectory) { throw "File/ancestor archive path collision rejected: $prefix" }
                 if (!$names[$key].Equals($prefix,[StringComparison]::Ordinal)) { throw "Unicode/case-colliding archive path rejected: $prefix" }
@@ -110,6 +113,8 @@ function Assert-DesktopArchiveManifest {
         $total += $size
         if ($total -gt 4GB) { throw 'Archive exceeds 4 GiB total size limit.' }
     }
+    Write-PortableObservation -Event 'archive-prefix-index' `
+        -Detail ('entries={0};probes={1};prefixes={2}' -f $Entries.Count, $prefixIndexProbes, $names.Count)
 }
 
 function Assert-DesktopArchiveRoot {

@@ -5,6 +5,8 @@
 
 ## Unreleased
 
+- SYP-992: UnitT206 asserts linear archive prefix indexing deterministically. `Assert-DesktopArchiveManifest` reports one `archive-prefix-index` observation (`entries`, prefix-index `probes`, distinct `prefixes`) through the observation-only `Write-PortableObservation` seam, which stays a no-op unless a test installs `$global:DarktideObservationSink`; validation results are unchanged. The test requires exactly 3N probes and 2N+1 prefixes for depth-3 entries at N = 2500 and 5000, and requires both counts to double exactly. Because a probe counter cannot see how much work one lookup does, UnitT206b parses `Assert-DesktopArchiveManifest` and requires that the per-component membership test is `$names.ContainsKey($key)` (or `TryGetValue`) and that every use of the prefix index inside that loop is a keyed call or indexer, rejecting `.Keys`/`.Values`/`.GetEnumerator()`, `foreach` over the index, pipelines, `Where-Object`/`ForEach-Object` and `-in`/`-contains`; a linear-search lookup fails it without touching any counter or timing. The 3 s wall-clock bound stays in CI (`GITHUB_ACTIONS` or `CI` = `true`) and becomes a 60 s hang detector locally.
+
 - SYP-739: `luajit-pin-no-digest` (P2/open) is now tracked by backlog ticket SYP-993; SYP-739 is closed.
 
 - SYP-943: mark `luajit-installer-junction-temp-cleanup` fixed by Skill PR #103 (merge d5f326d).
