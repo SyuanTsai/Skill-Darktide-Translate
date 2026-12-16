@@ -101,6 +101,101 @@ exit 0
             [IO.File]::WriteAllText($installedExecutable, 'previous LuaJIT executable')
             [IO.File]::WriteAllText($receiptPath, $priorReceipt)
         }
+
+        function Test-LuaJitTestLinkEntry([IO.FileSystemInfo] $Entry) {
+            ($Entry.Attributes -band [IO.FileAttributes]::ReparsePoint) -ne 0 -or
+                (-not [string]::IsNullOrWhiteSpace([string]$Entry.LinkType) -and [string]$Entry.LinkType -cne 'HardLink')
+        }
+
+        function New-LuaJitTestJunction([string] $Path, [string] $Target) {
+            # Precondition for SYP-943: the link must exist, point at the target, and carry both a directory and a file
+            # written through it. Some Windows hosts silently drop directory creation through junctions under %TEMP%,
+            # so these fixtures live under the repo-local .test-tmp root and fail explicitly instead of skipping.
+            $linkFull = [IO.Path]::GetFullPath($Path)
+            $targetFull = [IO.Path]::GetFullPath($Target)
+            $precondition = "Test precondition failed: junction could not be created under $(Split-Path -Parent $linkFull) (link '$linkFull' -> '$targetFull')"
+            $linkType = if ($IsWindows) { 'Junction' } else { 'SymbolicLink' }
+            try { $null = New-Item -ItemType $linkType -Path $linkFull -Target $targetFull -ErrorAction Stop }
+            catch { throw "${precondition}: $($_.Exception.Message)" }
+            $item = Get-Item -LiteralPath $linkFull -Force -ErrorAction SilentlyContinue
+            if ($null -eq $item -or [string]$item.LinkType -cne $linkType) { throw "${precondition}: expected a $linkType." }
+            $separators = [char[]]@([IO.Path]::DirectorySeparatorChar, [IO.Path]::AltDirectorySeparatorChar)
+            if (-not [IO.Path]::GetFullPath([string]$item.LinkTarget).TrimEnd($separators).Equals($targetFull.TrimEnd($separators), [StringComparison]::OrdinalIgnoreCase)) {
+                throw "${precondition}: it points at '$($item.LinkTarget)'."
+            }
+            $probeLeaf = '.junction-probe-' + [guid]::NewGuid().ToString('N')
+            $probeAtTarget = Join-Path $targetFull $probeLeaf
+            try {
+                try {
+                    [void][IO.Directory]::CreateDirectory((Join-Path $linkFull $probeLeaf))
+                    [IO.File]::WriteAllText((Join-Path (Join-Path $linkFull $probeLeaf) 'probe.txt'), $probeLeaf)
+                }
+                catch { throw "${precondition}: writing through it failed: $($_.Exception.Message)" }
+                $probeFile = Join-Path $probeAtTarget 'probe.txt'
+                if (-not ([IO.File]::Exists($probeFile) -and [IO.File]::ReadAllText($probeFile) -ceq $probeLeaf)) {
+                    throw "${precondition}: a directory and file written through it did not reach the target."
+                }
+            }
+            finally {
+                if ([IO.File]::Exists((Join-Path $probeAtTarget 'probe.txt'))) { [IO.File]::Delete((Join-Path $probeAtTarget 'probe.txt')) }
+                if ([IO.Directory]::Exists($probeAtTarget)) { [IO.Directory]::Delete($probeAtTarget, $false) }
+            }
+        }
+
+        function Remove-LuaJitTestScratch([string] $Path) {
+            # Remove fixture trees without ever following a link: links are unlinked as entries.
+            if (-not [IO.Directory]::Exists($Path)) { return }
+            foreach ($entry in @(Get-ChildItem -LiteralPath $Path -Force)) {
+                if (Test-LuaJitTestLinkEntry $entry) {
+                    if ($entry.PSIsContainer -and $IsWindows) { [IO.Directory]::Delete($entry.FullName, $false) }
+                    else { [IO.File]::Delete($entry.FullName) }
+                }
+                elseif ($entry.PSIsContainer) { Remove-LuaJitTestScratch $entry.FullName }
+                else {
+                    $entry.Attributes = $entry.Attributes -band -bnot [IO.FileAttributes]::ReadOnly
+                    [IO.File]::Delete($entry.FullName)
+                }
+            }
+            [IO.Directory]::Delete($Path, $false)
+        }
+
+        function Invoke-LuaJitCloneInstall([string] $TemporaryRoot, [scriptblock] $Hook) {
+            # Exercise the default path that clones into luajit-install-<id> under the temporary directory. Git rewrites
+            # the pinned upstream URL to the offline fixture checkout and refuses every non-file protocol.
+            $names = @('TMP', 'TEMP', 'TMPDIR', 'GIT_ALLOW_PROTOCOL', 'GIT_CONFIG_COUNT', 'GIT_CONFIG_KEY_0', 'GIT_CONFIG_VALUE_0')
+            $saved = @{}
+            foreach ($name in $names) { $saved[$name] = [Environment]::GetEnvironmentVariable($name) }
+            $fixtureExeName = $exeName
+            $arguments = @{
+                ToolRoot = $toolRoot
+                VersionProbeForTest = $versionProbe
+                BuildCommandForTest = {
+                    param($SourcePath)
+                    $src = Join-Path $SourcePath 'src'
+                    [void][IO.Directory]::CreateDirectory((Join-Path $src 'jit'))
+                    [IO.File]::WriteAllText((Join-Path $src $fixtureExeName), 'fake LuaJIT executable')
+                    [IO.File]::WriteAllText((Join-Path $src 'jit/vmdef.lua'), 'fake jit module')
+                    if ($IsWindows) { [IO.File]::WriteAllText((Join-Path $src 'lua51.dll'), 'fake DLL') }
+                    Join-Path $src $fixtureExeName
+                }.GetNewClosure()
+            }
+            if ($null -ne $Hook) { $arguments.TransactionHookForTest = $Hook }
+            try {
+                foreach ($name in @('TMP', 'TEMP', 'TMPDIR')) { [Environment]::SetEnvironmentVariable($name, $TemporaryRoot) }
+                [Environment]::SetEnvironmentVariable('GIT_ALLOW_PROTOCOL', 'file')
+                [Environment]::SetEnvironmentVariable('GIT_CONFIG_COUNT', '1')
+                # A file:// URL takes the normal transport, so the clone holds its own objects rather than hard links.
+                $checkoutUrl = 'file://' + $(if ($IsWindows) { '/' } else { '' }) + [IO.Path]::GetFullPath($checkout).Replace('\', '/')
+                [Environment]::SetEnvironmentVariable('GIT_CONFIG_KEY_0', "url.$checkoutUrl.insteadOf")
+                [Environment]::SetEnvironmentVariable('GIT_CONFIG_VALUE_0', 'https://github.com/LuaJIT/LuaJIT.git')
+                $warnings = $null
+                $output = @(& $installer @arguments -WarningVariable warnings -WarningAction SilentlyContinue 6>$null)
+                [pscustomobject]@{ Output = $output; Warnings = @($warnings | ForEach-Object { [string]$_ }) }
+            }
+            finally {
+                foreach ($name in $names) { [Environment]::SetEnvironmentVariable($name, $saved[$name]) }
+            }
+        }
     }
 
     BeforeEach {
@@ -856,5 +951,104 @@ exit REPLACE_EXIT_CODE
         $packagedAfter = Get-Content -LiteralPath $originalPin -Raw | ConvertFrom-Json -AsHashtable
         $packagedAfter['luajit']['commit'] | Should -BeExactly $packagedPin['luajit']['commit']
         ($null -eq $packagedAfter['luajit']['expectedSha256']) | Should -BeTrue
+    }
+
+    Context 'Temporary clone directory cleanup (SYP-943)' {
+        BeforeEach {
+            # Junction fixtures live under a git-ignored repo-local root, never under TestDrive or %TEMP%.
+            $scratchRoot = Join-Path (Join-Path $repoRoot '.test-tmp') ([guid]::NewGuid().ToString('N'))
+            $temporaryRoot = Join-Path $scratchRoot 'temp'
+            $linkTarget = Join-Path $scratchRoot 'link target'
+            $sentinel = Join-Path $linkTarget 'sentinel.txt'
+            [void][IO.Directory]::CreateDirectory($temporaryRoot)
+            [void][IO.Directory]::CreateDirectory($linkTarget)
+            [IO.File]::WriteAllText($sentinel, 'link target sentinel')
+            $keptWarningPattern = 'LuaJIT installer temporary path was kept: *'
+        }
+
+        AfterEach { Remove-LuaJitTestScratch $scratchRoot }
+
+        # Scenario: A default install clones into a plain temporary directory and succeeds.
+        # Purpose: Remove the temporary clone directory as before, without a kept-path warning.
+        It 'InterT943_RemovesPlainTemporaryCloneDirectory' {
+            $result = Invoke-LuaJitCloneInstall $temporaryRoot $null
+
+            $result.Output | Should -Contain $installedExecutable
+            [IO.File]::ReadAllText($installedExecutable) | Should -BeExactly 'fake LuaJIT executable'
+            @(Get-ChildItem -LiteralPath $temporaryRoot -Force).Count | Should -Be 0
+            @($result.Warnings | Where-Object { $_ -like $keptWarningPattern }).Count | Should -Be 0
+        }
+
+        # Scenario: The temporary clone directory is replaced with a junction to a directory holding a sentinel before cleanup.
+        # Purpose: Never delete through the junction, keep the install successful, and warn with the exact leftover path.
+        It 'InterT943_KeepsTemporaryDirectoryReplacedByJunctionAndWarns' {
+            $displaced = Join-Path $scratchRoot 'displaced clone'
+            $newJunction = ${function:New-LuaJitTestJunction}
+            $fixtureTemporaryRoot = $temporaryRoot
+            $fixtureLinkTarget = $linkTarget
+            $hook = {
+                param($Phase)
+                if ($Phase -cne 'Committed') { return }
+                $work = @(Get-ChildItem -LiteralPath $fixtureTemporaryRoot -Directory -Filter 'luajit-install-*' -Force)
+                if ($work.Count -ne 1) { throw "Expected one temporary clone directory, found $($work.Count)." }
+                [IO.Directory]::Move($work[0].FullName, $displaced)
+                & $newJunction $work[0].FullName $fixtureLinkTarget
+            }.GetNewClosure()
+
+            $result = Invoke-LuaJitCloneInstall $temporaryRoot $hook
+
+            $result.Output | Should -Contain $installedExecutable
+            [IO.File]::ReadAllText($receiptPath) | ConvertFrom-Json -AsHashtable | ForEach-Object { $_['luajit']['commit'] } | Should -BeExactly $sourceCommit
+            [IO.File]::ReadAllText($sentinel) | Should -BeExactly 'link target sentinel'
+            $leftover = @(Get-ChildItem -LiteralPath $temporaryRoot -Directory -Filter 'luajit-install-*' -Force)
+            $leftover.Count | Should -Be 1
+            [string]$leftover[0].LinkType | Should -Not -BeNullOrEmpty
+            $kept = @($result.Warnings | Where-Object { $_ -like $keptWarningPattern })
+            $kept.Count | Should -Be 1
+            $kept[0] | Should -BeLike "*kept: $($leftover[0].FullName) (*junction or symbolic link*"
+            $kept[0] | Should -BeLike "*Delete '$($leftover[0].FullName)' manually*"
+        }
+
+        # Scenario: The temporary directory sits below a junction (the temporary root itself is a link).
+        # Purpose: Keep the directory instead of deleting through the parent link, and name it in the warning.
+        It 'InterT943_KeepsTemporaryDirectoryBelowJunctionAndWarns' {
+            $realTemporaryRoot = Join-Path $scratchRoot 'temp real'
+            [void][IO.Directory]::CreateDirectory($realTemporaryRoot)
+            $linkedTemporaryRoot = Join-Path $scratchRoot 'temp link'
+            New-LuaJitTestJunction $linkedTemporaryRoot $realTemporaryRoot
+
+            $result = Invoke-LuaJitCloneInstall $linkedTemporaryRoot $null
+
+            $result.Output | Should -Contain $installedExecutable
+            $leftover = @(Get-ChildItem -LiteralPath $realTemporaryRoot -Directory -Filter 'luajit-install-*' -Force)
+            $leftover.Count | Should -Be 1
+            $leftoverThroughLink = Join-Path $linkedTemporaryRoot $leftover[0].Name
+            $kept = @($result.Warnings | Where-Object { $_ -like $keptWarningPattern })
+            $kept.Count | Should -Be 1
+            $kept[0] | Should -BeLike "*kept: $leftoverThroughLink (*junction or symbolic link*"
+        }
+
+        # Scenario: A junction to a directory holding a sentinel appears inside the temporary clone directory before cleanup.
+        # Purpose: Unlink the nested junction without following it and still remove the temporary directory.
+        It 'InterT943_DoesNotFollowNestedJunctionInsideTemporaryDirectory' {
+            $newJunction = ${function:New-LuaJitTestJunction}
+            $fixtureTemporaryRoot = $temporaryRoot
+            $fixtureLinkTarget = $linkTarget
+            $hook = {
+                param($Phase)
+                if ($Phase -cne 'Committed') { return }
+                $work = @(Get-ChildItem -LiteralPath $fixtureTemporaryRoot -Directory -Filter 'luajit-install-*' -Force)
+                if ($work.Count -ne 1) { throw "Expected one temporary clone directory, found $($work.Count)." }
+                & $newJunction (Join-Path $work[0].FullName 'source/nested link') $fixtureLinkTarget
+            }.GetNewClosure()
+
+            $result = Invoke-LuaJitCloneInstall $temporaryRoot $hook
+
+            $result.Output | Should -Contain $installedExecutable
+            [IO.File]::ReadAllText($sentinel) | Should -BeExactly 'link target sentinel'
+            @(Get-ChildItem -LiteralPath $linkTarget -Force).Name | Should -BeExactly 'sentinel.txt'
+            @(Get-ChildItem -LiteralPath $temporaryRoot -Force).Count | Should -Be 0
+            @($result.Warnings | Where-Object { $_ -like $keptWarningPattern }).Count | Should -Be 0
+        }
     }
 }
