@@ -95,9 +95,10 @@
       "introducedIn": "SYP-700 Skill #70 (b955d06) / MOD #439 pinned build",
       "version": "0.7.1 + Unreleased SYP-700 changes",
       "scope": "MOD #439 pinned 建置、Skill 的 LuaJIT 版本辨識，以及 `-LuaJitReceiptPath` 完整性檢查的適用路徑（本機安裝 vs CI）。",
-      "withinPromisedScope": null,
-      "defenseEvidenceAppliesTo": null,
-      "failClosedBoundary": "-LuaJitPath 缺失、無法執行或 luajit -v 版本不符時 BLOCKED。提供 `-LuaJitReceiptPath` 時，receipt 的 commit、version、執行檔實際 SHA-256、位置綁定與 files 表任一不符即 BLOCKED（integrity_receipt_*）。未提供時行為不變，並標示「無完整性證據」。",
+      "withinPromisedScope": false,
+      "rationale": "withinPromisedScope=false：Skill origin/main d5f326db61024a93c3562e4c21e50a081e0902d0 的 skills/auto-update-darktide-mod/references/localization-coverage.md 第 20 行寫明 \"Cloud MOD workflow checks out the Skill to `.skill`, builds the MOD #439 pin & passes `resolve_luajit()` as `-LuaJitPath`.\"，即 CI 建置屬 MOD #439；第 92 行寫明 \"Keep the receipt trusted; it verifies integrity only since installation.\" 與 \"Receipt has no MOD #439 build provenance.\"。承諾範圍只到安裝後完整性，MOD #439 建置來源不在承諾內，故 failureSamples (ii) 的平台信任根替換屬範圍外。",
+      "defenseEvidenceAppliesTo": "Mods PR #598 merge be55f61d06541de409987e818a8c2acbb37cc601 + LuaJIT pin commit 3bfb8fa4ab970b36d42d108ead04e92341c49998",
+      "failClosedBoundary": "-LuaJitPath 缺失、無法執行或 luajit -v 版本不符時 BLOCKED。提供 `-LuaJitReceiptPath` 時，receipt 的 commit、version、執行檔實際 SHA-256、位置綁定與 files 表任一不符即 BLOCKED（integrity_receipt_*）；未提供時標示 `none (no receipt supplied)`。CI 與本機安裝都會寫入 receipt，但兩者都只擋安裝後的替換或損毀，不證明建置來源。建置輸入替換由 checkout HEAD 核對阻擋（failureSamples (i)）；建置後到 receipt 寫入之間的替換沒有阻擋點，屬平台信任根（failureSamples (ii)），每次 Skill 呼叫輸出 `luajitProvenance: NOT VERIFIED (no independent build witness)` 如實標示。",
       "independentDefenses": [
         "MOD #439 pinned 建置流程核對 checkout HEAD 與版本標頭，本機安裝收據記錄實際二進位摘要。",
         "Skill 選用的 `-LuaJitReceiptPath`（本 PR）驗證本機安裝收據與執行檔一致，只證明安裝後未被替換或損毀，不是來源證明。"
@@ -106,8 +107,20 @@
       "trackingIssue": "SYP-739",
       "reviewCondition": "日後出現獨立來源的二進位雜湊或簽章（例如發布的簽章產物或可重現建置的獨立見證）、CI 的 LuaJIT 改由有獨立證據的來源提供、Skill VERSION 變動，或同一家族連續三輪複審出現新 P1／P2 時複查。",
       "sample": "assets/luajit-pin.json 的 commit 為 3bfb8fa4ab970b36d42d108ead04e92341c49998，expectedVersion 為 LuaJIT 2.1.1795687819。",
-      "currentState": "assets/luajit-pin.json 的 expectedSha256: null（二進位雜湊不可攜）。本機安裝路徑可用 receipt 取得完整性證據；**CI 路徑沒有完整性證據**：MOD #439 的 setup-luajit action 只建置、比對版本前綴並以 actions/cache 快取，不產出 receipt；即使補寫 receipt，它與快取二進位同源，只是自證，不提供獨立保證，故協調者決定不改該 action。",
-      "expected": "建置產物須有獨立來源可驗證的摘要或簽章，不符即阻擋；在此之前 CI 路徑維持「無完整性證據」並如實標示，本機路徑以 receipt 驗證安裝後完整性。版本或來源 commit 不符時也須阻擋。"
+      "currentState": "CI 的 MOD #439 setup-luajit action（SYP-743 起）建置 pinned LuaJIT 後自行寫入 install receipt，Mods 協調流程每次 Skill 呼叫都輸出 `luajitIntegrity: verified (receipt sha256 matches executable)`（例：Mods Actions run 49826621683「MOD 更新編排」）。此 receipt 與建置或快取產物同源，只證明安裝後未被替換或損毀，不是獨立來源證明；SYP-739 起 Skill 輸出另加 `luajitProvenance: NOT VERIFIED (no independent build witness)`。assets/luajit-pin.json 的 expectedSha256 仍為 null。actions/cache（Mods 00d998d8b 檢查）：key 為 `luajit-${runner.os}-${commit}`，commit 取自 config/test-environment.json 的 pin commit，無 restore-keys（action.yml:19-24）。在 main 範圍執行的 mod-update-orchestrate（schedule、workflow_dispatch）與 mod-private-fix（push main、workflow_dispatch）還原與寫入此快取；mod-update-localization-lint 與 mod-update-tests 以 pull_request 觸發，快取只寫入該 PR 的 refs/pull/N/merge 範圍，main 無法還原；workflow_dispatch 於其他分支時也只寫入該分支範圍。Mods workflows 沒有 pull_request_target 或 workflow_run，因此 PR 無法寫入 main 會還原的快取。",
+      "expected": "建置產物須有獨立來源可驗證的摘要或簽章，不符即阻擋；在此之前 CI 與本機路徑都以 receipt 驗證安裝後完整性，並以 `luajitProvenance: NOT VERIFIED` 標示來源未驗證。版本或來源 commit 不符時也須阻擋。",
+      "failureSamples": [
+        "(i) 建置輸入替換：建置 checkout 的 LuaJIT 原始碼不是 pin commit 3bfb8fa4ab970b36d42d108ead04e92341c49998（上游歷史被改寫、clone 來源被替換或 checkout 落在其他 commit）。由 checkout HEAD 與 pin commit 的比對在 make 之前阻擋：CI 為 Mods .github/actions/setup-luajit/verify-head.sh（由 action.yml 的 Build pinned LuaJIT 步驟在 make 前以 bash -eo pipefail 呼叫，Mods SYP-739 PR）；本機為 Skill scripts/Install-LuaJit.ps1 與 Mods scripts/test_env/Install-LuaJIT.ps1 的同類核對。",
+        "(ii) 建置後、receipt 寫入前替換：checkout 驗證通過後，被入侵的編譯器或 runner 產出替換的二進位，或被汙染的 actions/cache 項目在還原時取代建置（快取命中時跳過 clone、HEAD 核對與 make，action.yml:25-36），receipt 隨後記錄的就是被替換的二進位。這是平台信任根，沒有任何防線：版本前綴檢查只比對 luajit -v 字串，receipt 只證明寫入後未再變動。"
+      ],
+      "defenseEvidence": [
+        {
+          "sample": "(i) 建置輸入替換：建置 checkout 的 LuaJIT 原始碼不是 pin commit 3bfb8fa4ab970b36d42d108ead04e92341c49998（上游歷史被改寫、clone 來源被替換或 checkout 落在其他 commit）。由 checkout HEAD 與 pin commit 的比對在 make 之前阻擋：CI 為 Mods .github/actions/setup-luajit/verify-head.sh（由 action.yml 的 Build pinned LuaJIT 步驟在 make 前以 bash -eo pipefail 呼叫，Mods SYP-739 PR）；本機為 Skill scripts/Install-LuaJit.ps1 與 Mods scripts/test_env/Install-LuaJIT.ps1 的同類核對。",
+          "execution": "Mods scripts/test_env/tests/test_setup_luajit_head.py（Mods PR #598，merge be55f61d06541de409987e818a8c2acbb37cc601）：UnitT739b/c/d 以本機 fixture git repo 執行真正的 verify-head.sh，並以 bash --noprofile --norc -eo pipefail 執行從 action.yml 擷取的 Build pinned LuaJIT 步驟（make 以標記檔替身）。UnitT739a 鎖定步驟順序為 clone、verify-head、make。mod-update-tests.yml 的 `python -m unittest discover -s scripts/test_env/tests -t .` 收集此測試；GitHub Actions 上缺 bash 或 git 時失敗而非略過。",
+          "result": "blocked",
+          "scope": "HEAD 等於 pin：通過且 make 執行。checkout 落在 pin 之後一個 commit：非零結束且 make 未執行。pin commit 不存在：非零結束且 make 未執行。Mutation（比較式改為恆真）使 UnitT739c 失敗。快取寫入前提：LuaJIT 快取只由 action.yml:21 的 actions/cache@v4 post 步驟儲存，其 action.yml:44（actions/cache v4，0057852b）為 `post-if: \"success()\"`；setup-luajit 未設 save-always，呼叫它的 workflow 步驟沒有 continue-on-error，Mods workflows 中 if: always() 的 actions/cache/save（mod-update-orchestrate.yml:255-259、mod-private-fix.yml:131-135）只存 darktide-translate-* 翻譯快取。因此 HEAD 核對失敗的執行不會寫入 LuaJIT 快取。本機安裝器另有 Skill tests/LuaJitInstaller.Tests.ps1 的 InterT40_RejectsSourceCommitMismatchBeforeBuilding。不涵蓋 failureSamples (ii)。"
+        }
+      ]
     },
     {
       "id": "skill-local-luajit-installer",

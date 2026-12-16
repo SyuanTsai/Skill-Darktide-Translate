@@ -423,7 +423,7 @@ function Invoke-LuaLocalizationExecution {
     $integrity = if ($null -eq $testEngine) {
         Get-LuaJitInstallIntegrity $LuaJitPath $LuaJitReceiptPath
     } else {
-        @{ reason = $null; executable = $null; evidence = [ordered]@{ luajitIntegrity = 'test fixture' } }
+        @{ reason = $null; executable = $null; evidence = [ordered]@{ luajitIntegrity = 'test fixture'; luajitProvenance = 'NOT VERIFIED (no independent build witness)' } }
     }
     $driver = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '../assets/localization-exec-driver.lua'))
     $result = [ordered]@{ succeeded = $false; blockers = @(); outputSha256 = $null; output = $null; symbolObservation = $null
