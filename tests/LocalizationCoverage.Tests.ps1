@@ -3166,8 +3166,11 @@ Describe 'Localization runtime inventory identity' {
         { Assert-LocalizationRuntimeSha256 $fixture.sha256 } | Should -Not -Throw
     }
 
-    It 'InterT743Fix22_RejectsNonCanonicalRecordedHashes' -ForEach @(
-        @{ Value = '' }, @{ Value = 'A' * 64 }, @{ Value = 'a' * 63 }, @{ Value = 'g' * 64 }
+    It 'InterT743Fix22_RejectsNonCanonicalRecordedHashes (<Case>)' -ForEach @(
+        @{ Case = 'empty'; Value = '' }
+        @{ Case = 'uppercase hex'; Value = 'A' * 64 }
+        @{ Case = '63 hex digits'; Value = 'a' * 63 }
+        @{ Case = 'non-hex digits'; Value = 'g' * 64 }
     ) {
         { Assert-LocalizationRuntimeSha256 $Value } | Should -Throw '*not canonical*'
     }
@@ -3225,6 +3228,49 @@ Describe 'Localization runtime inventory identity' {
         { Assert-LocalizationRecordedRuntimeIdentity -FixtureRoot $root } | Should -Not -Throw
         [IO.File]::WriteAllText((Join-Path $root $File), (@{ luaJitSha256 = 'b' * 64 } | ConvertTo-Json))
         { Assert-LocalizationRecordedRuntimeIdentity -FixtureRoot $root } | Should -Throw "*$File*"
+    }
+
+    It 'InterT743Fix23_RegenerationWithANewRuntimeHashUpdatesOnlyTheInventoryHashes' {
+        $source = "$PSScriptRoot/fixtures/localization-execution"
+        $root = Join-Path $TestDrive ([guid]::NewGuid().ToString('N'))
+        $null = [IO.Directory]::CreateDirectory($root)
+        foreach ($name in Get-LocalizationRecordedRuntimeFixtureNames) {
+            Copy-Item -LiteralPath (Join-Path $source $name) -Destination (Join-Path $root $name)
+        }
+        $oldSha = [string]([IO.File]::ReadAllText((Join-Path $root 'string-library-inventory.json')) | ConvertFrom-Json -AsHashtable).luaJitSha256
+        $newSha = if ($oldSha -ceq ('c' * 64)) { 'd' * 64 } else { 'c' * 64 }
+        $originals = @{}
+        foreach ($name in Get-LocalizationReviewedRuntimeInventoryNames) { $originals[$name] = [IO.File]::ReadAllBytes((Join-Path $root $name)) }
+        # A regeneration on a different receipt-verified build rewrites the three recorded files.
+        foreach ($name in @('string-library-recorded.json', 'lua-builtins-recorded.json', 'lua-builtins-probes-recorded.json')) {
+            $path = Join-Path $root $name
+            [IO.File]::WriteAllText($path, [IO.File]::ReadAllText($path).Replace($oldSha, $newSha))
+        }
+        { Assert-LocalizationRecordedRuntimeIdentity -FixtureRoot $root } | Should -Throw '*records LuaJIT SHA-256*'
+
+        Update-LocalizationReviewedRuntimeInventories -FixtureRoot $root -Sha256 $newSha
+
+        { Assert-LocalizationRecordedRuntimeIdentity -FixtureRoot $root } | Should -Not -Throw
+        foreach ($name in Get-LocalizationReviewedRuntimeInventoryNames) {
+            $updated = [IO.File]::ReadAllBytes((Join-Path $root $name))
+            ([IO.File]::ReadAllText((Join-Path $root $name)) | ConvertFrom-Json -AsHashtable).luaJitSha256 | Should -BeExactly $newSha
+            $expected = [Text.Encoding]::UTF8.GetBytes([Text.Encoding]::UTF8.GetString($originals[$name]).Replace($oldSha, $newSha))
+            $updated.Length | Should -Be $originals[$name].Length
+            [Convert]::ToHexString($updated) | Should -BeExactly ([Convert]::ToHexString($expected))
+        }
+        $regenerate = Get-Content -Raw -LiteralPath "$PSScriptRoot/runtime/LuaLocalizationExecution.LuaJIT.ps1"
+        $regenerate | Should -Match 'Update-LocalizationReviewedRuntimeInventories -FixtureRoot'
+    }
+
+    It 'InterT743Fix23_InventoryHashUpdateRejectsAmbiguousOrInvalidInput (<Case>)' -ForEach @(
+        @{ Case = 'no top-level hash line'; Text = "{`n  `"functions`": []`n}`n"; Sha = 'c' * 64; Pattern = '*exactly one top-level luaJitSha256*' }
+        @{ Case = 'two hash lines'; Text = "{`n  `"luaJitSha256`": `"$('a' * 64)`",`n  `"luaJitSha256`": `"$('b' * 64)`",`n  `"functions`": []`n}`n"; Sha = 'c' * 64; Pattern = '*exactly one top-level luaJitSha256*' }
+        @{ Case = 'non-canonical new hash'; Text = "{`n  `"luaJitSha256`": `"$('a' * 64)`",`n  `"functions`": []`n}`n"; Sha = 'A' * 64; Pattern = '*not canonical*' }
+    ) {
+        $path = Join-Path $TestDrive "$([guid]::NewGuid().ToString('N')).json"
+        [IO.File]::WriteAllText($path, $Text)
+        { Set-LocalizationInventoryRuntimeSha256 -Path $path -Sha256 $Sha } | Should -Throw $Pattern
+        [IO.File]::ReadAllText($path) | Should -BeExactly $Text
     }
 
     It 'InterT743Fix22_RejectsAMissingOrNonCanonicalRecordedRuntimeHash' {

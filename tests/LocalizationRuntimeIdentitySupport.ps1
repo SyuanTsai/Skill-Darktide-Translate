@@ -54,3 +54,45 @@ function Assert-LocalizationRecordedRuntimeIdentity {
         }
     }
 }
+
+# The reviewed inventories are hand-maintained metadata; regeneration rewrites
+# only their runtime hash so the five recorded fixtures keep naming one binary.
+function Get-LocalizationReviewedRuntimeInventoryNames {
+    @(
+        'string-library-inventory.json'
+        'lua-builtins-inventory.json'
+    )
+}
+
+function Set-LocalizationInventoryRuntimeSha256 {
+    param(
+        [Parameter(Mandatory)][string] $Path,
+        [Parameter(Mandatory)][string] $Sha256
+    )
+    Assert-LocalizationRuntimeSha256 $Sha256
+    $text = [IO.File]::ReadAllText($Path)
+    $pattern = '(?m)^(  "luaJitSha256": ")([0-9a-f]{64})(",?)\r?$'
+    $found = [regex]::Matches($text, $pattern)
+    if ($found.Count -ne 1) { throw "Inventory $Path must contain exactly one top-level luaJitSha256 line; found $($found.Count)." }
+    $before = $text | ConvertFrom-Json -AsHashtable
+    if ([string]$before.luaJitSha256 -cne $found[0].Groups[2].Value) { throw "Inventory $Path luaJitSha256 line is not the top-level field." }
+    $updated = $text.Substring(0, $found[0].Groups[2].Index) + $Sha256 + $text.Substring($found[0].Groups[2].Index + 64)
+    $after = $updated | ConvertFrom-Json -AsHashtable
+    if ([string]$after.luaJitSha256 -cne $Sha256) { throw "Inventory $Path did not take the new luaJitSha256." }
+    $before.Remove('luaJitSha256'); $after.Remove('luaJitSha256')
+    if (($before | ConvertTo-Json -Depth 20 -Compress) -cne ($after | ConvertTo-Json -Depth 20 -Compress)) {
+        throw "Inventory $Path metadata changed while updating luaJitSha256."
+    }
+    [IO.File]::WriteAllText($Path, $updated, [Text.UTF8Encoding]::new($false))
+}
+
+function Update-LocalizationReviewedRuntimeInventories {
+    param(
+        [Parameter(Mandatory)][string] $FixtureRoot,
+        [Parameter(Mandatory)][string] $Sha256
+    )
+    foreach ($name in Get-LocalizationReviewedRuntimeInventoryNames) {
+        Set-LocalizationInventoryRuntimeSha256 -Path (Join-Path $FixtureRoot $name) -Sha256 $Sha256
+    }
+    Assert-LocalizationRecordedRuntimeIdentity -FixtureRoot $FixtureRoot
+}
