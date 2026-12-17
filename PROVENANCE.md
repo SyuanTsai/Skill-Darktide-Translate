@@ -39,8 +39,8 @@ The repository's `references/source-provenance.json` records source repository `
 
 The user authorized the runtime to read the community-maintained
 [Aussiemon/Darktide-Source-Code](https://github.com/Aussiemon/Darktide-Source-Code)
-at commit `e46b8926cfa3fa35503e4b80b15aab7a804314e4`, corresponding to game
-version 1.13.4. The pin in
+at commit `293af811c4b37f6dee21188801624e37d3a2cb68`, corresponding to game
+version 1.14.0. The pin in
 `skills/auto-update-darktide-mod/assets/game-source-pin.json` records only the
 source URL, commit, game version, the minimum allowed file paths, and SHA-256
 hashes of their raw Git blobs. Purpose: 僅執行期唯讀驗證，未散布. No game

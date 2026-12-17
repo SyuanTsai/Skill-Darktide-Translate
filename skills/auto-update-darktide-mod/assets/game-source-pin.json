@@ -1,20 +1,20 @@
 {
   "schemaVersion": 1,
   "repository": "https://github.com/Aussiemon/Darktide-Source-Code",
-  "commit": "e46b8926cfa3fa35503e4b80b15aab7a804314e4",
-  "gameVersion": "1.13.4",
+  "commit": "293af811c4b37f6dee21188801624e37d3a2cb68",
+  "gameVersion": "1.14.0",
   "files": {
-    "scripts/foundation/utilities/color.lua": "eeba47100bfa5919f2e062a49a02bdcedd910c698a570f1941513b8f96c011f6",
-    "scripts/foundation/utilities/error.lua": "597ba24ddc7ab47c69d80ac2cc28e6affe367cdff01c85389e053591b716f594",
+    "scripts/foundation/utilities/color.lua": "97cd9895c894bd98b9f55088075564e27ef361527c21f52fa741201697bf2543",
+    "scripts/foundation/utilities/error.lua": "166fe0663786e0728c462c71d3ea4dea5d7bf10e510af095b8509d6a95ab18eb",
     "scripts/foundation/utilities/string.lua": "1c52360ee497aa2c8153947a7a7b71689455fdacab67da6de028d13ac8a9cf74",
-    "scripts/managers/input/input_utils.lua": "37875f0d9298b7e33eed04b45e818b159371a3c8ef4a9a3b55e4eccf6262245b",
+    "scripts/managers/input/input_utils.lua": "2eb1c6e556223c890b51e8c4281c251e4dbd463292965dcc897f94a5122b7f7b",
     "scripts/ui/hud/elements/combat_feed/hud_element_combat_feed_settings.lua": "0ad1aa033dba4486cc6b78ceeaa173d0d671f1a75de6f0519654e20589290337"
   },
   "preload": [
     "scripts/foundation/utilities/string.lua",
     "scripts/foundation/utilities/color.lua"
   ],
-  "globals": ["Color", "COLORS_INITIALIZED", "debug_fassert", "fassert", "ferror", "release_fassert"],
+  "globals": ["Color", "COLORS_INITIALIZED", "crash_with_callstack_hash", "debug_fassert", "expand_error_source", "fassert", "ferror", "release_fassert"],
   "exportGlobals": ["Color"],
   "stringExtensions": [
     "chunk_from_right",
@@ -42,12 +42,12 @@
     {
       "function": "Color.<list-member>",
       "file": "scripts/foundation/utilities/color.lua",
-      "sha256": "eeba47100bfa5919f2e062a49a02bdcedd910c698a570f1941513b8f96c011f6"
+      "sha256": "97cd9895c894bd98b9f55088075564e27ef361527c21f52fa741201697bf2543"
     },
     {
       "function": "InputUtils.apply_color_to_input_text",
       "file": "scripts/managers/input/input_utils.lua",
-      "sha256": "37875f0d9298b7e33eed04b45e818b159371a3c8ef4a9a3b55e4eccf6262245b"
+      "sha256": "2eb1c6e556223c890b51e8c4281c251e4dbd463292965dcc897f94a5122b7f7b"
     },
     {
       "function": "string.split",

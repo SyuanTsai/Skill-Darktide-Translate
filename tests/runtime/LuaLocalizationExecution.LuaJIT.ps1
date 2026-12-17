@@ -1437,6 +1437,14 @@ if ($RegenerateFixtures) {
     $builtinProbePath = Join-Path $PSScriptRoot '../fixtures/localization-execution/lua-builtins-probes-recorded.json'
     $builtinProbeJson = (ConvertTo-Json -InputObject $builtinProbeCapture -Depth 8).Replace("`r`n", "`n")
     [IO.File]::WriteAllText($builtinProbePath, $builtinProbeJson + [char]10)
+    # The reviewed inventories keep their function metadata; only their runtime hash follows this recording.
+    . (Join-Path $PSScriptRoot '../LocalizationRuntimeIdentitySupport.ps1')
+    $recordedSha256 = [string]$inventoryCapture.luaJitSha256
+    foreach ($capture in @($builtinInventoryCapture, $builtinProbeCapture)) {
+        if ([string]$capture.luaJitSha256 -cne $recordedSha256) { throw 'Fixture capture recorded more than one LuaJIT SHA-256.' }
+    }
+    Assert-LocalizationRuntimeSha256 $recordedSha256 -Runtime $runtime
+    Update-LocalizationReviewedRuntimeInventories -FixtureRoot (Join-Path $PSScriptRoot '../fixtures/localization-execution') -Sha256 $recordedSha256
     Write-Host "Recorded $($records.Count) input/packet results from verified LuaJIT."
 }
 if ($SelfTest -and $script:syntheticGameSourceRoots) {
